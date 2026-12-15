@@ -1,0 +1,229 @@
+-- rigeda core API
+--
+--   local rigeda = require("rigeda")
+--   rigeda.loadConfig(file[, userFile])     the application configuration (rigeda.config)
+--   rigeda.loadPlugins()                    the plugins of the configuration; returns the failures
+--   rigeda.newProject(folder, name), rigeda.openProject(folder), rigeda.project()
+--   rigeda.openSchematic(rep), rigeda.schematic()
+--   rigeda.Project, Library, Component, Representation, Schematic, Instance, Port, Net
+--                                           the classes: every object finds the keys of its class table, so a
+--                                           plugin adds methods by adding keys (rigeda.Port.type = function...)
+--   rigeda.events, rigeda.plugins, rigeda.gui, rigeda.files, rigeda.data
+--   rigeda.canvas                           the lua-gl canvas (made by the GUI, or headless by newCanvas)
+--   rigeda.report(level, text)              a message for the user (and the log)
+
+local setmetatable = setmetatable
+local require = require
+local tostring = tostring
+local pairs = pairs
+local type = type
+local getmetatable = getmetatable
+
+local M = {}
+package.loaded[...] = M
+_ENV = M
+
+_VERSION = "0.1"
+
+-- The classes, and the metatables of their objects
+Project,Library,Component,Representation = {},{},{},{}
+Schematic,Instance,Port,Net = {},{},{},{}
+meta = {}
+for name,class in pairs{Project = Project,Library = Library,Component = Component,Representation = Representation,
+		Schematic = Schematic,Instance = Instance,Port = Port,Net = Net} do
+	meta[name] = {__index = class,__name = "rigeda."..name}
+end
+
+files = require("rigeda.files")
+data = require("rigeda.data")
+events = require("rigeda.events")
+plugins = require("rigeda.plugins")
+gui = require("rigeda.gui")
+settings = require("rigeda.settings")
+local projectM = require("rigeda.project")
+local schematicM = require("rigeda.schematic")
+
+config = settings.load()
+logger = nil		-- a LuaLogging logger, given by the application
+canvas = nil		-- the lua-gl canvas
+local currentProject,currentSchematic
+
+-- Report a message to the user and the log. level: "info", "warning", "error"
+function report(level,text)
+	if logger then
+		local f = level == "error" and logger.error or level == "warning" and logger.warn or logger.info
+		f(logger,tostring(text))
+	end
+	events.emit("message",level,text)
+end
+events.setReporter(report)
+
+function loadConfig(file,userFile)
+	local cfg,msg = settings.load(file,userFile)
+	if not cfg then
+		return nil,msg
+	end
+	config = cfg
+	return cfg
+end
+
+-- Load the plugins of the configuration. Returns the array of "name: message" of the ones that failed
+function loadPlugins()
+	local failed = plugins.loadAll(config.plugins,config._DIR)
+	for _,f in pairs(failed) do
+		report("error","Plugin "..f)
+	end
+	return failed
+end
+
+-- The lua-gl canvas parameters from the configuration
+function canvasParameters()
+	local g,c = config.grid,config.canvas
+	return {
+		width = c.width,
+		height = c.height,
+		grid_x = g.x,
+		grid_y = g.y,
+		snapGrid = g.snap,
+		gridVisibility = g.visible,
+		backgroundColor = config.colors.background,
+		logger = logger,
+	}
+end
+
+-- Apply the configuration colors to a lua-gl canvas
+function applyColors(cnvobj)
+	local col = config.colors
+	local vp = cnvobj.viewOptions.visualProp
+	vp[1].color = col.component
+	vp[3].color = col.componentFill
+	vp[4].color = col.wire
+	vp[5].color = col.wire
+	vp[6].color = col.text
+	cnvobj.viewOptions.backgroundColor = col.background
+end
+
+-- Make the canvas when the application has not given one (headless use: the lua-gl backend in use must not need a
+-- parent window). Returns the canvas
+function newCanvas(para)
+	local LGL = require("lua-gl")
+	local p = canvasParameters()
+	for k,v in pairs(para or {}) do
+		p[k] = v
+	end
+	local cnvobj,msg = LGL.new(p)
+	if not cnvobj then
+		return nil,msg
+	end
+	applyColors(cnvobj)
+	canvas = cnvobj
+	return cnvobj
+end
+
+function project()
+	return currentProject
+end
+
+function schematic()
+	return currentSchematic
+end
+
+local function setProject(prj)
+	if currentSchematic then
+		events.emit("schematicClosed",currentSchematic)
+		currentSchematic = nil
+	end
+	if currentProject then
+		events.emit("projectClosed",currentProject)
+	end
+	currentProject = prj
+	events.emit("projectOpened",prj)
+	return prj
+end
+
+function newProject(folder,name)
+	local prj,msg = projectM.newProject(folder,name)
+	if not prj then
+		return nil,msg
+	end
+	return setProject(prj)
+end
+
+function openProject(folder)
+	local prj,msg = projectM.openProject(folder)
+	if not prj then
+		return nil,msg
+	end
+	return setProject(prj)
+end
+
+-- Open a schematic representation on the canvas (the current schematic is closed without saving: check dirty first).
+-- rep may also be a component of the project library (its "schematic" or default representation) or its name.
+-- Returns the schematic or nil,msg
+function openSchematic(rep)
+	if not currentProject then
+		return nil,"No project is open"
+	end
+	if type(rep) == "string" then
+		local c,msg = currentProject:ownLibrary():component(rep)
+		if not c then
+			return nil,msg
+		end
+		rep = c
+	end
+	if getmetatable(rep) == meta.Component then
+		local r = rep:representation("schematic") or rep:defaultRepresentation()
+		if not r then
+			return nil,"Component "..rep.name.." has no schematic"
+		end
+		rep = r
+	end
+	if not canvas then
+		local ok,msg = newCanvas()
+		if not ok then
+			return nil,msg
+		end
+	end
+	if currentSchematic then
+		events.emit("schematicClosed",currentSchematic)
+		currentSchematic = nil
+	end
+	local sch,msg = schematicM.open(rep,canvas,currentProject)
+	if not sch then
+		return nil,msg
+	end
+	for _,w in pairs(sch.warnings) do
+		report("warning",w)
+	end
+	currentSchematic = sch
+	canvas:refresh()
+	events.emit("schematicOpened",sch)
+	return sch
+end
+
+-- Close the project (for tests and the GUI)
+function closeProject()
+	if currentSchematic then
+		events.emit("schematicClosed",currentSchematic)
+		currentSchematic = nil
+	end
+	if currentProject then
+		events.emit("projectClosed",currentProject)
+		currentProject = nil
+	end
+	if canvas then
+		canvas:erase()
+		canvas:refresh()
+	end
+end
+
+-- Forget the plugins, listeners, GUI records and the project (for tests)
+function reset()
+	closeProject()
+	plugins.reset()
+	events.clear()
+	events.setReporter(report)
+	gui.reset()
+end
+
+return M

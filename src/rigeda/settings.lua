@@ -1,0 +1,82 @@
+-- The application configuration: defaults, the configuration file and an optional user file that overrides it.
+-- Tables are merged key by key; arrays (plugins) are replaced as a whole.
+
+local type = type
+local pairs = pairs
+local next = next
+
+local data = require("rigeda.data")
+local files = require("rigeda.files")
+
+local M = {}
+package.loaded[...] = M
+_ENV = M
+
+defaults = {
+	plugins = {},
+	colors = {
+		background = {255, 255, 255},
+		grid = {200, 200, 200},
+		wire = {0, 120, 0},
+		component = {160, 0, 0},
+		componentFill = {255, 255, 200},
+		port = {0, 0, 160},
+		text = {0, 0, 0},
+		selection = {255, 0, 255},
+	},
+	grid = {x = 10, y = 10, snap = true, visible = true},
+	canvas = {width = 900, height = 600},
+	defaults = {pathMode = "relative", componentMode = "linked"},	-- for libraries added to a project
+}
+
+local function isArray(t)
+	return type(t) == "table" and (t[1] ~= nil or next(t) == nil)
+end
+
+local function copy(v)
+	if type(v) ~= "table" then
+		return v
+	end
+	local t = {}
+	for k,x in pairs(v) do
+		t[k] = copy(x)
+	end
+	return t
+end
+
+-- Merge src into dst: tables with string keys are merged, everything else (arrays included) replaced
+function merge(dst,src)
+	for k,v in pairs(src) do
+		if type(v) == "table" and type(dst[k]) == "table" and not isArray(v) and not isArray(dst[k]) then
+			merge(dst[k],v)
+		else
+			dst[k] = copy(v)
+		end
+	end
+	return dst
+end
+
+-- Load the configuration. file and userFile are optional. Returns the configuration table, or nil,msg.
+-- The table gets the field _DIR: the folder of file, which plugin paths are relative to.
+function load(file,userFile)
+	local cfg = copy(defaults)
+	cfg._DIR = files.cwd()
+	if file then
+		local t,msg = data.load(file)
+		if not t then
+			return nil,"Configuration "..file..": "..msg
+		end
+		merge(cfg,t)
+		cfg._DIR = files.dir(files.abs(file))
+	end
+	if userFile and files.isFile(userFile) then
+		local t,msg = data.load(userFile)
+		if not t then
+			return nil,"User configuration "..userFile..": "..msg
+		end
+		merge(cfg,t)
+	end
+	return cfg
+end
+
+return M

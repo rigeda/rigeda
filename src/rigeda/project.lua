@@ -1,0 +1,399 @@
+-- Projects, libraries, components and representations.
+--
+-- On disk:
+--   <project>/project.lua                 {name=, libraries = {{name=, path=, pathMode=, componentMode=}, ...}, data=}
+--   <library>/library.lua                 (optional) anything; the core reads nothing from it
+--   <library>/<component>/component.lua   {representations = {{name=, file=, abstracts=}, ...}, default=, ...}
+--   <library>/<component>/*.dia           drawings (lua-gl save strings); *.sch schematics (see schematic.lua)
+-- The project folder is itself a library (named after the project), always linked.
+-- A component.lua without a representations list gets one representation per .dia and .sch file, named after the
+-- file without its extension.
+
+local setmetatable = setmetatable
+local type = type
+local ipairs = ipairs
+local pairs = pairs
+local tostring = tostring
+local table = table
+local require = require
+
+local files = require("rigeda.files")
+local data = require("rigeda.data")
+local tu = require("tableUtils")
+
+local M = {}
+package.loaded[...] = M
+_ENV = M
+
+local R = require("rigeda")
+local Project,Library,Component,Representation = R.Project,R.Library,R.Component,R.Representation
+
+------------------------------------------------------------------------------------------------------------------------
+-- Representation
+
+local function newRepresentation(comp,spec)
+	return setmetatable({
+		component = comp,
+		name = spec.name,
+		file = files.join(comp.folder,spec.file),
+		abstracts = spec.abstracts,
+		spec = spec,
+	},R.meta.Representation)
+end
+
+-- "schematic" for a .sch file, "drawing" otherwise
+function Representation:kind()
+	return files.ext(self.file):lower() == "sch" and "schematic" or "drawing"
+end
+
+-- The text of the file
+function Representation:read()
+	return files.readFile(self.file)
+end
+
+-- The lua-gl drawing of the representation (a lua-gl save string), or nil when it is empty
+function Representation:drawing()
+	if self:kind() == "schematic" then
+		local t,msg = data.load(self.file)
+		if not t then
+			return nil,msg
+		end
+		if not t.drawing or t.drawing == "" then
+			return nil
+		end
+		return t.drawing
+	end
+	local s,msg = self:read()
+	if not s then
+		return nil,msg
+	end
+	return s
+end
+
+-- The ports of the representation: {name=, x=, y=} in file order. A port's name is the name field of the lua-gl port
+-- if it has one, otherwise its ID in the file. A schematic's ports are its hierarchical ports (not yet defined: {}).
+function Representation:ports()
+	if self:kind() == "schematic" then
+		return {}
+	end
+	local s = self:drawing()
+	local t = s and tu.s2tr(s)
+	local out = {}
+	for _,p in ipairs(t and t.port or {}) do
+		out[#out + 1] = {name = p.name or p.id,x = p.x,y = p.y}
+	end
+	return out
+end
+
+-- The representation this one abstracts (the schematic behind a symbol), or nil
+function Representation:abstracted()
+	if self.abstracts then
+		return self.component:representation(self.abstracts)
+	end
+end
+
+-- The representations that abstract this one
+function Representation:abstractions()
+	local out = {}
+	for _,r in ipairs(self.component:representations()) do
+		if r.abstracts == self.name then
+			out[#out + 1] = r
+		end
+	end
+	return out
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Component
+
+-- A component in a folder. lib is its library; embedded is true for the copy in a schematic's embedded folder
+function newComponent(lib,folder,name,embedded)
+	local comp = setmetatable({
+		library = lib,
+		folder = files.norm(folder),
+		name = name or files.name(folder),
+		embedded = embedded or false,
+	},R.meta.Component)
+	local manifest,msg = data.load(files.join(folder,"component.lua"))
+	if not manifest then
+		comp.error = msg
+		manifest = {}
+	end
+	comp.manifest = manifest
+	return comp
+end
+
+function Component:representations()
+	if self._reps then
+		return self._reps
+	end
+	local reps = {}
+	local specs = self.manifest.representations
+	if type(specs) ~= "table" then
+		specs = {}
+		for _,f in ipairs(files.list(self.folder,"file")) do
+			local e = files.ext(f):lower()
+			if e == "dia" or e == "sch" then
+				specs[#specs + 1] = {name = f:sub(1,-#e-2),file = f}
+			end
+		end
+	end
+	for _,spec in ipairs(specs) do
+		reps[#reps + 1] = newRepresentation(self,spec)
+	end
+	self._reps = reps
+	return reps
+end
+
+function Component:representation(name)
+	for _,r in ipairs(self:representations()) do
+		if r.name == name then
+			return r
+		end
+	end
+	return nil,"Component "..self.name.." has no representation "..tostring(name)
+end
+
+-- The representation placed by default: manifest.default, else the first one
+function Component:defaultRepresentation()
+	if self.manifest.default then
+		return self:representation(self.manifest.default)
+	end
+	return self:representations()[1]
+end
+
+-- All the files of the component folder, relative to it
+function Component:files()
+	return files.tree(self.folder)
+end
+
+function Component:path(rel)
+	return files.join(self.folder,rel)
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Library
+
+local function newLibrary(project,spec,isProject)
+	local lib = setmetatable({
+		project = project,
+		name = spec.name,
+		storedPath = spec.path,
+		pathMode = spec.pathMode or (files.isAbs(spec.path) and "absolute" or "relative"),
+		componentMode = isProject and "linked" or (spec.componentMode or "linked"),
+		isProject = isProject or false,
+	},R.meta.Library)
+	lib.folder = files.abs(spec.path,project.folder)
+	return lib
+end
+
+-- The components of the library (folders with a component.lua), sorted by name
+function Library:components()
+	if self._comps then
+		return self._comps
+	end
+	local out = {}
+	for _,d in ipairs(files.list(self.folder,"directory")) do
+		if files.isFile(files.join(self.folder,d,"component.lua")) then
+			out[#out + 1] = newComponent(self,files.join(self.folder,d),d)
+		end
+	end
+	self._comps = out
+	return out
+end
+
+function Library:component(name)
+	for _,c in ipairs(self:components()) do
+		if c.name == name then
+			return c
+		end
+	end
+	return nil,"Library "..self.name.." has no component "..tostring(name)
+end
+
+-- Read the folder again (after components were added or changed on disk)
+function Library:refresh()
+	self._comps = nil
+end
+
+-- The table returned by library.lua, or {}
+function Library:info()
+	return data.load(files.join(self.folder,"library.lua")) or {}
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Project
+
+local PROJECTFILE = "project.lua"
+
+-- Make a new project in folder (made if needed). Returns the project or nil,msg
+function newProject(folder,name)
+	folder = files.abs(folder)
+	if files.isFile(files.join(folder,PROJECTFILE)) then
+		return nil,"There is already a project in "..folder
+	end
+	local ok,msg = files.mkdirs(folder)
+	if not ok then
+		return nil,msg
+	end
+	ok,msg = data.save(files.join(folder,PROJECTFILE),{name = name or files.name(folder),libraries = {}},"rigeda project")
+	if not ok then
+		return nil,msg
+	end
+	return openProject(folder)
+end
+
+-- Open the project in folder. Returns the project or nil,msg
+function openProject(folder)
+	folder = files.abs(folder)
+	local t,msg = data.load(files.join(folder,PROJECTFILE))
+	if not t then
+		return nil,"Not a project: "..msg
+	end
+	local prj = setmetatable({
+		folder = folder,
+		name = t.name or files.name(folder),
+		data = t.data or {},
+		libs = {},
+	},R.meta.Project)
+	prj.libs[1] = newLibrary(prj,{name = prj.name,path = "."},true)
+	for _,spec in ipairs(t.libraries or {}) do
+		if spec.name == prj.name then
+			return nil,"A library has the name of the project: "..spec.name
+		end
+		prj.libs[#prj.libs + 1] = newLibrary(prj,spec)
+	end
+	return prj
+end
+
+-- The libraries of the project, the project's own library first
+function Project:libraries()
+	return self.libs
+end
+
+function Project:library(name)
+	for _,l in ipairs(self.libs) do
+		if l.name == name then
+			return l
+		end
+	end
+	return nil,"The project has no library "..tostring(name)
+end
+
+-- The project's own library
+function Project:ownLibrary()
+	return self.libs[1]
+end
+
+local function storePath(prj,abs,pathMode)
+	if pathMode == "relative" then
+		local r = files.rel(abs,prj.folder)
+		if not r then
+			return abs,"absolute","The library "..abs.." is on another drive: its path is stored absolute"
+		end
+		return r,"relative"
+	end
+	return abs,"absolute"
+end
+
+-- Add a library: spec = {name=, path=, pathMode=, componentMode=}. path is absolute or relative to the current folder.
+-- pathMode and componentMode default to the configuration's defaults. Returns the library (and a warning) or nil,msg.
+function Project:addLibrary(spec)
+	if type(spec) ~= "table" or type(spec.name) ~= "string" or type(spec.path) ~= "string" then
+		return nil,"addLibrary needs {name=, path=}"
+	end
+	if self:library(spec.name) then
+		return nil,"The project already has a library "..spec.name
+	end
+	local def = R.config and R.config.defaults or {}
+	local abs = files.abs(spec.path)
+	if not files.isDir(abs) then
+		return nil,"No folder "..abs
+	end
+	local pathMode = spec.pathMode or def.pathMode or "relative"
+	local componentMode = spec.componentMode or def.componentMode or "linked"
+	if pathMode ~= "relative" and pathMode ~= "absolute" then
+		return nil,"pathMode must be relative or absolute"
+	end
+	if componentMode ~= "linked" and componentMode ~= "embedded" then
+		return nil,"componentMode must be linked or embedded"
+	end
+	local stored,mode,warning = storePath(self,abs,pathMode)
+	local lib = newLibrary(self,{name = spec.name,path = stored,pathMode = mode,componentMode = componentMode})
+	self.libs[#self.libs + 1] = lib
+	return lib,warning
+end
+
+-- Change how a library is kept: opts = {pathMode=, componentMode=}. componentMode applies to components placed from
+-- now on. Returns the library (and a warning) or nil,msg
+function Project:setLibrary(name,opts)
+	local lib,msg = self:library(name)
+	if not lib then
+		return nil,msg
+	end
+	if lib.isProject then
+		return nil,"The project's own library is always linked with a relative path"
+	end
+	local warning
+	if opts.pathMode then
+		if opts.pathMode ~= "relative" and opts.pathMode ~= "absolute" then
+			return nil,"pathMode must be relative or absolute"
+		end
+		lib.storedPath,lib.pathMode,warning = storePath(self,lib.folder,opts.pathMode)
+	end
+	if opts.componentMode then
+		if opts.componentMode ~= "linked" and opts.componentMode ~= "embedded" then
+			return nil,"componentMode must be linked or embedded"
+		end
+		lib.componentMode = opts.componentMode
+	end
+	return lib,warning
+end
+
+function Project:removeLibrary(name)
+	for i = 2,#self.libs do
+		if self.libs[i].name == name then
+			table.remove(self.libs,i)
+			return true
+		end
+	end
+	return nil,"The project has no library "..tostring(name).." to remove"
+end
+
+-- Write project.lua
+function Project:save()
+	local libs = {}
+	for i = 2,#self.libs do
+		local l = self.libs[i]
+		libs[#libs + 1] = {name = l.name,path = l.storedPath,pathMode = l.pathMode,componentMode = l.componentMode}
+	end
+	return data.save(files.join(self.folder,PROJECTFILE),{name = self.name,libraries = libs,data = self.data},"rigeda project")
+end
+
+-- Make a component in the project library for a new schematic: <project>/<name>/component.lua and schematic.sch.
+-- Returns the component or nil,msg
+function Project:newSchematic(name)
+	if type(name) ~= "string" or not name:match("^[%w_%-%.]+$") then
+		return nil,"A schematic name can have letters, digits, _ - and ."
+	end
+	local folder = files.join(self.folder,name)
+	if files.exists(folder) then
+		return nil,"There is already a "..name.." in the project"
+	end
+	local ok,msg = data.save(files.join(folder,"component.lua"),{
+		representations = {{name = "schematic",file = "schematic.sch"}},
+		default = "schematic",
+	},"rigeda component")
+	if not ok then
+		return nil,msg
+	end
+	ok,msg = data.save(files.join(folder,"schematic.sch"),require("rigeda.schematic").emptyFile(),"rigeda schematic")
+	if not ok then
+		return nil,msg
+	end
+	local lib = self:ownLibrary()
+	lib:refresh()
+	return lib:component(name)
+end
+
+return M
