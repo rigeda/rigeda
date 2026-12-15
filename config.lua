@@ -4,11 +4,9 @@
 -- manager (Plugins > Plugin manager) writes its plugin list there, so this file stays as shipped.
 return {
 	plugins = {											-- loaded in this order (after their requires)
-		{name = "library", path = "plugins/library", settings = {
-			autoAnnotate = true,						-- references (R1, R2, ...) when placing
-		}},
 		{name = "projectmanager", path = "plugins/projectmanager", settings = {
 			openAtStart = true,							-- its window opens with the application
+			checkReferences = true,						-- warn when a reference set is already used
 			libraries = {								-- offered to every project; placing from one adds it
 				{name = "basic", path = "libs/basic"},
 			},
@@ -31,4 +29,7 @@ return {
 	junction = {shape = "ELLIPSE", size = 3},				-- wire junctions: ELLIPSE (dots) or RECT (squares), size 0: none
 	canvas = {width = 900, height = 600},
 	defaults = {pathMode = "relative", componentMode = "linked"},	-- for libraries added to a project
+	-- trustedLibraries = {"C:/libs/mylib"},	-- folders whose library.lua (the library's code) runs without asking;
+	--											the libraries under the rigeda folder always run. The GUI asks and adds
+	--											to this list in the user file
 }

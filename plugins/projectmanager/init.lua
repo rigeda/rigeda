@@ -6,11 +6,15 @@
 --    change, remove. The libraries of the settings that the project does not have yet are offered: placing from one
 --    adds it to the project.
 --  * Search, a preview of the selected component (property texts with the default values), its pins and properties
---    (when the library plugin gives them), Place.
+--    (what its library's code says), Place.
+--  * Numbering, a convenience (the user normally gives references): Tools > Annotate gives the instances without a
+--    number one (R? -> R3), Annotate all again renumbers all, Check references lists the repeated ones. A reference
+--    set that another instance of the schematic has (typed, or pasted) is reported (settings.checkReferences).
 --  * New schematic, new component (in the project or a library), a representation added to a component, a symbol
 --    for a schematic (a drawing that abstracts it).
 --
--- Settings: libraries = {{name=, path=}, ...} (paths relative to the configuration file), openAtStart (true).
+-- Settings: libraries = {{name=, path=}, ...} (paths relative to the configuration file), openAtStart (true),
+--   checkReferences (true).
 -- Plugin functions (rigeda.plugins.get("projectmanager")), usable without a window:
 --   libraries()                      {{name=, path=, inProject=, library=}, ...}: the project's, then the offered ones
 --   components(libName)              the components of one of them
@@ -18,6 +22,10 @@
 --   addToProject(libName)            add an offered library to the project (and save the project)
 --   place(libName, compName[, rep])  place interactively (adds an offered library first)
 --   newSchematic(name), newComponent(libName, name[, spec]), addSymbol(compName)   (project components)
+--   annotate(sch[, opts])            references for the instances without a number; opts.all renumbers all, opts.only
+--                                    = {inst, ...} numbers only those. One undo step. Returns the number set
+--   repeatedReferences(sch)          {[ref] = {inst, ...}} of the references more than one instance has
+--   sameReference(inst)              the other instances of the schematic with inst's reference
 --   show()                           the window (wx)
 local name = ...
 
@@ -68,13 +76,187 @@ function P.components(lname)
 	if l.library then
 		return l.library:components()
 	end
+	return P.offeredLibrary(l):components()
+end
+
+-- The Library object of an offered library (not in the project): its code answers for its components
+local offeredLibs = {}
+function P.offeredLibrary(l)
+	local key = R.files.norm(l.path):lower()
+	if not offeredLibs[key] then
+		offeredLibs[key] = require("rigeda.project").library(l.path,l.name)
+	end
+	return offeredLibs[key]
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Numbering
+
+local function escape(s)
+	return (s:gsub("%p","%%%0"))
+end
+
+-- A point of the instance for sorting: its first port, else its first shape point
+local function where(inst)
+	local p = inst:ports()[1]
+	if p then
+		local x,y = p:position()
+		if x then return x,y end
+	end
+	local o = inst:shapes()[1]
+	if o then
+		return o.x[1],o.y[1]
+	end
+	return 0,0
+end
+
+local annotating	-- no reference checks while annotating
+
+function P.annotate(sch,opts)
+	opts = opts or {}
+	local insts = {}
+	for _,inst in ipairs(sch:instances()) do
+		if inst:prefix() then		-- the library gives references to it
+			insts[#insts + 1] = inst
+		end
+	end
+	-- Top to bottom (y up), then left to right
+	local pos = {}
+	for _,inst in ipairs(insts) do
+		pos[inst] = {where(inst)}
+	end
+	table.sort(insts,function(a,b)
+		local pa,pb = pos[a],pos[b]
+		if pa[2] ~= pb[2] then
+			return pa[2] > pb[2]
+		end
+		if pa[1] ~= pb[1] then
+			return pa[1] < pb[1]
+		end
+		return a.id < b.id
+	end)
+	local only
+	if opts.only then
+		only = {}
+		for _,i in ipairs(opts.only) do
+			only[i] = true
+		end
+	end
+	local used = {}	-- prefix -> {[number] = true}
+	local todo = {}
+	local seen = {}
+	local function number(inst)
+		local prefix = inst:prefix()
+		used[prefix] = used[prefix] or {}
+		return prefix,inst.ref and tonumber(inst.ref:match("^"..escape(prefix).."(%d+)$"))
+	end
+	local function claim(inst)
+		local prefix,n = number(inst)
+		if n then
+			used[prefix][n] = true
+		end
+		if inst.ref then
+			seen[inst.ref] = true
+		end
+	end
+	-- The instances not looked at keep their references, then the others in order: the first of a reference keeps it
+	if only then
+		for _,inst in ipairs(insts) do
+			if not only[inst] then
+				claim(inst)
+			end
+		end
+	end
+	for _,inst in ipairs(insts) do
+		if not only or only[inst] then
+			local _,n = number(inst)
+			if n and not opts.all and not seen[inst.ref] then
+				claim(inst)
+			else
+				todo[#todo + 1] = inst
+			end
+		end
+	end
+	local count = 0
+	annotating = true
+	local ok,msg = pcall(sch.undo.group,sch.undo,function()
+		for _,inst in ipairs(todo) do
+			local prefix = inst:prefix()
+			local n = 1
+			while used[prefix][n] do
+				n = n + 1
+			end
+			used[prefix][n] = true
+			local ref = prefix..n
+			if inst.ref ~= ref then
+				inst:setRef(ref)
+				count = count + 1
+			end
+		end
+	end)
+	annotating = nil
+	if not ok then
+		error(msg,0)
+	end
+	return count
+end
+
+-- A reference with a number: not empty and not ending in ? (R? is not numbered yet)
+local function numbered(ref)
+	return type(ref) == "string" and ref ~= "" and not ref:find("?",1,true)
+end
+
+function P.sameReference(inst)
 	local out = {}
-	for _,d in ipairs(R.files.list(l.path,"directory")) do
-		if R.files.isFile(R.files.join(l.path,d,"component.lua")) then
-			out[#out + 1] = require("rigeda.project").newComponent(nil,R.files.join(l.path,d),d)
+	if numbered(inst.ref) then
+		for _,i in ipairs(inst.schematic:instances()) do
+			if i ~= inst and i.ref == inst.ref then
+				out[#out + 1] = i
+			end
 		end
 	end
 	return out
+end
+
+function P.repeatedReferences(sch)
+	local by = {}
+	for _,i in ipairs(sch:instances()) do
+		if numbered(i.ref) then
+			by[i.ref] = by[i.ref] or {}
+			table.insert(by[i.ref],i)
+		end
+	end
+	local out = {}
+	for ref,list in pairs(by) do
+		if #list > 1 then
+			out[ref] = list
+		end
+	end
+	return out
+end
+
+local function checkReference(inst)
+	if settings.checkReferences == false or annotating or inst.schematic.undo.applying then return end
+	local others = P.sameReference(inst)
+	if #others > 0 then
+		R.report("warning",inst.ref.." is already used in this schematic"..(#others > 1 and (" ("..#others.." times)") or "")
+			.." (Tools > Annotate gives a free number)")
+	end
+end
+
+local function checkAll(sch)
+	local rep = P.repeatedReferences(sch)
+	local refs = {}
+	for ref in pairs(rep) do
+		refs[#refs + 1] = ref
+	end
+	table.sort(refs)
+	if #refs == 0 then
+		R.report("info","Every reference is used once")
+	else
+		R.report("warning","Repeated references: "..table.concat(refs,", "))
+	end
+	return refs
 end
 
 function P.component(lname,cname)
@@ -338,7 +520,7 @@ local function buildWindow()
 			if l.library then l.library:refresh() end
 			local any
 			for _,c in ipairs(P.components(l.name)) do
-				local desc = c.description and c:description() or (c.manifest.description or "")
+				local desc = c:description() or ""
 				local text = c.name.."  "..desc
 				if filter == "" or text:lower():find(filter,1,true) then
 					local ci = tree:AppendItem(li,c.name..(desc ~= "" and ("  - "..desc) or "")..(c.error and " (error)" or ""))
@@ -368,7 +550,7 @@ local function buildWindow()
 			if d then
 				local l = d.lib
 				lines[#lines + 1] = l.name..": "..l.path
-				local inf = l.library and l.library:info() or {}
+				local inf = (l.library or P.offeredLibrary(l)):info()
 				if inf.description then lines[#lines + 1] = inf.description end
 				if not l.inProject then lines[#lines + 1] = "Placing from it adds it to the project" end
 			end
@@ -383,8 +565,8 @@ local function buildWindow()
 			local t = require("tableUtils").s2tr(s)
 			if t and (#(t.obj or {}) > 0 or #(t.conn or {}) > 0) then
 				preview:load(s,0,0,0,0)
-				local fake = {ref = (c.prefix and c:prefix() or "U").."?",properties = {}}
-				for _,pd in ipairs(c.propertyDefs and c:propertyDefs() or {}) do
+				local fake = {ref = (c:prefix() or "").."?",properties = {}}
+				for _,pd in ipairs(c:propertyDefs()) do
 					fake.properties[pd.name] = pd.default
 				end
 				local expand = require("rigeda.schematic").expand
@@ -396,22 +578,18 @@ local function buildWindow()
 			end
 		end
 		wxgui.fitView(preview)
-		local desc = c.description and c:description() or (c.manifest.description or "")
+		local desc = c:description() or ""
 		local lines = {c.name..(desc ~= "" and (": "..desc) or "")}
-		if c.pins then
-			local pins = {}
-			for _,p in ipairs(c:pins()) do
-				pins[#pins + 1] = p.number.."="..p.name..(p.type and (" ("..p.type..")") or "")
-			end
-			if #pins > 0 then lines[#lines + 1] = "Pins: "..table.concat(pins,", ") end
+		local pins = {}
+		for _,p in ipairs(c:pins()) do
+			pins[#pins + 1] = p.number.."="..p.name..(p.type and (" ("..p.type..")") or "")
 		end
-		if c.propertyDefs then
-			local props = {}
-			for _,pd in ipairs(c:propertyDefs()) do
-				props[#props + 1] = pd.name..(pd.default ~= nil and pd.default ~= "" and ("="..pd.default) or "")
-			end
-			if #props > 0 then lines[#lines + 1] = "Properties: "..table.concat(props,", ") end
+		if #pins > 0 then lines[#lines + 1] = "Pins: "..table.concat(pins,", ") end
+		local props = {}
+		for _,pd in ipairs(c:propertyDefs()) do
+			props[#props + 1] = pd.name..(pd.default ~= nil and pd.default ~= "" and ("="..pd.default) or "")
 		end
+		if #props > 0 then lines[#lines + 1] = "Properties: "..table.concat(props,", ") end
 		info:SetValue(table.concat(lines,"\n"))
 		local defRep = c:defaultRepresentation()
 		placeB:Enable(defRep ~= nil and defRep:kind() == "drawing")
@@ -674,6 +852,34 @@ end
 function P.init(rigeda,s)
 	R = rigeda
 	settings = s or {}
+	R.events.subscribe("propertyChanged",function(inst,pname)
+		if pname == "ref" then
+			checkReference(inst)
+		end
+	end,name)
+	R.events.subscribe("placed",function(_,inst,info)
+		if info and info.pasted then
+			checkReference(inst)
+		end
+	end,name)
+	R.gui.addMenu("&Tools","&Annotate",function()
+		local sch = R.schematic()
+		if sch and sch.kind ~= "drawing" then
+			R.report("info",P.annotate(sch).." references set")
+		end
+	end)
+	R.gui.addMenu("&Tools","Annotate &all again",function()
+		local sch = R.schematic()
+		if sch and sch.kind ~= "drawing" then
+			R.report("info",P.annotate(sch,{all = true}).." references set")
+		end
+	end)
+	R.gui.addMenu("&Tools","&Check references",function()
+		local sch = R.schematic()
+		if sch and sch.kind ~= "drawing" then
+			checkAll(sch)
+		end
+	end)
 	if wx then
 		R.gui.addMenu("&File","&Project manager",function() P.show() end,"Ctrl+M")
 		R.gui.addTool("Project manager","addcomponent","Project manager (Ctrl+M): projects, libraries, components",function() P.show() end)

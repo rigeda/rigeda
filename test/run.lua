@@ -13,6 +13,9 @@ local tu = require("tableUtils")
 local OUT = files.abs("out")
 files.removeTree(OUT)
 assert(files.mkdirs(OUT))
+-- The tests' libraries are trusted (their library.lua runs); "library code" checks a library that is not
+local trustAnswer = true
+rigeda.trustAsker = function() return trustAnswer end
 
 local passed,failed = 0,0
 local current
@@ -865,23 +868,22 @@ end)
 
 
 ------------------------------------------------------------------------------------------------------------------------
--- Phase 3 plugins: the library plugin with the basic library, the properties plugin
+-- Phase 3: library code with the basic library, the properties and project manager plugins
 
 local STDLIB = files.abs("../libs/basic")
 local PLUGINDIR = files.abs("../plugins")
 
--- Load the library and properties plugins (settings of the library plugin: s)
+-- Load the properties and project manager plugins (settings of the project manager: s)
 local OFFERED = OUT.."/offeredlib"	-- a copy of the basic library, in another folder than the project's "std"
 local function loadPhase3Plugins(s)
 	rigeda.config.plugins = {
-		{name = "library",path = PLUGINDIR.."/library",settings = {}},
 		{name = "properties",path = PLUGINDIR.."/properties"},
 		{name = "projectmanager",path = PLUGINDIR.."/projectmanager",settings = s or {}},
 	}
 	rigeda.config._DIR = OUT
 	local failures = rigeda.loadPlugins()
 	assert(#failures == 0,table.concat(failures,"\n"))
-	return rigeda.plugins.get("library"),rigeda.plugins.get("properties"),rigeda.plugins.get("projectmanager")
+	return rigeda.plugins.get("properties"),rigeda.plugins.get("projectmanager")
 end
 
 -- A project with the basic library as "std"
@@ -932,24 +934,30 @@ test("basic library",function()
 	end
 end)
 
-test("library plugin",function()
+test("library code",function()
 	files.removeTree(OFFERED)
 	assert(files.copyTree(STDLIB,OFFERED))
-	local _,_,L = loadPhase3Plugins{libraries = {{name = "offered",path = "offeredlib"},{name = "same",path = STDLIB}}}
+	local _,L = loadPhase3Plugins{libraries = {{name = "offered",path = "offeredlib"},{name = "same",path = STDLIB}}}
 	stdProject()
+	local warnings = {}
+	rigeda.events.subscribe("message",function(level,text)
+		if level == "warning" then warnings[#warnings + 1] = text end
+	end,"test")
 	local sch,prj = freshSchematic("lib3")
 	local r1 = assert(sch:place("std","R",nil,100,100))
-	eq(r1.ref,"R1","reference on placing")
+	eq(r1.ref,"R?","the library gives the reference prefix, not a number")
 	eq(r1.properties.VALUE,"1k","default property")
 	eq(r1.properties.TC1,nil,"empty defaults are not set")
 	eq(r1:propertyTexts()[2].data.text,"1k","value shown")
+	r1:setRef("R1")
 	local r2 = assert(sch:place("std","R",nil,200,100))
-	eq(r2.ref,"R2","next reference")
+	eq(r2.ref,"R?","no number on placing")
 	local v = assert(sch:place("std","V",nil,0,100))
-	eq(v.ref,"V1","own prefix")
+	eq(v.ref,"V?","own prefix")
 	eq(v:propertyTexts()[2].data.text,"DC 0","format of the definition")
 	local g = assert(sch:place("std","GND",nil,0,0))
-	eq(g.ref,"#GND1","ground reference")
+	eq(g.ref,"#GND?","ground reference")
+	eq(#warnings,0,"no warnings yet")
 	-- pins and types
 	eq(names(v:pins(),"number"),"1,2","pin numbers")
 	eq(names(v:pins()),"+,-","pin names")
@@ -958,8 +966,8 @@ test("library plugin",function()
 	eq(v:port("P"):type(),"passive","port type")
 	eq(g:port("G"):type(),"power","power pin")
 	eq(v:port("N"):pin().name,"-","pin of a port")
-	eq(r2:refnum(),2,"refnum")
 	eq(r1:prefix(),"R","prefix")
+	eq(r1:library().name,"std","library of an instance")
 	-- ground names its net
 	local gx,gy = g:port("G"):position()
 	local nx,ny = v:port("N"):position()
@@ -971,35 +979,44 @@ test("library plugin",function()
 	sch.cnvobj:removeObj(lab)
 	-- undo of a placement takes the properties and the reference with it
 	local r3 = assert(sch:place("std","R",nil,300,100))
-	eq(r3.ref,"R3","R3")
+	eq(r3.properties.VALUE,"1k","r3")
 	sch:undoLast()
 	eq(#sch:instances(),4,"placement undone at once")
-	-- paste: a reference in use gets a new number, the original keeps its own
+	-- the project manager's reference check: a reference set that another instance has
+	r2:setRef("R1")
+	eq(#warnings,1,"a repeated reference is reported")
+	check(warnings[1] and warnings[1]:find("R1 is already used",1,true),"the warning names it")
+	sch:undoLast()
+	eq(r2.ref,"R?","undone")
+	eq(#warnings,1,"no warning while undoing")
+	-- paste: the copy keeps the reference, and it is reported
 	local clip = assert(sch:copy{instances = {r1}})
 	local got = assert(sch:paste(clip,500,500))
-	eq(got[1].ref,"R3","pasted copy renumbered")
-	eq(r1.ref,"R1","original keeps its reference")
+	eq(got[1].ref,"R1","pasted copy keeps its reference")
+	eq(#warnings,2,"the pasted repeated reference is reported")
 	eq(got[1].properties.VALUE,"1k","pasted properties")
-	-- a pasted reference not in use is kept
-	sch:remove(r2)
-	local clip2 = assert(sch:copy{instances = {got[1]}})
-	sch:remove(got[1])
-	local got2 = assert(sch:paste(clip2,500,500))
-	eq(got2[1].ref,"R3","free reference kept")
-	-- annotate
-	r1:setRef("R?")
-	eq(sch:annotate(),1,"one reference set")
-	eq(r1.ref,"R1","lowest free number")
-	local before = r1.ref
-	local n = sch:annotate{all = true}
-	check(n > 0,"renumbered")
-	-- top to bottom (y up): r1 at y=100 and the paste at y=500: the paste is first
-	eq(got2[1].ref,"R1","top first")
-	eq(r1.ref,"R2","then lower")
-	eq(n,2,"two references changed")
+	local rep = L.repeatedReferences(sch)
+	eq(rep.R1 and #rep.R1,2,"repeated references")
+	eq(#L.sameReference(r1),1,"same reference")
+	-- annotate (the project manager's numbering): the first of a repeated reference (top first) keeps it
+	eq(L.annotate(sch),4,"references for R?, V?, #GND? and the repeated R1")
+	eq(got[1].ref,"R1","top first keeps R1")
+	eq(r1.ref,"R2","the repeated one gets a free number")
+	eq(r2.ref,"R3","R? numbered")
+	eq(v.ref,"V1","own prefix numbered")
+	eq(g.ref,"#GND1","ground numbered")
+	eq(#warnings,2,"no warnings while annotating")
+	check(next(L.repeatedReferences(sch)) == nil,"no repeated references")
+	r2:setRef("R?")
+	eq(L.annotate(sch),1,"one reference set")
+	eq(r2.ref,"R3","lowest free number")
+	r1:setRef("R7")
+	local n = L.annotate(sch,{all = true})
+	eq(n,1,"renumbered all: only R7 changes")
+	eq(r1.ref,"R2","R7 back to R2")
 	sch:undoLast()
-	eq(r1.ref,before,"annotation undone at once")
-	eq(got2[1].ref,"R3","annotation undone for all")
+	eq(r1.ref,"R7","annotation undone at once")
+	rigeda.events.unsubscribeOwner("test")
 	-- offered libraries
 	local offered
 	for _,l in ipairs(L.libraries()) do
@@ -1020,7 +1037,8 @@ test("library plugin",function()
 	click(400,0)
 	check(prj:library("offered"),"library added to the project")
 	eq(assert(data.load(files.join(PRJ,"project.lua"))).libraries[#prj:libraries()-1].name,"offered","project saved")
-	eq(c.ref,"C1","placed from the offered library")
+	eq(c.ref,"C?","placed from the offered library")
+	eq(L.component("offered","R"):description(),"Resistor","an offered library's code answers")
 	-- right click menus from menu.lua
 	local MC = OUT.."/menulib"
 	files.removeTree(MC)
@@ -1045,10 +1063,35 @@ test("library plugin",function()
 	prj:removeLibrary("menulib")
 	prj:removeLibrary("offered")
 	assert(prj:save())
+	-- a library that is not trusted: its code does not run
+	local UT = OUT.."/untrusted"
+	files.removeTree(UT)
+	assert(files.copyTree(STDLIB,UT))
+	trustAnswer = false
+	local ut = assert(prj:addLibrary{name = "ut",path = UT})
+	local ur = assert(sch:place("ut","R",nil,800,100))
+	trustAnswer = true
+	eq(ur.ref,nil,"no reference")
+	eq(ur.properties.VALUE,nil,"no defaults")
+	eq(#ur:pins(),0,"no pins")
+	eq(ut:component("R"):description(),nil,"no description")
+	eq(#ur:ports(),2,"still placed with its ports")
+	check(not tu.inArray(rigeda.config.trustedLibraries or {},files.norm(UT)),"not remembered")
+	prj:removeLibrary("ut")
+	assert(prj:save())
+	-- trusting writes only the trusted list to the user file
+	local uf = OUT.."/trustuser.lua"
+	local keep = rigeda.config._USERFILE
+	rigeda.config._USERFILE = uf
+	assert(rigeda.trust(UT))
+	local saved = assert(data.load(uf))
+	check(tu.inArray(saved.trustedLibraries,files.norm(UT)),"trusted folder saved")
+	eq(saved.plugins,nil,"the plugin list is not written")
+	rigeda.config._USERFILE = keep
 end)
 
 test("properties plugin",function()
-	local _,PP = loadPhase3Plugins()
+	local PP = loadPhase3Plugins()
 	stdProject()
 	local sch = freshSchematic("props3")
 	local r = assert(sch:place("std","R",nil,100,100))
@@ -1313,7 +1356,7 @@ test("plugin manager",function()
 end)
 
 test("project manager functions",function()
-	local _,_,PMG = loadPhase3Plugins()
+	local _,PMG = loadPhase3Plugins()
 	stdProject()
 	local prj = rigeda.project()
 	local own = prj:ownLibrary()
@@ -1420,7 +1463,7 @@ test("labels follow wires and ports",function()
 end)
 
 test("symbol made from the schematic's ports",function()
-	local _,_,PMG = loadPhase3Plugins()
+	local _,PMG = loadPhase3Plugins()
 	stdProject()
 	local prj = rigeda.project()
 	local own = prj:ownLibrary()
@@ -1441,7 +1484,7 @@ test("symbol made from the schematic's ports",function()
 	local top = freshSchematic("useblk2")
 	local b = assert(top:place("proj","blk2",nil,500,500))
 	eq(names(b:ports()),"IN,CLK,OUT","the block's ports")
-	eq(b.ref,"U1","reference from the default prefix")
+	eq(b.ref,"U?","reference prefix from the project library's code (the standard default U)")
 	eq(b:descend().file,blk:representation("schematic").file,"it descends into the schematic")
 	local doc = assert(rigeda.openSchematic(rep))
 	eq(#doc.cnvobj.drawn.port,3,"the symbol opens for editing")

@@ -1,6 +1,7 @@
 -- Make the basic library libs/basic (rigeda library format): R, C, L, D, V, I, E, F, G, H, GND.
 -- Run from tools/: lua makebasic.lua [preview folder]
--- The library is committed; run this again only to change it. With a preview folder, an SVG picture of every symbol is
+-- The library is committed; run this again only to change it.
+-- library.lua, the library's code, is not made here. With a preview folder, an SVG picture of every symbol is
 -- written there too (made with the headless backend, for checking the drawings).
 require("submodsearcher")
 local files = require("rigeda.files")
@@ -191,9 +192,8 @@ local comps = {
 		}),
 	},
 	GND = {
-		description = "Ground: its net is the ground net 0",
+		description = "Ground: its net is the ground net 0 (library.lua)",
 		prefix = "#GND",
-		netName = "0",
 		pins = {{number = "1",name = "GND",port = "G",type = "power"}},
 		properties = {},
 		symbol = {
@@ -245,14 +245,11 @@ local function flipY(spec)
 	return out
 end
 
-files.removeTree(LIB)
+-- The components are made again; library.lua (the library's code, written by hand) stays
 assert(files.mkdirs(LIB))
-assert(data.save(LIB.."/library.lua",{
-	name = "basic",
-	description = "Basic circuit elements: R, C, L, diode, sources, controlled sources, ground",
-	version = "0.1",
-	pinTypes = {"passive","input","output","bidirectional","power","unspecified"},
-},"rigeda library"))
+for _,d in ipairs(files.list(LIB,"directory")) do
+	files.removeTree(LIB.."/"..d)
+end
 local names = {}
 for name in pairs(comps) do
 	names[#names + 1] = name

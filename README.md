@@ -20,8 +20,8 @@ style and the defaults for new libraries) is the first of:
 3. `config.lua` of this folder (next to `src`), the shipped one.
 
 Paths in it (plugins, libraries) are relative to its folder, else to this folder, so a config.lua of a work folder can
-name `plugins/library`. A user file `<home>/.rigeda/config.lua` overrides any of its keys; the plugin manager writes
-its plugin list there. The log, `rigeda.log`, is written in the launch folder.
+name `plugins/projectmanager`. A user file `<home>/.rigeda/config.lua` overrides any of its keys; the plugin manager
+writes its plugin list there, and the libraries you trust are added to its `trustedLibraries`. The log, `rigeda.log`, is written in the launch folder.
 
 ## The main window
 
@@ -51,16 +51,42 @@ The configuration loads these plugins:
   component or schematic, add a representation, make a symbol for a schematic. Search, preview, pins and properties
   of the selected component; double click or Place places it, Open opens a schematic or a drawing for editing. The
   libraries of its settings (the basic library) are offered to every project and added on placing.
-* **library** (`plugins/library`): the rigeda library format (`component.lua` with description, reference prefix,
-  pins with numbers, names and types, property definitions), references (R1, R2, ... when placing; Tools > Annotate),
-  right click menu items from a library's or component's `menu.lua`.
+  It also has the numbering tools: you normally type the references yourself (a placed component gets `R?`), and
+  Tools > Annotate numbers the ones without a number, Annotate all again renumbers all, Check references lists the
+  repeated ones. Setting a reference another component already has (or pasting one) gives a warning.
 * **properties** (`plugins/properties`): the **Properties** page shows the selected component's properties: edit a
   value, tick Show to put it on the schematic, change the Format of its text (`$(NAME)` is the value). Add and Remove
   change the instance's own properties.
 * **example**: an example of the plugin interface (an Instances page, Tools > List instances).
 
-`libs/basic` is the basic library: R, C, L, D, V, I, E, F, G, H and GND (whose net is the ground net `0`). It is made by
-`tools/makebasic.lua`.
+## Libraries carry their meaning
+
+A library is a folder of components plus its own code, `library.lua`. The core knows only the questions it may ask a
+library (a component's description, reference prefix, pins, property definitions; the pin types) and passes it the
+events of its components (placed, right click menu, nets computed, ...). What the answers and the events mean is up to
+the library:
+
+```lua
+-- libs/basic/library.lua (shortened)
+local lib = ...
+local kit = require("rigeda.libkit")          -- the standard reading of the component.lua fields
+local L = kit.standard(lib, {name = "basic", pinTypes = {"passive", "input", ...}})
+function L.events.netsComputed(_, nets)       -- ground: the net of a GND pin is the net 0
+	...
+end
+return L
+```
+
+`rigeda.libkit` is a helper a library may use: it reads `description`, `prefix`, `pins` and `properties` from
+`component.lua`, sets default values and the reference `<prefix>?` when a component is placed, and adds right click
+items from `menu.lua` files. A new project gets a `library.lua` that uses it.
+
+Since `library.lua` is code, rigeda asks before running it the first time (the libraries under the rigeda folder are
+trusted); the answer Yes is kept in the user file. A library that is not trusted still places and connects, without
+what its code adds. Every other file (`component.lua`, `project.lua`, schematics) is read as data only.
+
+`libs/basic` is the basic library: R, C, L, D, V, I, E, F, G, H and GND (whose net is the ground net `0`). Its
+components are made by `tools/makebasic.lua`; its `library.lua` is written by hand.
 
 ## Making a component
 
@@ -129,7 +155,7 @@ sch:wire{0, 140, 100, 140}
 for _, n in ipairs(sch:nets()) do print(n:name(), #n.ports) end
 clip = sch:copy{instances = {r}}; sch:paste(clip, 300, 100)
 r:addText("TC=$(TC1)")                         -- show another property
-sch:annotate()                                 -- library plugin: references for new instances
+rigeda.plugins.get("projectmanager").annotate(sch)   -- numbering tool: references for R?, ...
 for _, p in ipairs(r:pins()) do print(p.number, p.name, p.type) end
 sch:save()
 rigeda.Instance.hello = function(inst) return "I am "..inst.ref end   -- plugins extend the classes directly

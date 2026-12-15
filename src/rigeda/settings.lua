@@ -64,7 +64,7 @@ function load(file,userFile)
 	local cfg = copy(defaults)
 	cfg._DIR = files.cwd()
 	if file then
-		local t,msg = data.load(file)
+		local t,msg = data.load(file,true)
 		if not t then
 			return nil,"Configuration "..file..": "..msg
 		end
@@ -72,7 +72,7 @@ function load(file,userFile)
 		cfg._DIR = files.dir(files.abs(file))
 	end
 	if userFile and files.isFile(userFile) then
-		local t,msg = data.load(userFile)
+		local t,msg = data.load(userFile,true)
 		if not t then
 			return nil,"User configuration "..userFile..": "..msg
 		end

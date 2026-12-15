@@ -1,6 +1,6 @@
 -- Reading and writing Lua data files (configuration, project, component and schematic files).
--- A data file is a Lua chunk that returns a table. It runs with read access to the globals, so library files can hold
--- functions (menu actions, netlist code).
+-- A data file is a Lua chunk that returns a table. It runs with no globals: it can hold only data. Code (the
+-- configuration, a library's library.lua) is loaded with globals = true.
 -- Writing is deterministic (keys sorted) so the files diff well under version control.
 
 local loadfile = loadfile
@@ -22,17 +22,18 @@ local M = {}
 package.loaded[...] = M
 _ENV = M
 
--- Run a data file and return the table it returns, or nil,msg
-function load(file)
+-- Run a data file and return the table it returns, or nil,msg. globals: the file reads the globals (it is code).
+-- The arguments after globals are given to the chunk (its ...)
+function load(file,globals,...)
 	if not files.isFile(file) then
 		return nil,"File not found: "..file
 	end
-	local env = setmetatable({},{__index = _G})
+	local env = globals and setmetatable({},{__index = _G}) or {}
 	local chunk,msg = loadfile(file,"t",env)
 	if not chunk then
 		return nil,msg
 	end
-	local ok,res = pcall(chunk)
+	local ok,res = pcall(chunk,...)
 	if not ok then
 		return nil,res
 	end

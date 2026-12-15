@@ -2,12 +2,25 @@
 --
 -- On disk:
 --   <project>/project.lua                 {name=, libraries = {{name=, path=, pathMode=, componentMode=}, ...}, data=}
---   <library>/library.lua                 (optional) anything; the core reads nothing from it
+--   <library>/library.lua                 (optional) the library's code: what the library means (see below)
 --   <library>/<component>/component.lua   {representations = {{name=, file=, abstracts=}, ...}, default=, ...}
 --   <library>/<component>/*.dia           drawings (lua-gl save strings); *.sch schematics (see schematic.lua)
 -- The project folder is itself a library (named after the project), always linked.
 -- A component.lua without a representations list gets one representation per .dia and .sch file, named after the
 -- file without its extension.
+-- component.lua, project.lua and schematics are data: they run without globals.
+--
+-- Library code. library.lua runs (only when rigeda.trustLibrary allows it) with the library
+-- and rigeda as its arguments (...), and returns a table with the library's data (name, description, version, ...) and
+-- its answers. The core knows only the questions, not what any answer means:
+--   description(comp)      a text                    prefix(comp)          the reference prefix ("R")
+--   pins(comp)             {{number=, name=, type=, port=<port name in the drawings>}, ...}
+--   propertyDefs(comp)     {{name=, default=, visible=, format=, description=}, ...}
+--   pinTypes               an array, or a function returning one
+--   events = {<event name> = function(...)}   the events of the library's instances and of the schematics that use
+--                          the library (rigeda.lua); e.g. placed(sch, inst, info), contextMenu(inst, items),
+--                          netsComputed(sch, nets)
+-- rigeda.libkit has helpers for library code (a standard reading of the component.lua fields).
 
 local setmetatable = setmetatable
 local type = type
@@ -15,6 +28,7 @@ local ipairs = ipairs
 local tostring = tostring
 local table = table
 local require = require
+local pcall = pcall
 
 local files = require("rigeda.files")
 local data = require("rigeda.data")
@@ -194,6 +208,19 @@ local function newLibrary(project,spec,isProject)
 	return lib
 end
 
+-- A library that is not in a project (a library offered to add): its folder and name. Its code runs as in a project
+function library(folder,name)
+	folder = files.abs(folder)
+	return setmetatable({
+		name = name or files.name(folder),
+		folder = folder,
+		storedPath = folder,
+		pathMode = "absolute",
+		componentMode = "linked",
+		isProject = false,
+	},R.meta.Library)
+end
+
 -- The components of the library (folders with a component.lua), sorted by name
 function Library:components()
 	if self._comps then
@@ -218,9 +245,10 @@ function Library:component(name)
 	return nil,"Library "..self.name.." has no component "..tostring(name)
 end
 
--- Read the folder again (after components were added or changed on disk)
+-- Read the folder again (after components or library.lua were changed on disk)
 function Library:refresh()
 	self._comps = nil
+	self._code = nil
 end
 
 -- Make a new component in the library: a folder with component.lua and the empty representation files.
@@ -296,15 +324,97 @@ function Component:addRepresentation(spec)
 	return self:representation(spec.name)
 end
 
--- The table returned by library.lua, or {}
+-- The table returned by library.lua (its data and code), or {}. {} also when the library is not trusted: its
+-- library.lua does not run, and its components are placed and connected without what it says about them
+function Library:code()
+	if self._code then
+		return self._code
+	end
+	local file = files.join(self.folder,"library.lua")
+	local t = {}
+	if files.isFile(file) and R.trustLibrary(self) then
+		local res,msg = data.load(file,true,self,R)
+		if res then
+			t = res
+		else
+			R.report("error","Library "..self.name..": "..tostring(msg))
+		end
+	end
+	self._code = t
+	return t
+end
+
+-- The data of library.lua (its table), or {}
 function Library:info()
-	return data.load(files.join(self.folder,"library.lua")) or {}
+	return self:code()
+end
+
+-- The pin types of the library (its pinTypes), or {}
+function Library:pinTypes()
+	local t = self:code().pinTypes
+	if type(t) == "function" then
+		local ok,res = pcall(t,self)
+		t = ok and res
+	end
+	return type(t) == "table" and t or {}
+end
+
+-- Ask the component's library a question (see Library code above). Returns its answer or nil
+function Component:ask(question,...)
+	local lib = self.library
+	local f = lib and lib:code()[question]
+	if type(f) ~= "function" then
+		return nil
+	end
+	local ok,res = pcall(f,self,...)
+	if not ok then
+		R.report("error","Library "..lib.name.." ("..question.."): "..tostring(res))
+		return nil
+	end
+	return res
+end
+
+function Component:description()
+	return self:ask("description")
+end
+
+function Component:prefix()
+	return self:ask("prefix")
+end
+
+-- {} when the library does not say
+function Component:pins()
+	local t = self:ask("pins")
+	return type(t) == "table" and t or {}
+end
+
+function Component:propertyDefs()
+	local t = self:ask("propertyDefs")
+	return type(t) == "table" and t or {}
+end
+
+function Component:propertyDef(name)
+	for _,d in ipairs(self:propertyDefs()) do
+		if d.name == name then
+			return d
+		end
+	end
 end
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Project
 
 local PROJECTFILE = "project.lua"
+
+-- library.lua of a new project
+LIBRARYCODE = [==[-- The code of the project's library: what its components mean. It reads the component.lua fields in the
+-- standard way (rigeda.libkit); change or add to it for the project's own needs.
+local lib, rigeda = ...
+local kit = require("rigeda.libkit")
+return kit.standard(lib, {
+	pinTypes = {"passive", "input", "output", "bidirectional", "power", "unspecified"},
+})
+]==]
 
 -- Make a new project in folder (made if needed). Returns the project or nil,msg
 function newProject(folder,name)
@@ -319,6 +429,14 @@ function newProject(folder,name)
 	ok,msg = data.save(files.join(folder,PROJECTFILE),{name = name or files.name(folder),libraries = {}},"rigeda project")
 	if not ok then
 		return nil,msg
+	end
+	-- The project is a library: its code reads the component.lua fields the standard way (rigeda.libkit)
+	local lf = files.join(folder,"library.lua")
+	if not files.isFile(lf) then
+		ok,msg = files.writeFile(lf,LIBRARYCODE)
+		if not ok then
+			return nil,msg
+		end
 	end
 	return openProject(folder)
 end

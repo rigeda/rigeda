@@ -1,8 +1,7 @@
 -- rigeda component (rigeda library format)
 return {
 	default = "symbol",
-	description = "Ground: its net is the ground net 0",
-	netName = "0",
+	description = "Ground: its net is the ground net 0 (library.lua)",
 	pins = {
 		{
 			name = "GND",

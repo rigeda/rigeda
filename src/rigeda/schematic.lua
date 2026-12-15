@@ -120,6 +120,21 @@ function Port:fullName()
 	return (self.instance.ref or self.instance.id).."."..self.name
 end
 
+-- The pin of the port (Instance:pins), or nil
+function Port:pin()
+	for _,p in ipairs(self.instance:pins()) do
+		if p.portName == self.name then
+			return p
+		end
+	end
+end
+
+-- The pin type the library gives, or nil
+function Port:type()
+	local p = self:pin()
+	return p and p.type
+end
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Instance
 
@@ -165,6 +180,49 @@ end
 -- The component the instance is placed from: the library's, or the embedded copy. nil,msg if it cannot be found
 function Instance:component()
 	return self.schematic:resolve(self.lib,self.comp,self.embedded)
+end
+
+-- The library the instance is placed from (in the schematic's project), or nil
+function Instance:library()
+	return self.schematic.project and (self.schematic.project:library(self.lib))
+end
+
+-- The answers of the instance's library about its component (project.lua, Library code); nil or {} without one
+function Instance:prefix()
+	local c = self:component()
+	return c and c:prefix()
+end
+
+function Instance:propertyDefs()
+	local c = self:component()
+	return c and c:propertyDefs() or {}
+end
+
+-- The pins with the instance's ports: {{number=, name=, type=, portName=, port=<Port>}, ...}
+function Instance:pins()
+	local c = self:component()
+	local out = {}
+	for _,p in ipairs(c and c:pins() or {}) do
+		out[#out + 1] = {number = tostring(p.number),name = p.name,type = p.type,portName = p.port,
+			port = p.port and self:port(p.port)}
+	end
+	return out
+end
+
+-- A pin by number, else by name
+function Instance:pin(key)
+	key = tostring(key)
+	local pins = self:pins()
+	for _,p in ipairs(pins) do
+		if p.number == key then
+			return p
+		end
+	end
+	for _,p in ipairs(pins) do
+		if p.name == key then
+			return p
+		end
+	end
 end
 
 function Instance:representation()

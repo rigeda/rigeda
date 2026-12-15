@@ -19,6 +19,8 @@ waveform viewers, checks, reports) is a plugin.
   example a library plugin adds `type` to the port class), so the next plugin uses them as if they were core methods.
 * **Libraries and netlisters are data and Lua.** A library is a folder of components; a component is a folder of
   files. A process specific library with its netlist guidance files works like a PDK.
+* **A library carries its own meaning** (16). Its code, `library.lua`, answers the core's questions about its
+  components and handles their events; no plugin knows what a library's components mean.
 * **Configured at startup.** A configuration file lists the plugins to load, their settings, the colors and the
   application settings. A project file holds the settings of a project.
 * **Everything is scriptable.** The GUI, the Lua terminal and the plugins use the same API, so whatever can be done
@@ -66,7 +68,7 @@ lua-gl          drawing engine: shapes, ports, connectors, routing, undo, zoom, 
 * The core only records the relation. It does not check that the symbol's ports match the schematic's, or anything
   else; a plugin that cares (the netlister, an ERC) checks it.
 * Which files are representations, and which abstracts which, is in the component's file read by the core
-  (`component.lua`, 5.1). Everything else in that file belongs to the library plugin.
+  (`component.lua`, 5.1). Everything else in that file belongs to the library's code (5.2).
 
 ### 2.3 Placing a component
 
@@ -134,7 +136,7 @@ A Lua file loaded at startup, `config.lua` next to the application, with an opti
 ```lua
 return {
 	plugins = {                                   -- loaded in this order
-		{name = "library", path = "plugins/library", settings = {}},
+		{name = "projectmanager", path = "plugins/projectmanager", settings = {}},
 		{name = "netlister", path = "plugins/netlister", settings = {modes = {"ngspice"}}},
 	},
 	colors = {
@@ -210,8 +212,8 @@ return {
 * A plugin that fails to load is reported and the others still load.
 * **Right click menu**: before the menu of an instance is shown, the core sends a `contextMenu` event with the instance
   and the list of menu items (`{label=, action=function(inst) end}`). The core's own items (rotate, delete, ...) are
-  already in the list; every listener can add, change or remove items, so a library plugin can give each library the
-  control of its components' menus.
+  already in the list; every listener can add, change or remove items. The library's code gets the event first, so
+  each library controls its components' menus.
 
 ## 5. Libraries
 
@@ -225,8 +227,8 @@ return {
     ...                     any other files; the core copies them when embedding but does not read them
 ```
 
-The core reads only the `representations` part of `component.lua`; the rest of the file belongs to the library
-plugin:
+The core reads only the `representations` part of `component.lua`; the rest of the file belongs to the library's
+code (5.2):
 
 ```lua
 return {
@@ -236,18 +238,32 @@ return {
 		{name = "iec", file = "symbol_iec.dia"},
 	},
 	default = "symbol",                    -- the representation placed by default
-	-- everything below is for the library plugin (5.2)
+	-- everything below is for the library's code (5.2)
 }
 ```
 
-### 5.2 The rigeda library format (the library plugin)
+### 5.2 The library's code and the standard format
 
-The first library plugin defines this format. Another library plugin can define a different one; the core does not
-depend on it.
+`library.lua` is the library's code. The core runs it (when the library is trusted, 16) with the library and rigeda as
+its arguments; it returns the library's data (name, description, version) and its answers:
+
+```lua
+	description = function(comp) ... end,  -- the questions the core may ask; each optional
+	prefix = function(comp) ... end,       -- "R"
+	pins = function(comp) ... end,         -- {{number=, name=, type=, port=}, ...}
+	propertyDefs = function(comp) ... end, -- {{name=, default=, visible=, format=, description=}, ...}
+	pinTypes = {...},                      -- or a function
+	events = {placed = ..., contextMenu = ..., netsComputed = ..., ...},   -- events of its instances and of the
+	                                       -- schematics that use it
+```
+
+`rigeda.libkit` is a helper library code may use: `kit.standard(lib, data)` answers from the component.lua fields
+below (the standard format) and handles `placed` (default values, the reference `<prefix>?`) and `contextMenu` (the
+`menu.lua` files). A library with other needs writes its own answers, or changes what the kit gives.
 
 ```
 <library>/
-  library.lua               (optional) name, description, version
+  library.lua               (optional) the library's code and data
   <component>/
     component.lua           representations (5.1) + the fields below
     netlist.<mode>.lua      netlist guidance for a netlister mode: netlist.ngspice.lua, netlist.qspice.lua, ...
@@ -258,19 +274,19 @@ depend on it.
 
 ```lua
 	description = "Resistor",
-	prefix = "R",                         -- reference prefix: R1, R2, ...
+	prefix = "R",                         -- reference prefix: R?, numbered R1, R2, ...
 	pins = {                              -- port = the name of the port in the representations
 		{number = "1", name = "A", type = "passive", port = "P1"},
 		{number = "2", name = "B", type = "passive", port = "P2"},
 	},
-	pinTypes = {"passive", "input", "output", "power"},   -- defined by the library
 	properties = {                        -- shown in the property editor
 		{name = "VALUE", default = "1k", visible = true, description = "Resistance"},
 		{name = "TC1", default = "", description = "First order temperature coefficient"},
 		{name = "DC", default = "0", visible = true, format = "DC $(DC)"},   -- format: of the text that shows it
 	},
-	netName = "0",                        -- (optional) the nets of its pins get this name (ground, supplies)
 ```
+
+Ground is not a field: `libs/basic/library.lua` names the net of a GND pin `0` in its `netsComputed` handler.
 
 `visible` properties have a property text in the drawing (2.4); `format` is the format the property editor uses when
 it adds one. Placing sets the properties with a non empty default.
@@ -279,19 +295,15 @@ A library's right click menus are Lua: `menu.lua` in the library folder and in a
 `function(inst, items, rigeda)` that changes the items (the library's runs first). They are separate files so that
 `component.lua` stays data that tools can rewrite.
 
-The library plugin:
-
-* opens the library browser (folders as libraries, components with previews) and places from it;
-* lets a library control the right click menu of its components through its `menu.lua` files: they can give menu
-  items and their actions, and change or remove the items the core and other plugins put there;
-* extends the core API: `inst:pins()` with numbers, names and types, `port:type()`, `inst:prefix()`, annotation
-  (R1, R2, ...), the property definitions for the property editor;
-* defines the netlist guidance files (6), which its netlister (7) reads.
+The core gives the answers to everyone through `Component:description()`, `prefix()`, `pins()`, `propertyDefs()`,
+`Library:pinTypes()`, `Instance:pins()`, `pin()`, `prefix()`, `Port:pin()`, `Port:type()`: the project manager, the
+property editor and the netlister ask through these, whatever library they look at. The netlist guidance files (6)
+are part of the standard format.
 
 ## 6. Netlist guidance files
 
-Part of the rigeda library format: the core knows nothing about them. Another library plugin and netlister pair can
-use a different template language.
+Part of the standard library format: the core knows nothing about them. A library can give its netlister another
+template language.
 
 `netlist.<mode>.lua` is a Lua file that returns a table:
 
@@ -344,7 +356,7 @@ A template can have several lines (for example a current controlled source and i
 
 ## 7. Netlister plugin
 
-* Requires the library plugin (it reads the guidance files of its format and uses its `inst:pins()`).
+* Reads the guidance files of the standard format and asks the libraries through `inst:pins()`.
 * A general engine: walks the instances (descending into hierarchical blocks), picks each one's
   `netlist.<mode>.lua`, expands it, collects the top and bottom sections, writes the file.
 * A **mode** gives the file name pattern, the header and footer, the net naming rules (ngspice: the ground net is `0`)
@@ -506,3 +518,23 @@ Then:
   relative to its folder, else to the application's.
 * **luacheck** (`.luacheckrc`, `B:\Tools\luacheck.exe`) besides `test/checkglobals.lua`, which checks what luacheck
   cannot see in the `_ENV = M` modules (a standard function used without its local copy).
+
+## 16. Libraries carry their meaning (Dec 2026)
+
+Decided with the user: the library plugin was wrong. It decided what the fields of `component.lua` meant, so the
+meaning of a library lived outside the library (how could a plugin know what a ground symbol means?). Now:
+
+* **A library's code is its `library.lua`**, the one file of a library that runs as code. It answers the core's
+  questions (description, prefix, pins, property definitions, pin types) and handles the events of its components:
+  the core passes an event with an instance to that instance's library, and an event with a schematic to the
+  libraries the schematic uses, before the plugins' listeners. The basic library's ground rule is in its own code.
+* **Shared help, not shared meaning**: `rigeda.libkit` reads the standard fields; a library chooses to use it. A new
+  project's library gets a `library.lua` that does.
+* **Trust**: library code runs only for the libraries under the rigeda folder, the ones in `trustedLibraries` of the
+  configuration, or when the user says yes (the GUI asks once; yes is saved to the user file). Without trust a
+  library's components still place and connect. `component.lua`, `project.lua` and schematics are read as data
+  only (no globals).
+* **Numbering is a convenience tool of the project manager**: the user gives references (a placed component gets
+  `R?`); Tools > Annotate numbers those without a number, Annotate all again renumbers all, Check references lists
+  repeats; setting or pasting a reference another component has gives a warning.
+* `plugins/library` is gone.

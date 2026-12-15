@@ -343,6 +343,15 @@ local function docName(sch)
 	return sch.component.name.." / "..sch.representation.name
 end
 
+-- Asked by the core before a library's code (its library.lua) runs the first time
+R.trustAsker = function(lib)
+	local ans = wx.wxMessageBox("The library "..lib.name.." has code (library.lua) that gives its components their "..
+		"meaning:\n\n"..lib.folder.."\n\nRun it? Answer No for a library you do not trust: its components can still be "..
+		"placed, but without what its code adds.\nYes is remembered in your user configuration.",
+		"rigeda: run library code?",wx.wxYES_NO + wx.wxICON_QUESTION,frame)
+	return ans == wx.wxYES
+end
+
 function askSave()
 	local sch = R.schematic()
 	if sch and sch.dirty then

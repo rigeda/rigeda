@@ -11,6 +11,9 @@
 --   propertyChanged(instance, name, old, new)
 --   contextMenu(instance, items)         items can be changed: added, removed, reordered
 --   message(level, text)                 level: "info", "warning", "error"
+--
+-- Before the listeners, the core's forwarder gets each event (rigeda.lua passes the events of an instance or a
+-- schematic to the code of the libraries concerned). events.clear does not remove it.
 
 local table = table
 local pairs = pairs
@@ -25,6 +28,11 @@ _ENV = M
 local listeners = {}	-- name -> array of {id=, fn=, owner=}
 local ids = 0
 local reporter		-- function(level,text) to report listener errors (set by the core)
+local forwarder		-- function(name,...) that gets every event before the listeners (set by the core)
+
+function setForwarder(fn)
+	forwarder = fn
+end
 
 function setReporter(fn)
 	reporter = fn
@@ -63,6 +71,12 @@ end
 
 -- Send the event to its listeners in the order they subscribed. Returns the number of listeners that failed
 function emit(name,...)
+	if forwarder then
+		local ok,msg = xpcall(forwarder,debug.traceback,name,...)
+		if not ok and reporter and name ~= "message" then
+			reporter("error","Forwarding "..name.." failed: "..tostring(msg))
+		end
+	end
 	local list = listeners[name]
 	if not list then
 		return 0

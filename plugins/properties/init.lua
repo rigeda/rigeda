@@ -1,6 +1,6 @@
 -- Properties plugin: a panel with the properties of the selected instance. Each row is a property: its value, whether
 -- the instance shows it on the schematic, and the display format of the text that shows it ($(NAME) is the value).
--- The rows are the reference, the properties the component defines (when the library plugin gives propertyDefs) and
+-- The rows are the reference, the properties the component defines (as its library's code defines them) and
 -- the other properties of the instance. Every change is one undo step.
 --
 -- Plugin functions (rigeda.plugins.get("properties")), usable without a window:

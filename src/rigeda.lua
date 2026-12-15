@@ -6,13 +6,17 @@
 --   rigeda.newProject(folder, name), rigeda.openProject(folder), rigeda.project()
 --   rigeda.openSchematic(rep), rigeda.schematic()   the open document: a schematic, or a drawing (a .dia
 --                                           representation such as a symbol) opened for editing (kind "drawing")
---   rigeda.saveUserConfig()                 write the plugin list to the user configuration file
+--   rigeda.saveUserConfig([keys])           write the plugin list (or keys) to the user configuration file
 --   rigeda.Project, Library, Component, Representation, Schematic, Instance, Port, Net
 --                                           the classes: every object finds the keys of its class table, so a
 --                                           plugin adds methods by adding keys (rigeda.Port.type = function...)
 --   rigeda.events, rigeda.plugins, rigeda.gui, rigeda.files, rigeda.data
 --   rigeda.canvas                           the lua-gl canvas (made by the GUI, or headless by newCanvas)
 --   rigeda.report(level, text)              a message for the user (and the log)
+--   rigeda.trustLibrary(lib), rigeda.trust(folder), rigeda.trustAsker   whether a library's code (library.lua) runs
+--
+-- Libraries carry their own meaning: a library's library.lua is its code (see project.lua). The core passes questions
+-- (Component:pins() ...) and the events of an instance or a schematic to it; it knows nothing of what a library means.
 
 local require = require
 local tostring = tostring
@@ -22,6 +26,9 @@ local getmetatable = getmetatable
 local table = table
 local ipairs = ipairs
 local tonumber = tonumber
+local select = select
+local xpcall = xpcall
+local debug = debug
 
 local M = {}
 package.loaded[...] = M
@@ -73,9 +80,11 @@ function loadConfig(file,userFile)
 	return cfg
 end
 
--- Write the plugin list of the configuration (with the entries' enabled flags and settings) to the user configuration
--- file, keeping its other keys. The application's config.lua is not changed. Returns true or nil,msg
-function saveUserConfig()
+-- Write keys of the configuration to the user configuration file, keeping its other keys. keys: an array of
+-- "plugins" (the plugin list with the entries' enabled flags and settings) and "trustedLibraries"; default: plugins.
+-- The application's config.lua is not changed. Returns true or nil,msg
+function saveUserConfig(keys)
+	keys = keys or {"plugins"}
 	local file = config._USERFILE
 	if not file then
 		return nil,"There is no user configuration file"
@@ -83,16 +92,22 @@ function saveUserConfig()
 	local t = {}
 	if files.isFile(file) then
 		local msg
-		t,msg = data.load(file)
+		t,msg = data.load(file,true)
 		if not t then
 			return nil,msg
 		end
 	end
-	local list = {}
-	for i,e in ipairs(config.plugins or {}) do
-		list[i] = {name = e.name,path = e.path,settings = e.settings,enabled = e.enabled}
+	for _,k in ipairs(keys) do
+		if k == "plugins" then
+			local list = {}
+			for i,e in ipairs(config.plugins or {}) do
+				list[i] = {name = e.name,path = e.path,settings = e.settings,enabled = e.enabled}
+			end
+			t.plugins = list
+		elseif k == "trustedLibraries" then
+			t.trustedLibraries = config.trustedLibraries
+		end
 	end
-	t.plugins = list
 	local ok,msg = files.mkdirs(files.dir(file))
 	if not ok then
 		return nil,msg
@@ -115,6 +130,102 @@ function resolvePath(p)
 	end
 	return first
 end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Library code
+
+-- Asks the user whether to run a library's code: function(lib) returns true to trust it (set by the GUI; without it
+-- code that is not trusted does not run)
+trustAsker = nil
+local declined = {}	-- folder -> true: the user said no in this session
+
+-- Trust the code of the library in folder from now on (kept in the user configuration file)
+function trust(folder)
+	folder = files.norm(folder)
+	config.trustedLibraries = config.trustedLibraries or {}
+	for _,f in ipairs(config.trustedLibraries) do
+		if files.rel(folder,f) == "." then
+			return true
+		end
+	end
+	table.insert(config.trustedLibraries,folder)
+	declined[folder] = nil
+	if config._USERFILE then
+		return saveUserConfig({"trustedLibraries"})
+	end
+	return true
+end
+
+-- Whether the code of lib may run: libraries shipped with the application, the trusted ones, else the user is asked
+function trustLibrary(lib)
+	local folder = files.norm(lib.folder)
+	if config._APPDIR then
+		local r = files.rel(folder,config._APPDIR)
+		if r and r ~= ".." and not r:match("^%.%./") then
+			return true
+		end
+	end
+	for _,f in ipairs(config.trustedLibraries or {}) do
+		if files.rel(folder,f) == "." then
+			return true
+		end
+	end
+	if declined[folder] then
+		return false
+	end
+	if trustAsker and trustAsker(lib) then
+		trust(folder)
+		return true
+	end
+	declined[folder] = true
+	report("warning","The code of library "..lib.name.." ("..folder..") does not run: it is not trusted")
+	return false
+end
+
+-- The library of an instance in the project, or nil
+local function libraryOf(inst)
+	local prj = inst.schematic and inst.schematic.project
+	return prj and (prj:library(inst.lib))
+end
+
+-- Events go to library code: an event with an instance to the instance's library, else an event with a schematic to
+-- the libraries of the schematic's instances. A library handles an event with events[name] in its library.lua
+events.setForwarder(function(name,...)
+	local n = select("#",...)
+	local args = {...}
+	local libs = {}
+	for i = 1,n do
+		if getmetatable(args[i]) == meta.Instance then
+			libs[1] = libraryOf(args[i])
+			break
+		end
+	end
+	if #libs == 0 then
+		for i = 1,n do
+			if getmetatable(args[i]) == meta.Schematic then
+				local seen = {}
+				for _,inst in ipairs(args[i]:instances()) do
+					local l = libraryOf(inst)
+					if l and not seen[l] then
+						seen[l] = true
+						libs[#libs + 1] = l
+					end
+				end
+				break
+			end
+		end
+	end
+	for _,l in ipairs(libs) do
+		local ev = l:code().events
+		local f = type(ev) == "table" and ev[name]
+		if type(f) == "function" then
+			local ok,msg = xpcall(f,debug.traceback,...)
+			if not ok then
+				report("error","Library "..l.name.." ("..name.."): "..tostring(msg))
+			end
+		end
+	end
+end)
 
 -- Load the plugins of the configuration. Returns the array of "name: message" of the ones that failed
 function loadPlugins()
@@ -258,6 +369,7 @@ function newProject(folder,name)
 	if not prj then
 		return nil,msg
 	end
+	trust(prj.folder)		-- its library.lua was written here
 	return setProject(prj)
 end
 
