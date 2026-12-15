@@ -396,6 +396,7 @@ ERC, BOM, library editor.
    *Done (Dec 2026), with copy and paste: see section 14.*
 4. **Netlister plugin**: guidance file loading, template expansion, top/bottom sections, Lua sections, ngspice mode,
    hierarchical netlists, golden netlist tests (project + library → expected netlist, headless).
+   *Done (Dec 2026): see section 18.*
 5. **Next plugins**: ngspice launcher, waveform viewer, ERC, BOM, QSpice, library editor.
 
 ## 10. Testing
@@ -549,3 +550,18 @@ meaning of a library lived outside the library (how could a plugin know what a g
 * Decided with the user: **no sheet outline on the canvas**. Sheets (frames, title blocks) will be a library of sheet
   shapes placed like components; setting the ruler origin on a sheet's corner lines the rulers and the print up with
   it.
+
+## 18. Phase 4: netlister, transistors, sheets (Dec 2026)
+
+* **Netlister** (`plugins/netlister`): asks each component's library `ask("netlist", mode)` (the standard format reads
+  `netlist.<mode>.lua`), expands the template language of 6.1 (`P.expand`), collects top and bottom lines (sorted
+  by priority, each once), runs the `lua` sections. A block (an instance whose representation abstracts a schematic)
+  is a `.subckt` named after its component, its pins the schematic's ports in order; it is written once. The checks
+  are reported and the netlist written anyway. References starting with `#` (ground, directives) are not checked.
+  Mode ngspice: title line, `.end`, `X<ref>` calls.
+* **Core**: `rigeda.readSchematic(rep)` opens a schematic that is not the open document on a hidden canvas (for the
+  netlister); schematics keep `created` and `modified` (os.time) in their file; the `saving` event comes before the
+  file is written.
+* **Basic library**: ngspice guidance for every component; NPN, PNP, NMOS, PMOS, NMOS3, PMOS3; SPICE directive.
+* **Sheets library** (`libs/sheets`): ANSI A and B frames; its library.lua fills in the title block (project,
+  schematic, created, modified) and sets the ruler origin and the paper (`paper.setPaper`).

@@ -126,6 +126,11 @@ function isFile(p)
 	return lfs.attributes(p,"mode") == "file"
 end
 
+-- The modification time of a file (os.time seconds), or nil
+function mtime(p)
+	return lfs.attributes(p,"modification")
+end
+
 -- The name of the last part of the path
 function name(p)
 	return norm(p):match("([^/]+)$") or p

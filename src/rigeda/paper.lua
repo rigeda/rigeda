@@ -17,6 +17,8 @@
 --   paper.bounds(items)               xmin, ymin, xmax, ymax of editor selection items
 --   paper.steps(mmPerPixel, unitMM)   the ruler's minor and labelled steps (in mm) for a zoom
 --   paper.size(name, landscape)       width, height in mm
+--   paper.setPaper(sch, name, landscape)   the paper of the schematic for Print to scale (a sheet frame's library sets
+--                                     it), instead of the configuration's; nil name: the configuration's again
 --   paper.printOptions(sch, cnvobj)   the options for cnvobj:doprint at scale, and a warning when the drawing does
 --                                     not fit on the paper
 
@@ -63,6 +65,13 @@ function origin(sch)
 		return o[1],o[2],true
 	end
 	return 0,0,false
+end
+
+function setPaper(sch,name,landscape)
+	local p = store(sch)
+	p.size = name
+	p.landscape = name and landscape or nil
+	sch.dirty = true
 end
 
 function setOrigin(sch,x,y)
@@ -151,8 +160,12 @@ end
 function printOptions(sch,cnvobj)
 	local c = cfg()
 	local s = scale()
+	local p = sch and sch.data and sch.data.paper or {}
 	local landscape = c.landscape ~= false
 	local name = c.paper or "A4"
+	if p.size then
+		name,landscape = p.size,p.landscape and true or false
+	end
 	local pw,ph = size(name,landscape)
 	local opts = {mmPerUnit = s,paper = name,landscape = landscape}
 	opts.paperW,opts.paperH = size(name,false)

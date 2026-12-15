@@ -17,6 +17,7 @@
 --   pins(comp)             {{number=, name=, type=, port=<port name in the drawings>}, ...}
 --   propertyDefs(comp)     {{name=, default=, visible=, format=, description=}, ...}
 --   pinTypes               an array, or a function returning one
+--   netlist(comp, mode)    the netlist guidance of the component for a netlister mode ("ngspice"), see the netlister
 --   events = {<event name> = function(...)}   the events of the library's instances and of the schematics that use
 --                          the library (rigeda.lua); e.g. placed(sch, inst, info), contextMenu(inst, items),
 --                          netsComputed(sch, nets)

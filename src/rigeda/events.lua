@@ -4,6 +4,7 @@
 -- Events sent by the core (arguments after the name):
 --   projectOpened(project)               projectClosed(project)
 --   schematicOpened(schematic)           schematicClosed(schematic)        saved(schematic)
+--   saving(schematic)                    before the file is written (schematic.modified is the new date)
 --   placed(schematic, instance)          deleted(schematic, instance)
 --   schematicChanged(schematic)          after any change that can be undone, and after undo and redo
 --   canvasReset(cnvobj)                  the canvas was erased and set up again

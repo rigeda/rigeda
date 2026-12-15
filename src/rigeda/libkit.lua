@@ -12,6 +12,7 @@
 --     placed: a placed instance (not a pasted one) gets the default property values and the reference <prefix>?
 --     contextMenu: menu.lua of the library folder, then of the component folder (optional), returns
 --                  function(inst, items, rigeda) that changes the right click menu items of the instance
+--     netlist(comp, mode): the component's netlist.<mode>.lua (a table, see plugins/netlister), or nil
 --   kit.menuFunction(file) -> the function of a menu.lua file, or nil
 
 local type = type
@@ -77,6 +78,17 @@ function standard(lib,spec)
 
 	function L.propertyDefs(comp)
 		return type(comp.manifest.properties) == "table" and comp.manifest.properties or {}
+	end
+
+	function L.netlist(comp,mode)
+		local file = R.files.join(comp.folder,"netlist."..tostring(mode)..".lua")
+		if not R.files.isFile(file) then return nil end
+		local t,msg = R.data.load(file,true,comp,R)
+		if not t then
+			R.report("error",msg)
+			return nil
+		end
+		return t
 	end
 
 	L.events = {}

@@ -64,6 +64,11 @@ The configuration loads these plugins:
 * **properties** (`plugins/properties`): the **Properties** page shows the selected component's properties: edit a
   value, tick Show to put it on the schematic, change the Format of its text (`$(NAME)` is the value). Add and Remove
   change the instance's own properties.
+* **netlister** (`plugins/netlister`): Tools > Netlist (ngspice) writes `<schematic>.cir` next to the schematic;
+  Tools > Show the netlist opens it in a window. Each component's library gives its netlist guidance
+  (`netlist.ngspice.lua`: a template such as `$(ref) %(1) %(2) $(VALUE)?( TC1=$(TC1))`, top and bottom lines, or
+  Lua). Hierarchical blocks become `.subckt`s. It reports references without a number or repeated, unconnected pins,
+  components without guidance and missing values; the netlist is written anyway.
 * **example**: an example of the plugin interface (an Instances page, Tools > List instances).
 
 ## Libraries carry their meaning
@@ -92,8 +97,17 @@ Since `library.lua` is code, rigeda asks before running it the first time (the l
 trusted); the answer Yes is kept in the user file. A library that is not trusted still places and connects, without
 what its code adds. Every other file (`component.lua`, `project.lua`, schematics) is read as data only.
 
-`libs/basic` is the basic library: R, C, L, D, V, I, E, F, G, H and GND (whose net is the ground net `0`). Its
-components are made by `tools/makebasic.lua`; its `library.lua` is written by hand.
+`libs/basic` is the basic library: R, C, L, D, V, I, E, F, G, H, GND (whose net is the ground net `0`), NPN, PNP,
+NMOS, PMOS (4 pins), NMOS3, PMOS3 (bulk on the source) and SPICE (a directive line such as `.tran 1u 1m` or
+`.include models.lib`, to the top or the bottom of the netlist), all with ngspice netlist guidance. Diodes and
+transistors with their default model (D, NPN, PNP, NMOS, PMOS) get a `.model` line; for real models set MODEL and add
+an `.include` with a SPICE directive. Its components are made by `tools/makebasic.lua`; its `library.lua` is written
+by hand.
+
+`libs/sheets` has drawing sheets with zones and a title block: SheetA (ANSI A, 11 x 8.5 in) and SheetB (ANSI B,
+17 x 11 in). Its code fills in the project and schematic names and the dates the schematic was created and last
+saved, puts the ruler origin on the paper's corner and sets the paper for Print to scale (letter or tabloid). Title,
+author and revision are properties to type in. Made by `tools/makesheets.lua`.
 
 ## Making a component
 

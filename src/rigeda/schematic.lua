@@ -37,6 +37,7 @@ local require = require
 local string = string
 local next = next
 local math = math
+local os = os
 
 local files = require("rigeda.files")
 local data = require("rigeda.data")
@@ -55,7 +56,7 @@ FORMAT = "rigeda-schematic"
 VERSION = 1
 
 function emptyFile()
-	return {format = FORMAT,version = VERSION,drawing = "",instances = {},data = {},nextId = 1}
+	return {format = FORMAT,version = VERSION,drawing = "",instances = {},data = {},nextId = 1,created = os.time()}
 end
 
 -- FNV-1a hash of a string, as 8 hex digits
@@ -614,8 +615,10 @@ local function recordRegister(sch,inst,add)
 end
 
 -- Open the schematic representation rep on the canvas cnvobj (which is reset). Linked instances whose library drawing
--- changed are updated. Returns the schematic or nil,msg
-function open(rep,cnvobj,project)
+-- changed are updated. Returns the schematic or nil,msg. read: the canvas is only for reading the schematic (the
+-- netlister's): it is erased, not set up for editing (no canvas hooks, no canvasReset event).
+-- sch.created and sch.modified are the dates (os.time) of the file, or of the file's last change when it has none
+function open(rep,cnvobj,project,read)
 	if rep:kind() ~= "schematic" then
 		return nil,rep.name.." of "..rep.component.name.." is not a schematic"
 	end
@@ -637,8 +640,15 @@ function open(rep,cnvobj,project)
 		dirty = false,
 		warnings = {},
 		kind = "schematic",
+		created = t.created or files.mtime(rep.file),
+		modified = t.modified or files.mtime(rep.file),
 	},R.meta.Schematic)
-	R.resetCanvas(cnvobj)
+	if read then
+		cnvobj:erase()
+		R.applyColors(cnvobj)
+	else
+		R.resetCanvas(cnvobj)
+	end
 	local objMap,connMap,portMap = {},{},{}	-- id in the file -> id on the canvas
 	if t.drawing and t.drawing ~= "" then
 		local parsed = tu.s2tr(t.drawing)
@@ -1544,7 +1554,8 @@ function Schematic:nets()
 	return nets
 end
 
--- Write the schematic file. Returns true or nil,msg
+-- Write the schematic file. Returns true or nil,msg. sch.modified becomes now, then "saving"(sch) is sent (so a
+-- library can update texts that show it) and the file is written
 function Schematic:save()
 	if self.kind == "drawing" then
 		local ok,msg = files.writeFile(self.representation.file,self.cnvobj:save())
@@ -1555,7 +1566,11 @@ function Schematic:save()
 		R.events.emit("saved",self)
 		return true
 	end
+	self.modified = os.time()
+	R.events.emit("saving",self)
 	local t = emptyFile()
+	t.created = self.created
+	t.modified = self.modified
 	t.drawing = self.cnvobj:save()
 	t.data = self.data
 	t.nextId = self.nextId

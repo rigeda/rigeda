@@ -29,6 +29,9 @@ local tonumber = tonumber
 local select = select
 local xpcall = xpcall
 local debug = debug
+local rawget = rawget
+local package = package
+local _G = _G
 
 local M = {}
 package.loaded[...] = M
@@ -425,6 +428,34 @@ function openSchematic(rep)
 	canvas:refresh()
 	events.emit("schematicOpened",sch)
 	return sch
+end
+
+-- Read a schematic representation that is not the open document (for the netlister): it is opened on a canvas of
+-- its own that is never shown, and stays usable until the next readSchematic. The open document is returned when it
+-- is that representation. Returns the schematic or nil,msg
+local readCanvas
+function readSchematic(rep)
+	if currentSchematic and currentSchematic.representation and currentSchematic.representation.file == rep.file then
+		return currentSchematic
+	end
+	if not readCanvas then
+		local p = canvasParameters()
+		local GUIFW = require("lua-gl.guifw")
+		if rawget(_G,"wx") and GUIFW ~= package.loaded["lua-gl.guifw_headless"] then
+			if not canvas then
+				return nil,"No canvas to read the schematic on"
+			end
+			local panel = _G.wx.wxPanel(canvas.cnv,_G.wx.wxID_ANY)
+			panel:Hide()
+			p.parent = panel
+		end
+		local msg
+		readCanvas,msg = require("lua-gl").new(p)
+		if not readCanvas then
+			return nil,msg
+		end
+	end
+	return schematicM.open(rep,readCanvas,currentProject,true)
 end
 
 -- Close the open schematic or drawing without saving (check dirty first)

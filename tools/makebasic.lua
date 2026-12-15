@@ -1,4 +1,5 @@
--- Make the basic library libs/basic (rigeda library format): R, C, L, D, V, I, E, F, G, H, GND.
+-- Make the basic library libs/basic (rigeda library format): R, C, L, D, V, I, E, F, G, H, GND, NPN, PNP, NMOS,
+-- PMOS, NMOS3, PMOS3 and SPICE (a directive line), with their ngspice netlist guidance (netlist.ngspice.lua).
 -- Run from tools/: lua makebasic.lua [preview folder]
 -- The library is committed; run this again only to change it.
 -- library.lua, the library's code, is not made here. With a preview folder, an SVG picture of every symbol is
@@ -50,6 +51,52 @@ local arrow = {lines = {{0,-12,0,12},{-5,5,0,12},{5,5,0,12}}}
 local senseMark = {lines = {{-30,-10,-30,10},{-34,4,-30,10},{-26,4,-30,10}}}
 
 
+-- ngspice netlist guidance (netlist.ngspice.lua) of a component: a template, and a .model line for the default model
+local function spice(template,defaultModel,modelLine)
+	local s = "-- ngspice netlist guidance (plugins/netlister)\nreturn {\n\ttemplate = "..string.format("%q",template)..",\n"
+	if defaultModel then
+		s = s.."\t-- the default model needs its .model line; another model comes from an .include (a SPICE directive)\n"..
+			"\tlua = function(inst, nets, out)\n"..
+			"\t\tif inst.properties.MODEL == "..string.format("%q",defaultModel).." then\n"..
+			"\t\t\tout:top(20, "..string.format("%q",modelLine)..")\n"..
+			"\t\tend\n\tend,\n"
+	end
+	return s.."}\n"
+end
+
+-- Transistors. BJT: collector up, base left, emitter down
+local function bjt(pnp)
+	return join({
+		lines = {{0,-15,0,15},{0,-6,20,-20},{0,6,20,20}},
+		pins = {{name = "C",20,-20,20,-40},{name = "B",0,0,-20,0},{name = "E",20,20,20,40}},
+	},pnp and {lines = {{3,14,1,7},{1,7,8,6}}} or {lines = {{12,19,20,20},{20,20,15,13}}})
+end
+-- MOS: drain up, gate left, source down, bulk right (4 pins) or the arrow on the source (3 pins)
+local function mos(p,bulk)
+	local s = {
+		lines = {{-6,-15,-6,15},{0,-15,0,-7},{0,-4,0,4},{0,7,0,15},{0,-11,20,-11},{0,11,20,11}},
+		pins = {{name = "D",20,-11,20,-40},{name = "G",-6,0,-30,0},{name = "S",20,11,20,40}},
+	}
+	if bulk then
+		s.pins[4] = {name = "B",0,0,40,0}
+		s.lines[#s.lines + 1] = p and {28,-4,34,0} or {6,-4,0,0}
+		s.lines[#s.lines + 1] = p and {28,4,34,0} or {6,4,0,0}
+	else
+		s.lines[#s.lines + 1] = {0,0,20,0}
+		s.lines[#s.lines + 1] = {20,0,20,11}
+		s.lines[#s.lines + 1] = p and {14,-4,20,0} or {6,-4,0,0}
+		s.lines[#s.lines + 1] = p and {14,4,20,0} or {6,4,0,0}
+	end
+	return s
+end
+local function transistorPins(names,types)
+	local out = {}
+	for i,n in ipairs(names) do
+		out[i] = {number = tostring(i),name = n,port = n,type = types and types[i] or "passive"}
+	end
+	return out
+end
+
 local comps = {
 	R = {
 		description = "Resistor",
@@ -65,6 +112,7 @@ local comps = {
 			pins = vpins("1","2"),
 			texts = {{12,-4,"$(ref)"},{12,12,"$(VALUE)"}},
 		},
+		ngspice = spice("$(ref) %(1) %(2) $(VALUE)?( TC1=$(TC1))?( TC2=$(TC2))"),
 	},
 	C = {
 		description = "Capacitor",
@@ -79,6 +127,7 @@ local comps = {
 			pins = vpins("1","2",4),
 			texts = {{18,-4,"$(ref)"},{18,12,"$(VALUE)"}},
 		},
+		ngspice = spice("$(ref) %(1) %(2) $(VALUE)?( IC=$(IC))"),
 	},
 	L = {
 		description = "Inductor",
@@ -93,6 +142,7 @@ local comps = {
 			pins = vpins("1","2"),
 			texts = {{12,-4,"$(ref)"},{12,12,"$(VALUE)"}},
 		},
+		ngspice = spice("$(ref) %(1) %(2) $(VALUE)?( IC=$(IC))"),
 	},
 	D = {
 		description = "Diode",
@@ -108,6 +158,7 @@ local comps = {
 			pins = vpins("A","K",8),
 			texts = {{16,-4,"$(ref)"},{16,12,"$(MODEL)"}},
 		},
+		ngspice = spice("$(ref) %(1) %(2) $(MODEL)?( $(AREA))","D",".model D D"),
 	},
 	V = {
 		description = "Voltage source",
@@ -123,6 +174,7 @@ local comps = {
 			pins = vpins("P","N"),
 			texts = {{26,-4,"$(ref)"},{26,12,"DC $(DC)"}},
 		},plusMinus),
+		ngspice = spice("$(ref) %(1) %(2)?( DC $(DC))?( AC $(AC))?( $(TRAN))"),
 	},
 	I = {
 		description = "Current source (the current flows from + through the source to -)",
@@ -138,6 +190,7 @@ local comps = {
 			pins = vpins("P","N"),
 			texts = {{26,-4,"$(ref)"},{26,12,"DC $(DC)"}},
 		},arrow),
+		ngspice = spice("$(ref) %(1) %(2)?( DC $(DC))?( AC $(AC))?( $(TRAN))"),
 	},
 	E = {
 		description = "Voltage controlled voltage source",
@@ -151,6 +204,7 @@ local comps = {
 			pins = vpins("P","N"),
 			texts = {{26,-4,"$(ref)"},{26,12,"$(GAIN)"}},
 		}),
+		ngspice = spice("$(ref) %(1) %(2) %(3) %(4) $(GAIN)"),
 	},
 	G = {
 		description = "Voltage controlled current source",
@@ -164,6 +218,7 @@ local comps = {
 			pins = vpins("P","N"),
 			texts = {{26,-4,"$(ref)"},{26,12,"$(GM)"}},
 		}),
+		ngspice = spice("$(ref) %(1) %(2) %(3) %(4) $(GM)"),
 	},
 	F = {
 		description = "Current controlled current source (the controlling current flows in the voltage source VSENSE)",
@@ -177,6 +232,7 @@ local comps = {
 			pins = vpins("P","N"),
 			texts = {{26,-12,"$(ref)"},{26,4,"$(VSENSE)"},{26,20,"$(GAIN)"}},
 		}),
+		ngspice = spice("$(ref) %(1) %(2) $(VSENSE) $(GAIN)"),
 	},
 	H = {
 		description = "Current controlled voltage source (the controlling current flows in the voltage source VSENSE)",
@@ -190,6 +246,7 @@ local comps = {
 			pins = vpins("P","N"),
 			texts = {{26,-12,"$(ref)"},{26,4,"$(VSENSE)"},{26,20,"$(TRANSRES)"}},
 		}),
+		ngspice = spice("$(ref) %(1) %(2) $(VSENSE) $(TRANSRES)"),
 	},
 	GND = {
 		description = "Ground: its net is the ground net 0 (library.lua)",
@@ -200,6 +257,106 @@ local comps = {
 			lines = {{-15,10,15,10},{-10,15,10,15},{-5,20,5,20}},
 			pins = {{name = "G",0,10,0,0}},
 		},
+		ngspice = spice(""),		-- no line: its net is 0 (library.lua)
+	},
+	NPN = {
+		description = "NPN bipolar transistor",
+		prefix = "Q",
+		pins = transistorPins({"C","B","E"}),
+		properties = {
+			{name = "MODEL",default = "NPN",visible = true,description = "Model name (NPN: the default model)"},
+			{name = "AREA",default = "",description = "Area factor"},
+		},
+		symbol = join(bjt(false),{texts = {{26,-4,"$(ref)"},{26,12,"$(MODEL)"}}}),
+		ngspice = spice("$(ref) %(1) %(2) %(3) $(MODEL)?( $(AREA))","NPN",".model NPN NPN"),
+	},
+	PNP = {
+		description = "PNP bipolar transistor",
+		prefix = "Q",
+		pins = transistorPins({"C","B","E"}),
+		properties = {
+			{name = "MODEL",default = "PNP",visible = true,description = "Model name (PNP: the default model)"},
+			{name = "AREA",default = "",description = "Area factor"},
+		},
+		symbol = join(bjt(true),{texts = {{26,-4,"$(ref)"},{26,12,"$(MODEL)"}}}),
+		ngspice = spice("$(ref) %(1) %(2) %(3) $(MODEL)?( $(AREA))","PNP",".model PNP PNP"),
+	},
+	NMOS = {
+		description = "N channel MOSFET, 4 pins (drain, gate, source, bulk)",
+		prefix = "M",
+		pins = transistorPins({"D","G","S","B"}),
+		properties = {
+			{name = "MODEL",default = "NMOS",visible = true,description = "Model name (NMOS: the default level 1 model)"},
+			{name = "W",default = "10u",visible = true,format = "W=$(W)",description = "Channel width"},
+			{name = "L",default = "1u",visible = true,format = "L=$(L)",description = "Channel length"},
+		},
+		symbol = join(mos(false,true),{texts = {{44,-20,"$(ref)"},{44,-4,"$(MODEL)"},{44,12,"W=$(W)"},{44,28,"L=$(L)"}}}),
+		ngspice = spice("$(ref) %(1) %(2) %(3) %(4) $(MODEL)?( W=$(W))?( L=$(L))","NMOS",".model NMOS NMOS level=1"),
+	},
+	PMOS = {
+		description = "P channel MOSFET, 4 pins (drain, gate, source, bulk)",
+		prefix = "M",
+		pins = transistorPins({"D","G","S","B"}),
+		properties = {
+			{name = "MODEL",default = "PMOS",visible = true,description = "Model name (PMOS: the default level 1 model)"},
+			{name = "W",default = "20u",visible = true,format = "W=$(W)",description = "Channel width"},
+			{name = "L",default = "1u",visible = true,format = "L=$(L)",description = "Channel length"},
+		},
+		symbol = join(mos(true,true),{texts = {{44,-20,"$(ref)"},{44,-4,"$(MODEL)"},{44,12,"W=$(W)"},{44,28,"L=$(L)"}}}),
+		ngspice = spice("$(ref) %(1) %(2) %(3) %(4) $(MODEL)?( W=$(W))?( L=$(L))","PMOS",".model PMOS PMOS level=1"),
+	},
+	NMOS3 = {
+		description = "N channel MOSFET, 3 pins: the bulk is the source",
+		prefix = "M",
+		pins = transistorPins({"D","G","S"}),
+		properties = {
+			{name = "MODEL",default = "NMOS",visible = true,description = "Model name (NMOS: the default level 1 model)"},
+			{name = "W",default = "10u",visible = true,format = "W=$(W)",description = "Channel width"},
+			{name = "L",default = "1u",visible = true,format = "L=$(L)",description = "Channel length"},
+		},
+		symbol = join(mos(false,false),{texts = {{26,-20,"$(ref)"},{26,-4,"$(MODEL)"},{26,12,"W=$(W)"},{26,28,"L=$(L)"}}}),
+		ngspice = spice("$(ref) %(1) %(2) %(3) %(3) $(MODEL)?( W=$(W))?( L=$(L))","NMOS",".model NMOS NMOS level=1"),
+	},
+	PMOS3 = {
+		description = "P channel MOSFET, 3 pins: the bulk is the source",
+		prefix = "M",
+		pins = transistorPins({"D","G","S"}),
+		properties = {
+			{name = "MODEL",default = "PMOS",visible = true,description = "Model name (PMOS: the default level 1 model)"},
+			{name = "W",default = "20u",visible = true,format = "W=$(W)",description = "Channel width"},
+			{name = "L",default = "1u",visible = true,format = "L=$(L)",description = "Channel length"},
+		},
+		symbol = join(mos(true,false),{texts = {{26,-20,"$(ref)"},{26,-4,"$(MODEL)"},{26,12,"W=$(W)"},{26,28,"L=$(L)"}}}),
+		ngspice = spice("$(ref) %(1) %(2) %(3) %(3) $(MODEL)?( W=$(W))?( L=$(L))","PMOS",".model PMOS PMOS level=1"),
+	},
+	SPICE = {
+		description = "SPICE directive: a line for the netlist (.tran 1u 1m, .include models.lib, .param, ...)",
+		prefix = "#SPICE",
+		pins = {},
+		properties = {
+			{name = "TEXT",default = ".op",visible = true,description = "The line (a directive)"},
+			{name = "WHERE",default = "bottom",description = "top (with the .include and .model lines) or bottom"},
+			{name = "ORDER",default = "50",description = "Order among the lines of its place (lower first)"},
+		},
+		symbol = {
+			rects = {{0,-6,8,2}},
+			texts = {{12,0,"$(TEXT)"}},
+		},
+		ngspice = [==[-- ngspice netlist guidance (plugins/netlister): the TEXT goes to the top or the bottom of the netlist
+return {
+	lua = function(inst, nets, out)
+		local p = inst.properties
+		if p.TEXT and p.TEXT ~= "" then
+			if p.WHERE == "top" then
+				out:top(tonumber(p.ORDER) or 50, p.TEXT)
+			else
+				out:bottom(tonumber(p.ORDER) or 50, p.TEXT)
+			end
+		end
+		return {}
+	end,
+}
+]==],
 	},
 }
 
@@ -261,9 +418,12 @@ for _,name in ipairs(names) do
 	assert(files.mkdirs(dir))
 	local manifest = {representations = {{name = "symbol",file = "symbol.dia"}},default = "symbol"}
 	for k,v in pairs(c) do
-		if k ~= "symbol" then
+		if k ~= "symbol" and k ~= "ngspice" then
 			manifest[k] = v
 		end
+	end
+	if c.ngspice then
+		assert(files.writeFile(dir.."/netlist.ngspice.lua",c.ngspice))
 	end
 	assert(data.save(dir.."/component.lua",manifest,"rigeda component (rigeda library format)"))
 	local sym = flipY(c.symbol)

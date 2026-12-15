@@ -9,8 +9,10 @@ return {
 			checkReferences = true,						-- warn when a reference set is already used
 			libraries = {								-- offered to every project; placing from one adds it
 				{name = "basic", path = "libs/basic"},
+				{name = "sheets", path = "libs/sheets"},
 			},
 		}},
+		{name = "netlister", path = "plugins/netlister", settings = {}},
 		{name = "properties", path = "plugins/properties", settings = {}},
 		{name = "example", path = "plugins/example", settings = {}},
 	},

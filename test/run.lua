@@ -879,11 +879,12 @@ local function loadPhase3Plugins(s)
 	rigeda.config.plugins = {
 		{name = "properties",path = PLUGINDIR.."/properties"},
 		{name = "projectmanager",path = PLUGINDIR.."/projectmanager",settings = s or {}},
+		{name = "netlister",path = PLUGINDIR.."/netlister"},
 	}
 	rigeda.config._DIR = OUT
 	local failures = rigeda.loadPlugins()
 	assert(#failures == 0,table.concat(failures,"\n"))
-	return rigeda.plugins.get("properties"),rigeda.plugins.get("projectmanager")
+	return rigeda.plugins.get("properties"),rigeda.plugins.get("projectmanager"),rigeda.plugins.get("netlister")
 end
 
 -- A project with the basic library as "std"
@@ -900,7 +901,7 @@ test("basic library",function()
 	loadPhase3Plugins()
 	local prj = stdProject()
 	local lib = prj:library("std")
-	eq(names(lib:components()),"C,D,E,F,G,GND,H,I,L,R,V","components")
+	eq(names(lib:components()),"C,D,E,F,G,GND,H,I,L,NMOS,NMOS3,NPN,PMOS,PMOS3,PNP,R,SPICE,V","components")
 	eq(table.concat(lib:pinTypes(),","),"passive,input,output,bidirectional,power,unspecified","pin types")
 	for _,c in ipairs(lib:components()) do
 		check(not c.error,c.name.." component.lua loads")
@@ -928,7 +929,7 @@ test("basic library",function()
 				check(all:find("$("..d.name..")",1,true),c.name.." shows "..d.name)
 			end
 		end
-		if c.name ~= "GND" then
+		if c.name ~= "GND" and c.name ~= "SPICE" then
 			check(all:find("$(ref)",1,true),c.name.." shows its reference")
 		end
 	end
@@ -1028,7 +1029,7 @@ test("library code",function()
 		if l.name == "same" then same = l end
 	end
 	check(not same,"a configured library the project has (same folder) is not offered again")
-	eq(#L.components("offered"),11,"its components")
+	eq(#L.components("offered"),18,"its components")
 	check(L.component("offered","C"),"component of an offered library")
 	editor.detach()
 	editor.attach()
@@ -1538,6 +1539,218 @@ test("paper: scale, rulers, origin, print to scale",function()
 	eq(opts.area,nil,"no origin: centered")
 	check(warning and warning:find("does not fit",1,true),"too large is reported")
 	sch.dirty = false
+end)
+
+-- Helpers to build circuits: placing with a reference and properties, a net label on a pin, a ground below a pin
+local function builder(sch,lib)
+	local B = {}
+	function B.place(c,x,y,ref,props,l)
+		local i = assert(sch:place(l or lib,c,nil,x,y))
+		if ref then i:setRef(ref) end
+		for k,v in pairs(props or {}) do i:setProperty(k,v) end
+		return i
+	end
+	function B.label(name,inst,port,kind)
+		local x,y = inst:port(port):position()
+		assert(sch:label(name,x,y,kind))
+	end
+	function B.ground(inst,port)
+		local x,y = inst:port(port):position()
+		local g = assert(sch:place(lib,"GND",nil,x,y-60))
+		local gx,gy = g:port("G"):position()
+		assert(sch:wire{x,y,gx,gy})
+	end
+	return B
+end
+
+test("netlister: template language",function()
+	local _,_,NL = loadPhase3Plugins()
+	local nets = {["1"] = "in",["2"] = "0",["3"] = "c1",["4"] = "0"}
+	local function ex(t,props)
+		return (NL.expand(t,function(k) return props[k] end,function(k) return nets[k] end))
+	end
+	-- the examples of doc/Plan.md 6.1
+	eq(ex("R2 %(1) %(2)?( R=$(VALUE))?( TC1=$(TC1))?( TC2=$(TC2))",{VALUE = "1k",TC2 = "0.001"}),"R2 in 0 R=1k TC2=0.001",
+		"optional parts")
+	local vt = "V1 %(1) %(2)?( DC $(DC_VALUE))?( AC $(ACMAG)?( $(ACPHASE)))"
+	eq(ex(vt,{DC_VALUE = "5",ACMAG = "1"}),"V1 in 0 DC 5 AC 1","nested optional part left out")
+	eq(ex(vt,{ACMAG = "1",ACPHASE = "90"}),"V1 in 0 AC 1 90","nested optional part written")
+	eq(ex("E1 %(1) %(2) %(3) %(4)?( $(GAIN))",{GAIN = "10"}),"E1 in 0 c1 0 10","four nets")
+	eq(ex("B1 %(1) %(2) V={x*(2)}",{}),"B1 in 0 V={x*(2)}","other text and parentheses copied")
+	local text,missing = NL.expand("R1 %(1) %(9) $(VALUE)",function() end,function(k) return nets[k] end)
+	eq(text,"R1 in  ","missing values are empty")
+	eq(table.concat(missing,","),"%(9),$(VALUE)","and reported")
+	eq(ex("X?( a=$(A))",{A = ""}),"X","an empty value is no value")
+end)
+
+test("netlister: ngspice netlist",function()
+	local _,_,NL = loadPhase3Plugins()
+	stdProject()
+	local sch = freshSchematic("nl1")
+	local B = builder(sch,"std")
+	local v = B.place("V",0,0,"V1",{DC = "5"})
+	local r1 = B.place("R",200,0,"R1")
+	local r2 = B.place("R",400,0,"R2",{VALUE = "2k"})
+	local c = B.place("C",600,0,"C1",{VALUE = "1n"})
+	local d = B.place("D",800,0,"D1")
+	B.label("in",v,"P") B.label("in",r1,"1")
+	B.label("out",r1,"2") B.label("out",r2,"1") B.label("out",c,"1") B.label("out",d,"A")
+	B.ground(v,"N") B.ground(r2,"2") B.ground(c,"2") B.ground(d,"K")
+	B.place("SPICE",0,-300,nil,{TEXT = ".tran 1u 1m"})
+	B.place("SPICE",0,-400,nil,{TEXT = ".include models.lib",WHERE = "top",ORDER = "5"})
+	local text,problems = NL.netlist(sch)
+	eq(text,table.concat({
+		"* rigeda netlist of proj/nl1",
+		".include models.lib",
+		".model D D",
+		"C1 out 0 1n",
+		"D1 out 0 D",
+		"R1 in out 1k",
+		"R2 out 0 2k",
+		"V1 in 0 DC 5",
+		".tran 1u 1m",
+		".end",""},"\n"),"golden netlist")
+	eq(table.concat(problems,"; "),"","no problems")
+	-- problems: no reference number, a pin not connected
+	local r3 = B.place("R",1000,0)
+	text,problems = NL.netlist(sch)
+	local all = table.concat(problems,"; ")
+	check(all:find("R? has no reference number",1,true),"unnumbered reference reported")
+	check(all:find("pin 1 (1) is not connected",1,true),"unconnected pin reported")
+	check(text:find("R? N",1,true) or text:find("\nR? ",1,true),"still written")
+	r3:setRef("R1")
+	_,problems = NL.netlist(sch)
+	check(table.concat(problems,"; "):find("R1 is used more than once",1,true),"repeated reference reported")
+	sch:remove(r3)
+	-- written next to the schematic
+	local file,probs = assert(NL.write(sch))
+	eq(file,files.join(PRJ,"nl1","nl1.cir"),"the netlist file")
+	eq(#probs,0,"written without problems")
+	eq(files.readFile(file),(NL.netlist(sch)),"the file has the netlist")
+end)
+
+test("netlister: transistors",function()
+	local _,_,NL = loadPhase3Plugins()
+	stdProject()
+	local sch = freshSchematic("nl3")
+	local B = builder(sch,"std")
+	local q = B.place("NPN",0,0,"Q1")
+	local m1 = B.place("NMOS3",300,0,"M1")
+	local m2 = B.place("PMOS",600,0,"M2")
+	local qp = B.place("PNP",900,0,"Q2",{MODEL = "BC557"})
+	for p,n in pairs{C = "vc",B = "vb",E = "ve"} do B.label(n,q,p) B.label(n.."p",qp,p) end
+	for p,n in pairs{D = "d1",G = "g1",S = "s1"} do B.label(n,m1,p) end
+	for p,n in pairs{D = "d2",G = "g2",S = "s2",B = "b2"} do B.label(n,m2,p) end
+	eq((NL.netlist(sch)),table.concat({
+		"* rigeda netlist of proj/nl3",
+		".model NMOS NMOS level=1",
+		".model PMOS PMOS level=1",
+		".model NPN NPN",
+		"M1 d1 g1 s1 s1 NMOS W=10u L=1u",
+		"M2 d2 g2 s2 b2 PMOS W=20u L=1u",
+		"Q1 vc vb ve NPN",
+		"Q2 vcp vbp vep BC557",
+		".end",""},"\n"),"transistors: the default models get their .model line, another model does not")
+	eq(#q:pins()..#m1:pins()..#m2:pins(),"334","pins")
+end)
+
+test("netlister: hierarchy",function()
+	local _,PMG,NL = loadPhase3Plugins()
+	stdProject()
+	local prj = rigeda.project()
+	local own = prj:ownLibrary()
+	for _,n in ipairs{"nlamp","nltop"} do
+		if own:component(n) then files.removeTree(files.join(own.folder,n)) end
+	end
+	own:refresh()
+	local amp = assert(PMG.newSchematic("nlamp"))
+	local sch = assert(rigeda.openSchematic(amp))
+	local B = builder(sch,"std")
+	local r = B.place("R",0,0,"R1")
+	local c = B.place("C",300,0,"C1")
+	B.label("IN",r,"1","port")
+	B.label("OUT",r,"2","port")
+	B.label("OUT",c,"1")
+	B.ground(c,"2")
+	assert(sch:save())
+	assert(PMG.addSymbol("nlamp"))
+	local top = freshSchematic("nltop")
+	B = builder(top,"std")
+	local u1 = B.place("nlamp",0,0,"U1",nil,"proj")
+	local u2 = B.place("nlamp",400,0,"U2",nil,"proj")
+	local v = B.place("V",-400,0,"V1",{DC = "1"})
+	B.label("in",v,"P") B.ground(v,"N")
+	B.label("in",u1,"IN") B.label("o1",u1,"OUT")
+	B.label("o1",u2,"IN") B.label("o2",u2,"OUT")
+	local text,problems = NL.netlist(top)
+	eq(text,table.concat({
+		"* rigeda netlist of proj/nltop",
+		".subckt nlamp IN OUT",
+		"C1 OUT 0 1p",
+		"R1 IN OUT 1k",
+		".ends nlamp",
+		"XU1 in o1 nlamp",
+		"XU2 o1 o2 nlamp",
+		"V1 in 0 DC 1",
+		".end",""},"\n"),"a block is a subcircuit, written once")
+	local all = table.concat(problems,"; ")
+	check(not all:find("U1",1,true) and not all:find("nlamp:",1,true),"no problems in the blocks: "..all)
+	eq(rigeda.schematic(),top,"the open schematic stays open")
+	-- the netlist of a schematic that is not open
+	text = NL.netlist(amp)
+	check(text:find("R1 IN OUT 1k",1,true),"netlist of a component's schematic")
+end)
+
+test("sheets library",function()
+	local _,PMG,NL = loadPhase3Plugins()
+	local prj = stdProject()
+	local SHEETS = files.abs("../libs/sheets")
+	if not prj:library("sheets") then
+		assert(prj:addLibrary{name = "sheets",path = SHEETS})
+		assert(prj:save())
+	end
+	local paper = require("rigeda.paper")
+	local own = prj:ownLibrary()
+	if own:component("sheet1") then files.removeTree(files.join(own.folder,"sheet1")) own:refresh() end
+	local sch = freshSchematic("sheet1")
+	check(sch.created and os.date("%Y-%m-%d",sch.created) == os.date("%Y-%m-%d"),"a new schematic has its creation date")
+	local sh = assert(sch:place("sheets","SheetA",nil,0,0))
+	eq(sh.properties.PROJECT,"proj","project name filled in")
+	eq(sh.properties.SCHEMATIC,"sheet1","schematic name filled in")
+	eq(sh.properties.CREATED,os.date("%Y-%m-%d"),"created date filled in")
+	eq(sh.properties.MODIFIED,os.date("%Y-%m-%d"),"modified: the created date before the first save")
+	eq(sh.properties.REVISION,"A","default revision")
+	eq(sh.ref,nil,"a sheet has no reference")
+	local texts = {}
+	for _,t in ipairs(sh:propertyTexts()) do texts[#texts + 1] = t.data.text end
+	check(table.concat(texts,"|"):find("Schematic: sheet1",1,true),"shown in the title block")
+	-- the ruler origin on the paper's corner (the frame is 25 units inside) and the paper
+	local xmin,_,_,ymax = paper.bounds{{kind = "instance",inst = sh}}
+	local px,py = paper.toPaper(sch,xmin,ymax)
+	check(math.abs(px - 6.35) < 1e-9 and math.abs(py - 6.35) < 1e-9,"the frame is 6.35 mm inside the paper's corner")
+	eq(sch.data.paper.size,"LETTER","the paper of an A sheet")
+	local opts = paper.printOptions(sch,sch.cnvobj)
+	eq(opts.paper,"LETTER","printed on letter")
+	check(math.abs((opts.area.xmax - opts.area.xmin) - 1100) < 1e-6,"the print area is the sheet: 11 inch")
+	-- not annotated, not in the netlist
+	local r = assert(sch:place("std","R",nil,300,-300))
+	PMG.annotate(sch)
+	eq(sh.ref,nil,"not annotated")
+	eq(r.ref,"R1","the resistor is")
+	local text,problems = NL.netlist(sch)
+	check(not table.concat(problems,";"):find("SheetA",1,true) and not text:find("Sheet",1,true),"not in the netlist")
+	-- saving fills in the modified date; reopening keeps it all and is not a change
+	assert(sch:save())
+	check(sch.modified and sch.modified >= sch.created,"saved: modified date")
+	eq(sh.properties.MODIFIED,os.date("%Y-%m-%d"),"modified date shown")
+	local created = sch.created
+	sch = freshSchematic("sheet1")
+	eq(sch.created,created,"the creation date is kept in the file")
+	check(not sch.dirty,"opening does not change the schematic")
+	local sh2
+	for _,i in ipairs(sch:instances()) do if i.lib == "sheets" then sh2 = i end end
+	eq(sh2.properties.SCHEMATIC,"sheet1","filled in after opening")
+	eq(select(3,paper.origin(sch)),true,"origin kept")
 end)
 
 print(string.format("\n%d passed, %d failed",passed,failed))
