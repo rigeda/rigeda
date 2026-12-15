@@ -2,7 +2,7 @@
 --  * extends a core class (Instance:describe)
 --  * adds a menu item, a right click menu item and a side panel
 --  * listens to core events
-local name,folder = ...
+local name = ...
 
 local P = {
 	_VERSION = "0.1",

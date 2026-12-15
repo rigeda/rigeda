@@ -26,7 +26,7 @@
 -- Settings: autoAnnotate (true).
 -- Plugin functions (rigeda.plugins.get("library")): annotate(sch, opts)
 -- The project manager plugin shows the libraries and places from them; this plugin gives the library format.
-local name,folder = ...
+local name = ...
 
 local P = {
 	_VERSION = "0.1",

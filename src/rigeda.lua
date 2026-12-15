@@ -14,7 +14,6 @@
 --   rigeda.canvas                           the lua-gl canvas (made by the GUI, or headless by newCanvas)
 --   rigeda.report(level, text)              a message for the user (and the log)
 
-local setmetatable = setmetatable
 local require = require
 local tostring = tostring
 local pairs = pairs

@@ -830,9 +830,12 @@ function Schematic:place(lib,comp,repName,x,y,interactive)
 	if self.kind == "drawing" then
 		return nil,"Components are placed in schematics, not in drawings"
 	end
-	local l,msg = self.project and self.project:library(lib)
+	if not self.project then
+		return nil,"No project"
+	end
+	local l,msg = self.project:library(lib)
 	if not l then
-		return nil,msg or "No project"
+		return nil,msg
 	end
 	local embedded = l.componentMode == "embedded"
 	if embedded and not files.isFile(files.join(self:embeddedFolder(),lib,comp,"component.lua")) then

@@ -9,7 +9,7 @@
 --   setShown(inst, name, on[, format])
 --   setFormat(inst, name, format)   changes the text that shows the property (or adds one)
 --   addProperty(inst, name, value), removeProperty(inst, name)   (removing also removes its texts)
-local name,folder = ...
+local name = ...
 
 local P = {
 	_VERSION = "0.1",

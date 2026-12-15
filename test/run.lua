@@ -330,7 +330,7 @@ test("hierarchy",function()
 end)
 
 test("context menu control",function()
-	local prj = assert(rigeda.openProject(PRJ))
+	assert(rigeda.openProject(PRJ))
 	local sch = assert(rigeda.openSchematic("top"))
 	rigeda.events.subscribe("contextMenu",function(inst,items)
 		if inst.comp == "R" then
@@ -471,7 +471,7 @@ test("linked update",function()
 	end
 	local sch = freshSchematic("linked")
 	local r = assert(sch:place("lc","R",nil,100,100))
-	local e = assert(sch:place("basicE","R",nil,300,100))
+	assert(sch:place("basicE","R",nil,300,100))
 	r:setRef("R1")
 	r:setProperty("VALUE","5k")
 	editor.detach()
@@ -722,7 +722,7 @@ test("canvas hooks survive resets",function()
 	sch = freshSchematic("undo")
 	eq(#sch.cnvobj.hook,before,"hooks added again after the reset")
 	moveTo(500,500)
-	local x = assert(editor.place("basic","GND"))
+	assert(editor.place("basic","GND"))
 	click(500,500)
 	check(not editor.busy(),"the editor works after the reset")
 end)
@@ -879,8 +879,8 @@ local function loadPhase3Plugins(s)
 		{name = "projectmanager",path = PLUGINDIR.."/projectmanager",settings = s or {}},
 	}
 	rigeda.config._DIR = OUT
-	local failed = rigeda.loadPlugins()
-	assert(#failed == 0,table.concat(failed,"\n"))
+	local failures = rigeda.loadPlugins()
+	assert(#failures == 0,table.concat(failures,"\n"))
 	return rigeda.plugins.get("library"),rigeda.plugins.get("properties"),rigeda.plugins.get("projectmanager")
 end
 
@@ -895,7 +895,7 @@ local function stdProject()
 end
 
 test("basic library",function()
-	local L = loadPhase3Plugins()
+	loadPhase3Plugins()
 	local prj = stdProject()
 	local lib = prj:library("std")
 	eq(names(lib:components()),"C,D,E,F,G,GND,H,I,L,R,V","components")
@@ -1048,7 +1048,7 @@ test("library plugin",function()
 end)
 
 test("properties plugin",function()
-	local L,PP = loadPhase3Plugins()
+	local _,PP = loadPhase3Plugins()
 	stdProject()
 	local sch = freshSchematic("props3")
 	local r = assert(sch:place("std","R",nil,100,100))

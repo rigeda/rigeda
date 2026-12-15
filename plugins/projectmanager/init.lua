@@ -19,7 +19,7 @@
 --   place(libName, compName[, rep])  place interactively (adds an offered library first)
 --   newSchematic(name), newComponent(libName, name[, spec]), addSymbol(compName)   (project components)
 --   show()                           the window (wx)
-local name,folder = ...
+local name = ...
 
 local P = {
 	_VERSION = "0.1",
@@ -468,7 +468,8 @@ local function buildWindow()
 					fill()
 				end)
 				item("Remove from the project",function()
-					if wx.wxMessageBox("Remove the library "..lib.name.." from the project? (Its folder stays)","Project manager",wx.wxYES_NO,frame) == wx.wxYES then
+					local q = "Remove the library "..lib.name.." from the project? (Its folder stays)"
+					if wx.wxMessageBox(q,"Project manager",wx.wxYES_NO,frame) == wx.wxYES then
 						result(prj:removeLibrary(lib.name))
 						result(prj:save())
 						fill()

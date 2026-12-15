@@ -7,7 +7,6 @@
 
 local setmetatable = setmetatable
 local table = table
-local type = type
 local xpcall = xpcall
 local error = error
 local debug = debug

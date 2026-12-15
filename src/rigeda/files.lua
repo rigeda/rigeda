@@ -2,7 +2,6 @@
 
 local lfs = require("lfs")
 
-local type = type
 local ipairs = ipairs
 local tostring = tostring
 local table = table

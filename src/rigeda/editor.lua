@@ -26,7 +26,6 @@
 -- During a drag or a placement, rotate and flip turn the items around the mouse.
 
 local ipairs = ipairs
-local pairs = pairs
 local type = type
 local table = table
 local math = math
@@ -332,7 +331,7 @@ end
 -- Turn the selection in place: drag it with a rotation and drop it at once, so that the wires follow the ports
 local function turnSelection(para)
 	local c = cnv()
-	local objs,segs = selectionItems()
+	local objs = selectionItems()
 	if #objs == 0 then return false end
 	-- Turn around the middle of the shapes (texts left out), on the grid
 	local x1,y1,x2,y2

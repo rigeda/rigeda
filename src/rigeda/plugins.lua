@@ -15,7 +15,6 @@ local type = type
 local tostring = tostring
 local ipairs = ipairs
 local pairs = pairs
-local table = table
 local debug = debug
 local require = require
 local setmetatable = setmetatable

@@ -17,7 +17,6 @@ local require = require
 local tostring = tostring
 local tonumber = tonumber
 local ipairs = ipairs
-local pairs = pairs
 local type = type
 local table = table
 local string = string

@@ -12,7 +12,6 @@
 local setmetatable = setmetatable
 local type = type
 local ipairs = ipairs
-local pairs = pairs
 local tostring = tostring
 local table = table
 local require = require
