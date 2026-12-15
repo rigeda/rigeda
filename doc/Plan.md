@@ -466,3 +466,28 @@ Done:
 
 Left: netlist guidance files of the basic library (phase 4, with the netlister); references are per schematic (the
 netlister makes them unique in a hierarchy).
+
+## 15. Main window, project manager, plugin manager (Dec 2026)
+
+Decided with the user after phase 3:
+
+* **The main window is the document and the properties**: the canvas with the open document and a side panel for the
+  plugins' pages (the properties plugin). The project tree and the library browser are not in the core.
+* **The project manager is a plugin with its own window** (`plugins/projectmanager`): projects, the project's
+  components, the libraries and how they are kept, adding libraries, search, preview and placing, new schematics and
+  components, representations, a symbol for a schematic. The library format (pins, annotation, menus) stays in the
+  library plugin.
+* **The core has the drawing functions of the lua-gl Demo**: lines, rectangles, filled rectangles, ellipses, filled
+  ellipses, arcs, sectors, blocking rectangles, texts, pins, group, wires with the router choice, snap, grid on or off
+  and its size, blocking rectangles shown or hidden, zoom (in, out, 1:1, fit), print. A drawing representation (a
+  symbol, `.dia`) opens for editing like a schematic, so components are drawn with the same tools
+  (`rigeda.openSchematic(rep)` gives a document of kind `"drawing"`).
+* **Plugin manager in the core** (`src/rigeda/pluginmanager.lua`, Plugins > Plugin manager): the configuration's
+  plugins with version, state, description, requires, settings and errors; add, remove, order, enable or disable,
+  settings, load now. The list is saved to the user configuration file; `config.lua` stays as shipped. Entries have
+  `enabled = false` to stay listed without loading.
+* **Toolbar icons** are 16 pixels on flat buttons as in LuaAMS (its terminal icon and other common ones), the drawing
+  icons from the lua-gl Demo, and wxArtProvider icons at 16 pixels.
+
+Not done yet: visual attributes of shapes (color, line style, font) in the GUI; attaching an object to a connector (a
+Demo function); a symbol made automatically from a schematic's ports.

@@ -1,0 +1,621 @@
+-- Project manager plugin: a window of its own with the project and its libraries.
+--
+--  * New and open projects; the project's components (its schematics and blocks) and their representations: open a
+--    schematic, or open a drawing (a symbol) to edit it with the drawing tools of the main window.
+--  * The libraries of the project, with how they are kept (linked or embedded, relative or absolute path): add,
+--    change, remove. The libraries of the settings that the project does not have yet are offered: placing from one
+--    adds it to the project.
+--  * Search, a preview of the selected component (property texts with the default values), its pins and properties
+--    (when the library plugin gives them), Place.
+--  * New schematic, new component (in the project or a library), a representation added to a component, a symbol
+--    for a schematic (a drawing that abstracts it).
+--
+-- Settings: libraries = {{name=, path=}, ...} (paths relative to the configuration file), openAtStart (true).
+-- Plugin functions (rigeda.plugins.get("projectmanager")), usable without a window:
+--   libraries()                      {{name=, path=, inProject=, library=}, ...}: the project's, then the offered ones
+--   components(libName)              the components of one of them
+--   component(libName, compName)
+--   addToProject(libName)            add an offered library to the project (and save the project)
+--   place(libName, compName[, rep])  place interactively (adds an offered library first)
+--   newSchematic(name), newComponent(libName, name[, spec]), addSymbol(compName)   (project components)
+--   show()                           the window (wx)
+local name,folder = ...
+
+local P = {
+	_VERSION = "0.1",
+	_DESCRIPTION = "Project manager: projects, libraries, components, preview and placing (a window of its own)",
+	requires = {},
+}
+
+local R,settings
+
+------------------------------------------------------------------------------------------------------------------------
+-- Libraries: the project's and the offered ones
+
+function P.libraries()
+	local out = {}
+	local prj = R.project()
+	local have = {}
+	if prj then
+		for _,l in ipairs(prj:libraries()) do
+			out[#out + 1] = {name = l.name,path = l.folder,inProject = true,library = l}
+			have[l.name] = true
+			have[R.files.norm(l.folder):lower()] = true
+		end
+	end
+	for _,spec in ipairs(settings.libraries or {}) do
+		local path = R.files.abs(spec.path,R.config._DIR)
+		if not have[spec.name] and not have[path:lower()] and R.files.isDir(path) then
+			out[#out + 1] = {name = spec.name,path = path,inProject = false}
+		end
+	end
+	return out
+end
+
+local function offered(lname)
+	for _,l in ipairs(P.libraries()) do
+		if l.name == lname then
+			return l
+		end
+	end
+end
+
+function P.components(lname)
+	local l = offered(lname)
+	if not l then
+		return {}
+	end
+	if l.library then
+		return l.library:components()
+	end
+	local out = {}
+	for _,d in ipairs(R.files.list(l.path,"directory")) do
+		if R.files.isFile(R.files.join(l.path,d,"component.lua")) then
+			out[#out + 1] = require("rigeda.project").newComponent(nil,R.files.join(l.path,d),d)
+		end
+	end
+	return out
+end
+
+function P.component(lname,cname)
+	for _,c in ipairs(P.components(lname)) do
+		if c.name == cname then
+			return c
+		end
+	end
+	return nil,"No component "..tostring(cname).." in "..tostring(lname)
+end
+
+function P.addToProject(lname)
+	local prj = R.project()
+	if not prj then
+		return nil,"No project is open"
+	end
+	if prj:library(lname) then
+		return prj:library(lname)
+	end
+	local l = offered(lname)
+	if not l then
+		return nil,"No library "..tostring(lname)
+	end
+	local lib,msg = prj:addLibrary{name = l.name,path = l.path}
+	if not lib then
+		return nil,msg
+	end
+	if msg then
+		R.report("warning",msg)
+	end
+	local ok,err = prj:save()
+	if not ok then
+		return nil,err
+	end
+	R.events.emit("libraryAdded",prj,lib)
+	return lib
+end
+
+function P.place(lname,cname,rep)
+	local ok,msg = P.addToProject(lname)
+	if not ok then
+		return nil,msg
+	end
+	return require("rigeda.editor").place(lname,cname,rep)
+end
+
+function P.newSchematic(sname)
+	local prj = R.project()
+	if not prj then
+		return nil,"No project is open"
+	end
+	local c,msg = prj:newSchematic(sname)
+	if c then
+		R.events.emit("libraryChanged",prj:ownLibrary())
+	end
+	return c,msg
+end
+
+function P.newComponent(lname,cname,spec)
+	local prj = R.project()
+	if not prj then
+		return nil,"No project is open"
+	end
+	local lib,msg = prj:library(lname)
+	if not lib then
+		return nil,msg
+	end
+	local c
+	c,msg = lib:newComponent(cname,spec)
+	if c then
+		R.events.emit("libraryChanged",lib)
+	end
+	return c,msg
+end
+
+-- A symbol for a schematic of the project: a drawing that abstracts the schematic, made the default representation.
+-- Returns the representation (open it to draw the symbol; its pins are named after the schematic's ports)
+function P.addSymbol(cname)
+	local prj = R.project()
+	if not prj then
+		return nil,"No project is open"
+	end
+	local comp,msg = prj:ownLibrary():component(cname)
+	if not comp then
+		return nil,msg
+	end
+	local sch = comp:representation("schematic")
+	if not sch then
+		return nil,cname.." has no schematic"
+	end
+	local rep
+	rep,msg = comp:addRepresentation{name = "symbol",file = "symbol.dia",abstracts = "schematic"}
+	if not rep then
+		return nil,msg
+	end
+	comp.manifest.default = "symbol"
+	local ok,err = R.data.save(comp:path("component.lua"),comp.manifest,"rigeda component")
+	if not ok then
+		return nil,err
+	end
+	prj:ownLibrary():refresh()
+	R.events.emit("libraryChanged",prj:ownLibrary())
+	return prj:ownLibrary():component(cname):representation("symbol")
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Window (wx)
+
+local frame
+
+local function buildWindow()
+	local wxgui = require("rigeda.wxgui")
+	local image = wxgui.image
+	frame = wx.wxFrame(wxgui.frame or wx.NULL,wx.wxID_ANY,"Project manager",wx.wxDefaultPosition,wx.wxSize(420,720))
+	local icon = wx.wxIcon()
+	icon:CopyFromBitmap(image("addcomponent"))
+	frame:SetIcon(icon)
+	local panel = wx.wxPanel(frame,wx.wxID_ANY)
+	local sizer = wx.wxBoxSizer(wx.wxVERTICAL)
+
+	-- Toolbar (16 pixel flat buttons, as the main window)
+	local bar = wx.wxBoxSizer(wx.wxHORIZONTAL)
+	local function tool(art,tip,action)
+		local b = wx.wxBitmapButton(panel,wx.wxID_ANY,image(art),wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxBU_EXACTFIT)
+		b:SetToolTip(wx.wxToolTip(tip))
+		b:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
+			local ok,err = xpcall(action,debug.traceback)
+			if not ok then R.report("error",err) end
+		end)
+		bar:Add(b,0,wx.wxALIGN_CENTER_VERTICAL)
+		return b
+	end
+
+	local search = wx.wxTextCtrl(panel,wx.wxID_ANY,"")
+	search:SetHint("Search components")
+	local split = wx.wxSplitterWindow(panel,wx.wxID_ANY)
+	local tree = wx.wxTreeCtrl(split,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,
+		wx.wxTR_HAS_BUTTONS + wx.wxTR_LINES_AT_ROOT + wx.wxTR_HIDE_ROOT)
+	local lower = wx.wxPanel(split,wx.wxID_ANY)
+	local lsizer = wx.wxBoxSizer(wx.wxVERTICAL)
+	local LGL = require("lua-gl")
+	local para = R.canvasParameters()
+	para.parent = lower
+	para.width,para.height = 300,200
+	para.gridVisibility = false
+	para.logger = nil
+	local preview = assert(LGL.new(para))
+	R.applyColors(preview)
+	local info = wx.wxTextCtrl(lower,wx.wxID_ANY,"",wx.wxDefaultPosition,wx.wxSize(-1,90),
+		wx.wxTE_MULTILINE + wx.wxTE_READONLY)
+	local actions = wx.wxBoxSizer(wx.wxHORIZONTAL)
+	local placeB = wx.wxButton(lower,wx.wxID_ANY,"Place")
+	local openB = wx.wxButton(lower,wx.wxID_ANY,"Open")
+	placeB:SetToolTip("Place the component in the open schematic (double click does the same)")
+	openB:SetToolTip("Open the schematic, or the drawing to edit it")
+	actions:Add(placeB,1,wx.wxEXPAND)
+	actions:Add(openB,1,wx.wxEXPAND)
+	lsizer:Add(preview.cnv,1,wx.wxEXPAND)
+	lsizer:Add(info,0,wx.wxEXPAND)
+	lsizer:Add(actions,0,wx.wxEXPAND)
+	lower:SetSizer(lsizer)
+	split:SplitHorizontally(tree,lower,-320)
+	split:SetMinimumPaneSize(80)
+
+	local itemData = {}
+	local selected
+
+	local function result(ok,msg)
+		if not ok then
+			R.report("error",msg)
+			wx.wxMessageBox(tostring(msg),"Project manager",wx.wxOK + wx.wxICON_ERROR,frame)
+		end
+		return ok
+	end
+
+	local fill,show
+	fill = function()
+		tree:DeleteAllItems()
+		itemData = {}
+		local root = tree:AddRoot("root")
+		local prj = R.project()
+		local filter = search:GetValue():lower()
+		if not prj then
+			tree:AppendItem(root,"No project: open or make one with the buttons above")
+		end
+		for _,l in ipairs(P.libraries()) do
+			local label
+			if l.library and l.library.isProject then
+				label = "Project "..l.name
+			elseif l.library then
+				label = l.name.."  ("..l.library.componentMode..", "..l.library.pathMode..")"
+			else
+				label = l.name.."  (offered, not in the project)"
+			end
+			local li = tree:AppendItem(root,label)
+			itemData[li:GetValue()] = {kind = "library",lib = l}
+			if l.library then l.library:refresh() end
+			local any
+			for _,c in ipairs(P.components(l.name)) do
+				local desc = c.description and c:description() or (c.manifest.description or "")
+				local text = c.name.."  "..desc
+				if filter == "" or text:lower():find(filter,1,true) then
+					local ci = tree:AppendItem(li,c.name..(desc ~= "" and ("  - "..desc) or "")..(c.error and " (error)" or ""))
+					itemData[ci:GetValue()] = {kind = "component",lib = l,comp = c}
+					for _,rep in ipairs(c:representations()) do
+						local t = rep.name.." ["..rep:kind().."]"..(rep.abstracts and (" abstracts "..rep.abstracts) or "")
+						local ri = tree:AppendItem(ci,t)
+						itemData[ri:GetValue()] = {kind = "representation",lib = l,comp = c,rep = rep}
+					end
+					any = true
+				end
+			end
+			if any and (filter ~= "" or (l.library and l.library.isProject)) then
+				tree:Expand(li)
+			end
+		end
+	end
+
+	show = function(d)
+		selected = d
+		preview:erase()
+		R.applyColors(preview)
+		placeB:Enable(false)
+		openB:Enable(false)
+		if not d or d.kind == "library" then
+			local lines = {}
+			if d then
+				local l = d.lib
+				lines[#lines + 1] = l.name..": "..l.path
+				local inf = l.library and l.library:info() or {}
+				if inf.description then lines[#lines + 1] = inf.description end
+				if not l.inProject then lines[#lines + 1] = "Placing from it adds it to the project" end
+			end
+			info:SetValue(table.concat(lines,"\n"))
+			preview:refresh()
+			return
+		end
+		local c = d.comp
+		local rep = d.rep or c:defaultRepresentation()
+		local s = rep and rep:kind() == "drawing" and rep:drawing()
+		if s and s ~= "" then
+			local t = require("tableUtils").s2tr(s)
+			if t and (#(t.obj or {}) > 0 or #(t.conn or {}) > 0) then
+				preview:load(s,0,0,0,0)
+				local fake = {ref = (c.prefix and c:prefix() or "U").."?",properties = {}}
+				for _,pd in ipairs(c.propertyDefs and c:propertyDefs() or {}) do
+					fake.properties[pd.name] = pd.default
+				end
+				local expand = require("rigeda.schematic").expand
+				for _,o in ipairs(preview.drawn.obj) do
+					if o.shape == "TEXT" and type(o.data) == "table" and o.data.format then
+						o.data.text = expand(o.data.format,fake)
+					end
+				end
+			end
+		end
+		wxgui.fitView(preview)
+		local desc = c.description and c:description() or (c.manifest.description or "")
+		local lines = {c.name..(desc ~= "" and (": "..desc) or "")}
+		if c.pins then
+			local pins = {}
+			for _,p in ipairs(c:pins()) do
+				pins[#pins + 1] = p.number.."="..p.name..(p.type and (" ("..p.type..")") or "")
+			end
+			if #pins > 0 then lines[#lines + 1] = "Pins: "..table.concat(pins,", ") end
+		end
+		if c.propertyDefs then
+			local props = {}
+			for _,pd in ipairs(c:propertyDefs()) do
+				props[#props + 1] = pd.name..(pd.default ~= nil and pd.default ~= "" and ("="..pd.default) or "")
+			end
+			if #props > 0 then lines[#lines + 1] = "Properties: "..table.concat(props,", ") end
+		end
+		info:SetValue(table.concat(lines,"\n"))
+		local defRep = c:defaultRepresentation()
+		placeB:Enable(defRep ~= nil and defRep:kind() == "drawing")
+		openB:Enable(rep ~= nil and (d.lib.inProject or false))
+	end
+
+	local function placeSelected()
+		local d = selected
+		if not d or d.kind == "library" then return end
+		if not R.schematic() or R.schematic().kind ~= "schematic" then
+			return result(nil,"Open a schematic to place "..d.comp.name.." in")
+		end
+		local inst,msg = P.place(d.lib.name,d.comp.name)
+		if result(inst,msg) then
+			wxgui.frame:Raise()
+			wxgui.canvasFocus()
+		end
+	end
+
+	local function openSelected()
+		local d = selected
+		if not d or d.kind == "library" then return end
+		local rep = d.rep or d.comp:representation("schematic") or d.comp:defaultRepresentation()
+		if not rep then return end
+		if not wxgui.askSave() then return end
+		if result(R.openSchematic(rep)) then
+			wxgui.frame:Raise()
+		end
+	end
+
+	-- Project actions
+	local function chooseFolder(title)
+		local dlg = wx.wxDirDialog(frame,title,"",wx.wxDD_DEFAULT_STYLE)
+		local path
+		if dlg:ShowModal() == wx.wxID_OK then
+			path = dlg:GetPath()
+		end
+		dlg:Destroy()
+		return path
+	end
+	local function newProject()
+		if not wxgui.askSave() then return end
+		local f = chooseFolder("Folder of the new project")
+		if not f then return end
+		local n = wx.wxGetTextFromUser("Project name","New project",R.files.name(f),frame)
+		if n ~= "" then result(R.newProject(f,n)) end
+	end
+	local function openProject()
+		if not wxgui.askSave() then return end
+		local f = chooseFolder("Project folder")
+		if f then result(R.openProject(f)) end
+	end
+	local function addLibrary()
+		local prj = R.project()
+		if not prj then return result(nil,"Open a project first") end
+		local f = chooseFolder("Library folder")
+		if not f then return end
+		local n = wx.wxGetTextFromUser("Library name","Add library",R.files.name(f),frame)
+		if n == "" then return end
+		local pm = wx.wxGetSingleChoice("Store the library path","Add library",{"relative","absolute"},frame)
+		if pm == "" then return end
+		local cm = wx.wxGetSingleChoice("Components of this library are","Add library",{"linked","embedded"},frame)
+		if cm == "" then return end
+		local lib,msg = prj:addLibrary{name = n,path = f,pathMode = pm,componentMode = cm}
+		if result(lib,msg) then
+			if msg then R.report("warning",msg) end
+			result(prj:save())
+			fill()
+		end
+	end
+	local function newSchematic()
+		local n = wx.wxGetTextFromUser("Schematic name","New schematic","",frame)
+		if n == "" then return end
+		local c,msg = P.newSchematic(n)
+		if result(c,msg) and wxgui.askSave() then
+			result(R.openSchematic(c))
+		end
+	end
+	local function newComponent(lname)
+		local prj = R.project()
+		if not prj then return result(nil,"Open a project first") end
+		lname = lname or prj:ownLibrary().name
+		local n = wx.wxGetTextFromUser("Component name (in "..lname..")","New component","",frame)
+		if n == "" then return end
+		local desc = wx.wxGetTextFromUser("Description","New component","",frame)
+		local c,msg = P.newComponent(lname,n,{description = desc ~= "" and desc or nil})
+		if result(c,msg) and wxgui.askSave() then
+			result(R.openSchematic(c:defaultRepresentation()))
+		end
+	end
+
+	-- Right click menus of the tree
+	local function popup(d)
+		local menu = wx.wxMenu()
+		local acts = {}
+		local function item(label,f)
+			local id = wx.wxNewId()
+			menu:Append(id,label)
+			acts[id] = f
+		end
+		local prj = R.project()
+		if d.kind == "library" then
+			local lib = d.lib.library
+			if lib and lib.isProject then
+				item("New schematic...",newSchematic)
+				item("New component...",function() newComponent(lib.name) end)
+			elseif lib then
+				item("New component...",function() newComponent(lib.name) end)
+				item(lib.componentMode == "linked" and "Embed its components (new placements)" or "Link its components (new placements)",function()
+					result(prj:setLibrary(lib.name,{componentMode = lib.componentMode == "linked" and "embedded" or "linked"}))
+					result(prj:save())
+					fill()
+				end)
+				item(lib.pathMode == "relative" and "Store its path absolute" or "Store its path relative",function()
+					local _,w = prj:setLibrary(lib.name,{pathMode = lib.pathMode == "relative" and "absolute" or "relative"})
+					if w then R.report("warning",w) end
+					result(prj:save())
+					fill()
+				end)
+				item("Remove from the project",function()
+					if wx.wxMessageBox("Remove the library "..lib.name.." from the project? (Its folder stays)","Project manager",wx.wxYES_NO,frame) == wx.wxYES then
+						result(prj:removeLibrary(lib.name))
+						result(prj:save())
+						fill()
+					end
+				end)
+			else
+				item("Add to the project",function() result(P.addToProject(d.lib.name)) fill() end)
+			end
+		else
+			local defRep = d.comp:defaultRepresentation()
+			if defRep and defRep:kind() == "drawing" then
+				item("Place",placeSelected)
+			end
+			if d.lib.inProject then
+				item(d.rep and ("Open "..d.rep.name) or "Open",openSelected)
+				item("Add a representation...",function()
+					local rn = wx.wxGetTextFromUser("Representation name (its file is <name>.dia)","Add representation","",frame)
+					if rn == "" then return end
+					result(d.comp:addRepresentation{name = rn,file = rn..".dia"})
+					d.lib.library:refresh()
+					fill()
+				end)
+				if d.lib.library.isProject and d.comp:representation("schematic") and not d.comp:representation("symbol") then
+					item("Make a symbol for the schematic",function()
+						local rep,msg = P.addSymbol(d.comp.name)
+						if result(rep,msg) and wxgui.askSave() then
+							result(R.openSchematic(rep))
+							local names = {}
+							for _,p in ipairs(d.comp:representation("schematic"):ports()) do names[#names + 1] = p.name end
+							R.report("info","Draw the symbol; put pins named "..(#names > 0 and table.concat(names,", ") or "after the schematic's ports"))
+						end
+						fill()
+					end)
+				end
+			end
+		end
+		menu:Connect(wx.wxEVT_COMMAND_MENU_SELECTED,function(event)
+			local a = acts[event:GetId()]
+			if a then
+				local ok,err = xpcall(a,debug.traceback)
+				if not ok then R.report("error",err) end
+			end
+		end)
+		tree:PopupMenu(menu)
+		menu:delete()
+	end
+
+	tool("wxART_NEW","New project",newProject)
+	tool("wxART_FILE_OPEN","Open project",openProject)
+	tool("wxART_ADD_BOOKMARK","Add a library to the project",addLibrary)
+	bar:Add(wx.wxStaticLine(panel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxLI_VERTICAL),0,wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT,3)
+	tool("wxART_NEW_DIR","New schematic in the project",newSchematic)
+	tool("addcomponent","New component in the project (draw its symbol)",function() newComponent() end)
+	bar:Add(wx.wxStaticLine(panel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxLI_VERTICAL),0,wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT,3)
+	tool("wxART_REDO","Read the libraries again",function() fill() show(nil) end)
+	local searchIcon = wx.wxStaticBitmap(panel,wx.wxID_ANY,image("filter"))
+	sizer:Add(bar,0,wx.wxALL,2)
+	local srow = wx.wxBoxSizer(wx.wxHORIZONTAL)
+	srow:Add(searchIcon,0,wx.wxALIGN_CENTER_VERTICAL + wx.wxALL,3)
+	srow:Add(search,1,wx.wxEXPAND)
+	sizer:Add(srow,0,wx.wxEXPAND)
+	sizer:Add(split,1,wx.wxEXPAND)
+	panel:SetSizer(sizer)
+
+	local function guardedShow(item)
+		local ok,err = pcall(show,itemData[item:GetValue()])
+		if not ok then R.report("error",err) end
+	end
+	tree:Connect(wx.wxEVT_COMMAND_TREE_SEL_CHANGED,function(event) guardedShow(event:GetItem()) end)
+	tree:Connect(wx.wxEVT_COMMAND_TREE_ITEM_ACTIVATED,function(event)
+		local d = itemData[event:GetItem():GetValue()]
+		if not d or d.kind == "library" then return end
+		show(d)
+		local defRep = d.comp:defaultRepresentation()
+		-- A representation, or a component with a schematic only: open it; a component with a drawing: place it
+		if d.rep or not (defRep and defRep:kind() == "drawing") then
+			openSelected()
+		else
+			placeSelected()
+		end
+	end)
+	tree:Connect(wx.wxEVT_COMMAND_TREE_ITEM_RIGHT_CLICK,function(event)
+		local d = itemData[event:GetItem():GetValue()]
+		if d then
+			tree:SelectItem(event:GetItem())
+			popup(d)
+		end
+	end)
+	placeB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function() placeSelected() end)
+	openB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function() openSelected() end)
+	search:Connect(wx.wxEVT_COMMAND_TEXT_UPDATED,function() fill() end)
+	for _,ev in ipairs{"projectOpened","projectClosed","libraryAdded","libraryChanged","saved"} do
+		R.events.subscribe(ev,function()
+			fill()
+			show(nil)
+		end,name)
+	end
+	frame:Connect(wx.wxEVT_CLOSE_WINDOW,function(event)
+		if event:CanVeto() then
+			frame:Show(false)
+			event:Veto()
+		else
+			event:Skip()
+		end
+	end)
+	R.events.subscribe("appClosing",function() frame:Destroy() frame = nil end,name)
+	fill()
+	show(nil)
+	-- For scripts: the widgets and the functions of the window
+	P.window = {frame = frame,tree = tree,search = search,preview = preview,info = info,fill = fill,
+		show = function(lname,cname,rname)
+			local c = P.component(lname,cname)
+			show(c and {kind = "component",lib = offered(lname),comp = c,rep = rname and c:representation(rname) or nil})
+		end,
+		place = placeSelected,open = openSelected}
+end
+
+function P.show()
+	if not wx then
+		return nil,"No window: the project manager functions work without one"
+	end
+	if not frame then
+		buildWindow()
+		-- Beside the main window
+		local main = require("rigeda.wxgui").frame
+		if main then
+			local p = main:GetPosition()
+			frame:Move(wx.wxPoint(math.max(0,p:GetX()-430),p:GetY()))
+		end
+	end
+	frame:Show(true)
+	frame:Raise()
+	return frame
+end
+
+------------------------------------------------------------------------------------------------------------------------
+
+function P.init(rigeda,s)
+	R = rigeda
+	settings = s or {}
+	if wx then
+		R.gui.addMenu("&File","&Project manager",function() P.show() end,"Ctrl+M")
+		R.gui.addTool("Project manager","addcomponent","Project manager (Ctrl+M): projects, libraries, components",function() P.show() end)
+		if settings.openAtStart ~= false then
+			R.events.subscribe("appShown",function() P.show() end,name)
+		end
+	end
+end
+
+return P

@@ -390,6 +390,11 @@ function startDraw(shape)
 	return true
 end
 
+-- The kind of label of label mode ("label" or "port"), or nil
+function labelKind()
+	return mode == "label" and labelSpec and labelSpec.kind or nil
+end
+
 -- The next click puts a text
 function startText(text)
 	if type(text) ~= "string" or text == "" then

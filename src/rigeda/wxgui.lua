@@ -1,14 +1,21 @@
--- The wx main window of rigeda: menus, toolbar, side notebook (project tree and plugin panels), the lua-gl canvas,
--- status bar and the Lua terminal. It builds the GUI extension points recorded in rigeda.gui.
+-- The wx main window of rigeda: the document (a schematic, or a drawing such as a symbol) on the lua-gl canvas, a side
+-- notebook for the plugins' panels (the properties of the selection), menus, a toolbar of 16 pixel buttons (as LuaAMS),
+-- the drawing functions of the lua-gl Demo, the status bar, the Lua terminal and the plugin manager. Projects and
+-- libraries are not here: a plugin (the project manager) opens the documents. It builds the GUI extension points
+-- recorded in rigeda.gui.
 --
 --   local wxgui = require("rigeda.wxgui")
 --   wxgui.build()       make the window and the canvas (rigeda.canvas)
 --   wxgui.show()        show it
---   wxgui.zoomIn(), zoomOut(), zoomFit(), showTerminal(), refreshTree()
+--   wxgui.askSave()     ask to save the open document when it changed; false if the user cancelled
+--   wxgui.result(ok, msg)   report an error in a message box; returns ok
+--   wxgui.image(name)   a 16 pixel wxBitmap: a file of src/rigeda/images (without .png) or a wxArtProvider id
+--   wxgui.zoomIn(), zoomOut(), zoomReset(), zoomFit(), fitView(cnvobj), showTerminal(), showSidePanel(on)
 
 local wx = wx
 local require = require
 local tostring = tostring
+local tonumber = tonumber
 local ipairs = ipairs
 local pairs = pairs
 local type = type
@@ -16,6 +23,7 @@ local table = table
 local string = string
 local math = math
 local print = print
+local package = package
 local _G = _G
 
 local M = {}
@@ -25,12 +33,15 @@ _ENV = M
 local R = require("rigeda")
 local gui = R.gui
 local editor = require("rigeda.editor")
+local pluginmanager = require("rigeda.pluginmanager")
 
-local frame,menuBar,toolBar,notebook,tree,canvasPanel,statusBar,termFrame
+local frame,menuBar,toolPanel,toolSizer,splitter,notebook,canvasPanel,statusBar,termFrame
 local cnvobj
 local nextId = wx.wxID_HIGHEST + 1
-local treeData = {}	-- tree item value -> {kind=, ...}
-local menus = {}	-- title -> wxMenu
+local menus = {}		-- title -> wxMenu
+local fileInsert		-- position in the File menu where plugin items go (before Exit)
+local modeButtons = {}	-- {button=, mode=, shape=}
+local toggles = {}		-- name -> toggle button (grid, snap, blocking rectangles, side panel)
 
 local function newId()
 	nextId = nextId + 1
@@ -47,7 +58,38 @@ local function guarded(f,...)
 end
 
 ------------------------------------------------------------------------------------------------------------------------
--- Zoom
+-- Images
+
+local imageDir
+do
+	local file = package.searchpath("rigeda.wxgui",package.path)
+	imageDir = file and R.files.join(R.files.dir(R.files.abs(file)),"images") or "images"
+end
+local imageCache = {}
+
+function image(name)
+	if type(name) ~= "string" then
+		return name
+	end
+	if imageCache[name] then
+		return imageCache[name]
+	end
+	local bmp
+	if name:match("^wxART_") then
+		bmp = wx.wxArtProvider.GetBitmap(name,wx.wxART_TOOLBAR,wx.wxSize(16,16))
+	else
+		local file = R.files.isFile(name) and name or R.files.join(imageDir,name..".png")
+		if R.files.isFile(file) then
+			bmp = wx.wxBitmap(file,wx.wxBITMAP_TYPE_PNG)
+		end
+	end
+	bmp = bmp or wx.wxArtProvider.GetBitmap("wxART_QUESTION",wx.wxART_TOOLBAR,wx.wxSize(16,16))
+	imageCache[name] = bmp
+	return bmp
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Zoom and view
 
 local function zoomBy(f)
 	local vp = cnvobj.viewPort
@@ -72,31 +114,84 @@ function zoomOut()
 	zoomBy(1/1.5)
 end
 
+function zoomReset()
+	cnvobj.viewPort = {xmin = 0,ymin = 0,xmax = cnvobj.width-1}
+	cnvobj:refresh()
+end
+
 function zoomFit()
 	fitView(cnvobj)
 end
 
--- Show the whole drawing of a lua-gl canvas (also another one than the schematic's, as a plugin's preview)
-function fitView(cnvobj)
-	local xmin,ymin,xmax,ymax = cnvobj:drawingExtent()
+-- Show the whole drawing of a lua-gl canvas (also another one than the document's, as a plugin's preview)
+function fitView(c)
+	local xmin,ymin,xmax,ymax = c:drawingExtent()
 	if not xmin then
-		cnvobj.viewPort = {xmin = 0,ymin = 0,xmax = cnvobj.width-1}
-		cnvobj:refresh()
+		c.viewPort = {xmin = 0,ymin = 0,xmax = c.width-1}
+		c:refresh()
 		return
 	end
-	local w,h = cnvobj.width,cnvobj.height
+	local w,h = c.width,c.height
 	local zoom = math.max((xmax-xmin+1)/w,(ymax-ymin+1)/h)*1.2
 	if zoom*w < 20 then
 		zoom = 20/w
 	end
 	local cx,cy = (xmin+xmax)/2,(ymin+ymax)/2
 	local vw = math.floor(zoom*w)
-	cnvobj.viewPort = {
+	c.viewPort = {
 		xmin = math.floor(cx-vw/2),
 		xmax = math.floor(cx-vw/2)+vw-1,
 		ymin = math.floor(cy-zoom*h/2),
 	}
+	c:refresh()
+end
+
+local function setGridVisible(on)
+	cnvobj.viewOptions.gridVisibility = on
+	if toggles.grid then toggles.grid:SetValue(on) end
 	cnvobj:refresh()
+end
+
+local function setSnap(on)
+	cnvobj.grid.snapGrid = on
+	if toggles.snap then
+		toggles.snap:SetValue(on)
+		toggles.snap:SetBitmapLabel(image(on and "ongrid" or "offgrid"))
+	end
+end
+
+local function setBlockingVisible(on)
+	cnvobj.viewOptions.showBlockingRect = on
+	if toggles.blocking then
+		toggles.blocking:SetValue(on)
+		toggles.blocking:SetBitmapLabel(image(on and "blockingRectVisible" or "blockingRectHidden"))
+	end
+	cnvobj:refresh()
+end
+
+local function gridSize()
+	local s = wx.wxGetTextFromUser("Grid size: x y",'Grid',cnvobj.grid.grid_x.." "..cnvobj.grid.grid_y,frame)
+	local x,y = s:match("^%s*(%d+)%s+(%d+)%s*$")
+	x,y = tonumber(x),tonumber(y)
+	if x and y and x > 0 and y > 0 then
+		cnvobj.grid.grid_x,cnvobj.grid.grid_y = x,y
+		cnvobj:refresh()
+	elseif s ~= "" then
+		R.report("warning","The grid size is two numbers above 0: x y")
+	end
+end
+
+function showSidePanel(on)
+	if on == nil then
+		on = not splitter:IsSplit()
+	end
+	if on and not splitter:IsSplit() then
+		notebook:Show(true)
+		splitter:SplitVertically(canvasPanel,notebook,-300)
+	elseif not on and splitter:IsSplit() then
+		splitter:Unsplit(notebook)
+	end
+	if toggles.side then toggles.side:SetValue(on) end
 end
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -106,6 +201,7 @@ local function makeTerminal()
 	local LT = require("LuaTerminal")
 	LT.USESCINTILLA = true
 	termFrame = wx.wxFrame(wx.NULL,wx.wxID_ANY,"rigeda Lua terminal",wx.wxDefaultPosition,wx.wxSize(700,400))
+	termFrame:SetIcon((function() local i = wx.wxIcon() i:CopyFromBitmap(image("term")) return i end)())
 	local term
 	term,_G.print,_G.io.write,_G.io.read = LT.newTerm(termFrame,_G,true)
 	print = _G.print
@@ -128,7 +224,7 @@ function showTerminal()
 end
 
 ------------------------------------------------------------------------------------------------------------------------
--- Menus and tools
+-- Menus and toolbar
 
 local function menuNamed(title)
 	if menus[title] then
@@ -136,8 +232,11 @@ local function menuNamed(title)
 	end
 	local m = wx.wxMenu()
 	menus[title] = m
-	-- Plugin menus go before Help
-	local pos = menuBar:FindMenu("&Help")
+	-- Plugin menus go before Plugins and Help
+	local pos = menuBar:FindMenu("&Plugins")
+	if pos == wx.wxNOT_FOUND then
+		pos = menuBar:FindMenu("&Help")
+	end
 	if pos == wx.wxNOT_FOUND then
 		menuBar:Append(m,title)
 	else
@@ -146,30 +245,81 @@ local function menuNamed(title)
 	return m
 end
 
-local function addMenuItem(menu,label,action,shortcut)
+local function addMenuItem(menu,label,action,shortcut,pos)
 	local id = newId()
-	menu:Append(id,shortcut and (label.."\t"..shortcut) or label)
+	local text = shortcut and (label.."\t"..shortcut) or label
+	if pos then
+		menu:Insert(pos,id,text)
+	else
+		menu:Append(id,text)
+	end
 	frame:Connect(id,wx.wxEVT_COMMAND_MENU_SELECTED,function()
 		guarded(action)
 	end)
 	return id
 end
 
-local function artBitmap(art)
-	if type(art) == "string" then
-		return wx.wxArtProvider.GetBitmap(art,wx.wxART_TOOLBAR,wx.wxSize(24,24))
+-- A menu item of a plugin: File items go before Exit
+local function pluginMenuItem(s)
+	if s.menu == "&File" or s.menu == "File" then
+		addMenuItem(menus["&File"],s.label,s.action,s.shortcut,fileInsert)
+		fileInsert = fileInsert + 1
+	else
+		addMenuItem(menuNamed(s.menu),s.label,s.action,s.shortcut)
 	end
-	return art or wx.wxArtProvider.GetBitmap("wxART_QUESTION",wx.wxART_TOOLBAR,wx.wxSize(24,24))
 end
 
-local function addTool(label,art,tip,action)
-	local id = newId()
-	toolBar:AddTool(id,label,artBitmap(art),tip or label)
-	toolBar:Realize()
-	frame:Connect(id,wx.wxEVT_COMMAND_TOOL_CLICKED,function()
-		guarded(action)
-	end)
-	return id
+local function separator()
+	local line = wx.wxStaticLine(toolPanel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxLI_VERTICAL)
+	toolSizer:Add(line,0,wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT,3)
+end
+
+-- A flat button of the toolbar (as LuaAMS). toggle: a toggle button, action(on)
+local function toolButton(art,tip,action,toggle)
+	local b
+	if toggle then
+		b = wx.wxBitmapToggleButton(toolPanel,wx.wxID_ANY,image(art),wx.wxDefaultPosition,wx.wxDefaultSize,
+			wx.wxBU_EXACTFIT)
+		toolPanel:Connect(b:GetId(),wx.wxEVT_TOGGLEBUTTON,function() guarded(action,b:GetValue()) end)
+	else
+		b = wx.wxBitmapButton(toolPanel,wx.wxID_ANY,image(art),wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxBU_EXACTFIT)
+		toolPanel:Connect(b:GetId(),wx.wxEVT_COMMAND_BUTTON_CLICKED,function() guarded(action) end)
+	end
+	b:SetToolTip(wx.wxToolTip(tip))
+	toolSizer:Add(b,0,wx.wxALIGN_CENTER_VERTICAL)
+	toolPanel:Layout()
+	return b
+end
+
+-- A button of an editor mode: pressed while the mode is on
+local function modeButton(art,tip,mode,shape,start)
+	local b = toolButton(art,tip,function(on)
+		if on then
+			start()
+			canvasFocus()
+		else
+			editor.setMode("select")
+		end
+		syncModes()
+	end,true)
+	modeButtons[#modeButtons + 1] = {button = b,mode = mode,shape = shape}
+	return b
+end
+
+function syncModes()
+	for _,m in ipairs(modeButtons) do
+		local on = editor.mode == m.mode and (m.shape == nil or m.shape == editor.drawShape)
+		if m.mode == "label" then
+			on = on and editor.labelKind() == m.shape
+		end
+		m.button:SetValue(on)
+	end
+end
+
+function canvasFocus()
+	if cnvobj then
+		cnvobj.cnv:SetFocus()
+	end
 end
 
 local function addPanel(spec)
@@ -180,12 +330,24 @@ local function addPanel(spec)
 end
 
 ------------------------------------------------------------------------------------------------------------------------
--- File actions
+-- Document actions
 
-local function askSave()
+function result(ok,msg)
+	if not ok then
+		R.report("error",msg)
+		wx.wxMessageBox(tostring(msg),"rigeda",wx.wxOK + wx.wxICON_ERROR,frame)
+	end
+	return ok
+end
+
+local function docName(sch)
+	return sch.component.name.." / "..sch.representation.name
+end
+
+function askSave()
 	local sch = R.schematic()
 	if sch and sch.dirty then
-		local ans = wx.wxMessageBox("Save the changes to "..sch.component.name.."?","rigeda",
+		local ans = wx.wxMessageBox("Save the changes to "..docName(sch).."?","rigeda",
 			wx.wxYES_NO + wx.wxCANCEL + wx.wxICON_QUESTION,frame)
 		if ans == wx.wxCANCEL then
 			return false
@@ -201,78 +363,31 @@ local function askSave()
 	return true
 end
 
-local function chooseFolder(title)
-	local dlg = wx.wxDirDialog(frame,title,"",wx.wxDD_DEFAULT_STYLE)
-	local path
-	if dlg:ShowModal() == wx.wxID_OK then
-		path = dlg:GetPath()
-	end
-	dlg:Destroy()
-	return path
-end
-
-local function result(ok,msg)
-	if not ok then
-		R.report("error",msg)
-		wx.wxMessageBox(tostring(msg),"rigeda",wx.wxOK + wx.wxICON_ERROR,frame)
-	end
-	return ok
-end
-
-local function newProject()
-	if not askSave() then return end
-	local folder = chooseFolder("Folder of the new project")
-	if not folder then return end
-	local name = wx.wxGetTextFromUser("Project name","New project",R.files.name(folder),frame)
-	if name == "" then return end
-	result(R.newProject(folder,name))
-end
-
-local function openProject()
-	if not askSave() then return end
-	local folder = chooseFolder("Project folder")
-	if folder then
-		result(R.openProject(folder))
-	end
-end
-
-local function addLibrary()
-	local prj = R.project()
-	if not prj then
-		return result(nil,"Open a project first")
-	end
-	local folder = chooseFolder("Library folder")
-	if not folder then return end
-	local name = wx.wxGetTextFromUser("Library name","Add library",R.files.name(folder),frame)
-	if name == "" then return end
-	local def = R.config.defaults
-	local pm = wx.wxGetSingleChoice("Store the library path","Add library",{"relative","absolute"},frame)
-	if pm == "" then return end
-	local cm = wx.wxGetSingleChoice("Components of this library are","Add library",{"linked","embedded"},frame)
-	if cm == "" then return end
-	local lib,msg = prj:addLibrary{name = name,path = folder,pathMode = pm or def.pathMode,componentMode = cm or def.componentMode}
-	if result(lib,msg) then
-		if msg then
-			R.report("warning",msg)
+local function save()
+	local sch = R.schematic()
+	if sch then
+		if result(sch:save()) then
+			R.report("info","Saved "..sch.representation.file)
 		end
-		result(prj:save())
-		refreshTree()
 	end
 end
 
-local function newSchematic()
-	local prj = R.project()
-	if not prj then
-		return result(nil,"Open a project first")
+local function closeDocument()
+	if askSave() then
+		R.closeDocument()
 	end
-	local name = wx.wxGetTextFromUser("Schematic name","New schematic","",frame)
-	if name == "" then return end
-	if not askSave() then return end
-	local comp,msg = prj:newSchematic(name)
-	if result(comp,msg) then
-		refreshTree()
-		result(R.openSchematic(comp))
+end
+
+local function printDocument()
+	if not R.schematic() then return end
+	local s = wx.wxGetTextFromUser("Margins in mm: left right top bottom","Print","10 10 10 10",frame)
+	if s == "" then return end
+	local m = {}
+	for n in s:gmatch("%d+") do m[#m + 1] = tonumber(n) end
+	if #m ~= 4 then
+		return result(nil,"Give the four margins: left right top bottom")
 	end
+	cnvobj:doprint("rigeda "..docName(R.schematic()),m[1],m[2],m[3],m[4])
 end
 
 -- Ask a name and let the next click put a label (kind "label") or a schematic port (kind "port")
@@ -284,74 +399,43 @@ function addLabel(kind)
 		kind == "port" and "Add port" or "Add label","",frame)
 	if name ~= "" then
 		editor.startLabel(name,kind)
-		cnvobj.cnv:SetFocus()
+		canvasFocus()
 	end
+	syncModes()
 end
 
-local function save()
-	local sch = R.schematic()
-	if sch then
-		if result(sch:save()) then
-			R.report("info","Saved "..sch.representation.file)
-		end
+local function addText()
+	if not R.schematic() then
+		return result(nil,"Open a document first")
 	end
+	local hint = R.schematic().kind == "drawing" and " ($(NAME) shows the property NAME)" or ""
+	local text = wx.wxGetTextFromUser("Text"..hint,"Add text","",frame)
+	if text ~= "" then
+		editor.startText(text)
+		canvasFocus()
+	end
+	syncModes()
 end
 
-------------------------------------------------------------------------------------------------------------------------
--- Project tree
-
-function refreshTree()
-	tree:DeleteAllItems()
-	treeData = {}
-	local prj = R.project()
-	if not prj then
-		tree:AddRoot("No project")
-		return
+local function addPin()
+	if not R.schematic() then
+		return result(nil,"Open a drawing first")
 	end
-	local root = tree:AddRoot(prj.name)
-	for _,lib in ipairs(prj:libraries()) do
-		local label = lib.isProject and (lib.name.." (project)") or (lib.name.." ("..lib.componentMode..", "..lib.pathMode..")")
-		local li = tree:AppendItem(root,label)
-		treeData[li:GetValue()] = {kind = "library",lib = lib}
-		lib:refresh()
-		for _,comp in ipairs(lib:components()) do
-			local ci = tree:AppendItem(li,comp.name..(comp.error and " (error)" or ""))
-			treeData[ci:GetValue()] = {kind = "component",comp = comp}
-			for _,rep in ipairs(comp:representations()) do
-				local text = rep.name.." ["..rep:kind().."]"..(rep.abstracts and (" abstracts "..rep.abstracts) or "")
-				local ri = tree:AppendItem(ci,text)
-				treeData[ri:GetValue()] = {kind = "representation",rep = rep,lib = lib,comp = comp}
-			end
-		end
-		if lib.isProject then
-			tree:Expand(li)
-		end
+	local name = wx.wxGetTextFromUser("Pin name (a number at the end counts up for the next pins)","Add pins","1",frame)
+	if name ~= "" then
+		result(editor.startPin(name))
+		canvasFocus()
 	end
-	tree:Expand(root)
+	syncModes()
 end
 
-local function activate(item)
-	local d = treeData[item:GetValue()]
-	if not d then return end
-	local target = d
-	if d.kind == "component" then
-		local rep = d.comp:defaultRepresentation()
-		if not rep then return end
-		target = {kind = "representation",rep = rep,lib = d.comp.library,comp = d.comp}
+local function draw(shape)
+	if not R.schematic() then
+		return result(nil,"Open a document first")
 	end
-	if target.kind ~= "representation" then return end
-	if target.rep:kind() == "schematic" then
-		if askSave() then
-			result(R.openSchematic(target.rep))
-		end
-	else
-		local sch = R.schematic()
-		if not sch then
-			return result(nil,"Open a schematic to place "..target.comp.name.." in")
-		end
-		result(editor.place(target.lib.name,target.comp.name,target.rep.name))
-		cnvobj.cnv:SetFocus()
-	end
+	editor.startDraw(shape)
+	canvasFocus()
+	syncModes()
 end
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -387,35 +471,42 @@ local function updateTitle()
 	local t = "rigeda"
 	if prj then
 		t = t.." - "..prj.name
-		if sch then
-			t = t.." / "..sch.component.name..(sch.dirty and " *" or "")
-		end
+	end
+	if sch then
+		t = t.." - "..docName(sch)..(sch.kind == "drawing" and " (drawing)" or "")..(sch.dirty and " *" or "")
 	end
 	if frame:GetTitle() ~= t then
 		frame:SetTitle(t)
 	end
 end
 
-function build()
-	frame = wx.wxFrame(wx.NULL,wx.wxID_ANY,"rigeda",wx.wxDefaultPosition,wx.wxSize(1200,800))
-	makeTerminal()
+-- The status bar text of an editor mode
+local HELP = {
+	select = "",
+	wire = "Wire: click to start, click to bend, click on a port or wire (or right click) to end. Esc stops",
+	label = "Click to put the label",
+	text = "Click to put the text",
+	pin = "Click on a shape to put pin %s (or anywhere: a small square carries it). Esc stops",
+	draw = "%s: click to start, click to finish (an arc takes 4 clicks). Esc stops",
+}
 
-	-- Menus
+local SHAPENAMES = {LINE = "Line",RECT = "Rectangle",FILLEDRECT = "Filled rectangle",BLOCKINGRECT = "Blocking rectangle",
+	ELLIPSE = "Ellipse",FILLEDELLIPSE = "Filled ellipse",ARC = "Arc",FILLEDARC = "Sector"}
+
+local function buildMenus()
 	menuBar = wx.wxMenuBar()
 	frame:SetMenuBar(menuBar)
 	local file = wx.wxMenu()
 	menuBar:Append(file,"&File")
 	menus["&File"] = file
-	addMenuItem(file,"&New project...",newProject)
-	addMenuItem(file,"&Open project...",openProject)
-	addMenuItem(file,"&Add library...",addLibrary)
-	addMenuItem(file,"New &schematic...",newSchematic)
 	addMenuItem(file,"&Save",save,"Ctrl+S")
+	addMenuItem(file,"&Print...",printDocument,"Ctrl+P")
+	addMenuItem(file,"&Close document",closeDocument)
+	file:AppendSeparator()
+	fileInsert = file:GetMenuItemCount()
 	file:AppendSeparator()
 	addMenuItem(file,"E&xit",function() frame:Close() end)
-	local view = wx.wxMenu()
-	menuBar:Append(view,"&View")
-	menus["&View"] = view
+
 	local edit = wx.wxMenu()
 	menuBar:Append(edit,"&Edit")
 	menus["&Edit"] = edit
@@ -424,54 +515,131 @@ function build()
 	edit:AppendSeparator()
 	addMenuItem(edit,"Cu&t   (Ctrl+X)",function() editor.key("cut") end)
 	addMenuItem(edit,"&Copy   (Ctrl+C)",function() editor.key("copy") end)
-	addMenuItem(edit,"&Paste   (Ctrl+V)",function() editor.key("paste") cnvobj.cnv:SetFocus() end)
+	addMenuItem(edit,"&Paste   (Ctrl+V)",function() editor.key("paste") canvasFocus() end)
 	addMenuItem(edit,"&Delete   (Del)",function() editor.key("delete") end)
+	edit:AppendSeparator()
 	addMenuItem(edit,"R&otate   (R, Shift+R back)",function() editor.key("rotate") end)
 	addMenuItem(edit,"Flip &horizontally   (H)",function() editor.key("flipH") end)
 	addMenuItem(edit,"Flip &vertically   (V)",function() editor.key("flipV") end)
-	edit:AppendSeparator()
-	addMenuItem(edit,"&Wire mode   (W)",function() editor.key("wire") cnvobj.cnv:SetFocus() end)
-	addMenuItem(edit,"Add &label...   (L)",function() addLabel("label") end)
-	addMenuItem(edit,"Add &port...   (P)",function() addLabel("port") end)
-	addMenuItem(view,"Zoom &in   (])",function() zoomIn() end)
-	addMenuItem(view,"Zoom &out   ([)",function() zoomOut() end)
-	addMenuItem(view,"Zoom to &fit   (F)",function() zoomFit() end)
+	addMenuItem(edit,"&Group shapes   (Ctrl+G)",function() editor.key("group") end)
+
+	local drawMenu = wx.wxMenu()
+	menuBar:Append(drawMenu,"&Draw")
+	menus["&Draw"] = drawMenu
+	addMenuItem(drawMenu,"&Select   (Esc)",function() editor.setMode("select") syncModes() end)
+	addMenuItem(drawMenu,"&Wire   (W)",function() editor.key("wire") canvasFocus() syncModes() end)
+	addMenuItem(drawMenu,"Net &label...   (L)",function() addLabel("label") end)
+	addMenuItem(drawMenu,"Schematic &port...   (P)",function() addLabel("port") end)
+	drawMenu:AppendSeparator()
+	for _,shape in ipairs{"LINE","RECT","FILLEDRECT","ELLIPSE","FILLEDELLIPSE","ARC","FILLEDARC","BLOCKINGRECT"} do
+		addMenuItem(drawMenu,SHAPENAMES[shape],function() draw(shape) end)
+	end
+	addMenuItem(drawMenu,"&Text...   (T)",addText)
+	addMenuItem(drawMenu,"P&ins (drawings)...",addPin)
+
+	local view = wx.wxMenu()
+	menuBar:Append(view,"&View")
+	menus["&View"] = view
+	addMenuItem(view,"Zoom &in   (])",zoomIn)
+	addMenuItem(view,"Zoom &out   ([)",zoomOut)
+	addMenuItem(view,"Zoom &1:1",zoomReset)
+	addMenuItem(view,"Zoom to &fit   (F)",zoomFit)
+	view:AppendSeparator()
+	addMenuItem(view,"Show or hide the &grid",function() setGridVisible(not cnvobj.viewOptions.gridVisibility) end)
+	addMenuItem(view,"&Snap to the grid on or off",function() setSnap(not cnvobj.grid.snapGrid) end)
+	addMenuItem(view,"Grid si&ze...",gridSize)
+	addMenuItem(view,"Show or hide &blocking rectangles",function() setBlockingVisible(not cnvobj.viewOptions.showBlockingRect) end)
+	view:AppendSeparator()
+	addMenuItem(view,"Side &panel",function() showSidePanel() end)
 	addMenuItem(view,"Lua &terminal",showTerminal,"Ctrl+T")
+
+	local pl = wx.wxMenu()
+	menuBar:Append(pl,"&Plugins")
+	menus["&Plugins"] = pl
+	addMenuItem(pl,"Plugin &manager...",function() pluginmanager.show(frame) end)
+
 	local help = wx.wxMenu()
 	menuBar:Append(help,"&Help")
 	menus["&Help"] = help
 	addMenuItem(help,"&About",function()
 		local lines = {"rigeda "..R._VERSION,"","Plugins:"}
 		for _,p in ipairs(R.plugins.describe()) do
-			lines[#lines + 1] = "  "..p.name.." "..p.version.." "..(p.error and ("FAILED: "..p.error) or p.description)
+			lines[#lines + 1] = "  "..p.name.." "..p.version.." "..p.state..(p.error and (": "..p.error:match("[^\n]*")) or "")
 		end
 		wx.wxMessageBox(table.concat(lines,"\n"),"About rigeda",wx.wxOK,frame)
 	end)
+end
 
-	-- Toolbar
-	toolBar = frame:CreateToolBar(wx.wxTB_FLAT + wx.wxTB_HORIZONTAL)
-	toolBar:SetToolBitmapSize(wx.wxSize(24,24))
-	addTool("Open project","wxART_FILE_OPEN","Open a project",openProject)
-	addTool("Save","wxART_FILE_SAVE","Save the schematic",save)
-	toolBar:AddSeparator()
-	addTool("Zoom in","wxART_PLUS","Zoom in (])",zoomIn)
-	addTool("Zoom out","wxART_MINUS","Zoom out ([)",zoomOut)
-	addTool("Zoom to fit","wxART_FULL_SCREEN","Zoom to fit (F)",zoomFit)
-	toolBar:AddSeparator()
-	addTool("Terminal","wxART_EXECUTABLE_FILE","Lua terminal",showTerminal)
-	toolBar:AddSeparator()
-
-	-- Side notebook and canvas
-	local splitter = wx.wxSplitterWindow(frame,wx.wxID_ANY)
-	notebook = wx.wxNotebook(splitter,wx.wxID_ANY)
-	tree = wx.wxTreeCtrl(notebook,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,
-		wx.wxTR_HAS_BUTTONS + wx.wxTR_LINES_AT_ROOT)
-	notebook:AddPage(tree,"Project")
-	tree:Connect(wx.wxEVT_COMMAND_TREE_ITEM_ACTIVATED,function(event)
-		guarded(activate,event:GetItem())
+local function buildToolbar()
+	toolPanel = wx.wxPanel(frame,wx.wxID_ANY)
+	toolSizer = wx.wxBoxSizer(wx.wxHORIZONTAL)
+	toolPanel:SetSizer(toolSizer)
+	toolButton("wxART_FILE_SAVE","Save the document (Ctrl+S)",save)
+	toolButton("wxART_PRINT","Print the document",printDocument)
+	separator()
+	toolButton("wxART_UNDO","Undo (Ctrl+Z)",function() editor.key("undo") end)
+	toolButton("wxART_REDO","Redo (Ctrl+Y)",function() editor.key("redo") end)
+	separator()
+	toolButton("wxART_CUT","Cut (Ctrl+X)",function() editor.key("cut") end)
+	toolButton("wxART_COPY","Copy (Ctrl+C)",function() editor.key("copy") end)
+	toolButton("wxART_PASTE","Paste (Ctrl+V)",function() editor.key("paste") canvasFocus() end)
+	toolButton("wxART_DELETE","Delete (Del)",function() editor.key("delete") end)
+	toolButton("group","Group the selected shapes (Ctrl+G)",function() editor.key("group") end)
+	separator()
+	modeButton("select","Select (Esc)","select",nil,function() editor.setMode("select") end)
+	modeButton("connector","Wire (W)","wire",nil,function() editor.key("wire") end)
+	local choices = {"manual","orthogonal","guided","auto"}
+	local routerChoice = wx.wxChoice(toolPanel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,
+		{"Manual","Manual orthogonal","Guided orthogonal","Auto router"})
+	routerChoice:SetSelection(0)
+	routerChoice:SetToolTip(wx.wxToolTip("How wires are routed"))
+	routerChoice:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,function()
+		editor.router = choices[routerChoice:GetSelection()+1]
+		canvasFocus()
 	end)
+	toolSizer:Add(routerChoice,0,wx.wxALIGN_CENTER_VERTICAL)
+	modeButton("label","Net label (L)","label","label",function() addLabel("label") end)
+	modeButton("hierport","Schematic port (P)","label","port",function() addLabel("port") end)
+	separator()
+	for _,s in ipairs{{"line","LINE"},{"rectangle","RECT"},{"filledrectangle","FILLEDRECT"},{"ellipse","ELLIPSE"},
+			{"filledellipse","FILLEDELLIPSE"},{"arc","ARC"},{"filledarc","FILLEDARC"},{"blockingrectangle","BLOCKINGRECT"}} do
+		modeButton(s[1],"Draw: "..SHAPENAMES[s[2]],"draw",s[2],function() draw(s[2]) end)
+	end
+	modeButton("T","Text (T)","text",nil,addText)
+	modeButton("port","Pins of a drawing (symbol)","pin",nil,addPin)
+	separator()
+	toggles.snap = toolButton("ongrid","Snap to the grid",setSnap,true)
+	toggles.grid = toolButton("grid","Show the grid",setGridVisible,true)
+	toolButton("xygrid","Grid size",gridSize)
+	toggles.blocking = toolButton("blockingRectVisible","Show blocking rectangles",setBlockingVisible,true)
+	separator()
+	toolButton("zoomIn","Zoom in (])",zoomIn)
+	toolButton("zoomOut","Zoom out ([)",zoomOut)
+	toolButton("zoomReset","Zoom 1:1",zoomReset)
+	toolButton("zoomFit","Zoom to fit (F)",zoomFit)
+	separator()
+	toggles.side = toolButton("hide_AccTree","Show or hide the side panel",function(on) showSidePanel(on) end,true)
+	toolButton("term","Lua terminal (Ctrl+T)",showTerminal)
+	toolButton("plugin","Plugin manager",function() pluginmanager.show(frame) end)
+	separator()
+	-- plugin tools follow
+end
+
+function build()
+	wx.wxInitAllImageHandlers()
+	frame = wx.wxFrame(wx.NULL,wx.wxID_ANY,"rigeda",wx.wxDefaultPosition,wx.wxSize(1200,800))
+	makeTerminal()
+	buildMenus()
+
+	local main = wx.wxBoxSizer(wx.wxVERTICAL)
+	buildToolbar()
+	main:Add(toolPanel,0,wx.wxEXPAND + wx.wxALL,1)
+
+	-- Canvas and the side notebook of the plugins' panels
+	splitter = wx.wxSplitterWindow(frame,wx.wxID_ANY)
 	canvasPanel = wx.wxPanel(splitter,wx.wxID_ANY)
 	canvasPanel:SetSizer(wx.wxBoxSizer(wx.wxVERTICAL))
+	notebook = wx.wxNotebook(splitter,wx.wxID_ANY)
 	local LGL = require("lua-gl")
 	local para = R.canvasParameters()
 	para.parent = canvasPanel
@@ -481,8 +649,15 @@ function build()
 	editor.attach()
 	editor.showContextMenu = contextMenu
 	canvasPanel:GetSizer():Add(cnvobj.cnv,1,wx.wxEXPAND)
-	splitter:SplitVertically(notebook,canvasPanel,260)
 	splitter:SetMinimumPaneSize(100)
+	splitter:SetSashGravity(1)
+	splitter:SplitVertically(canvasPanel,notebook,-300)
+	main:Add(splitter,1,wx.wxEXPAND)
+	frame:SetSizer(main)
+	toggles.side:SetValue(true)
+	setSnap(R.config.grid.snap ~= false)
+	setGridVisible(R.config.grid.visible ~= false)
+	setBlockingVisible(cnvobj.viewOptions.showBlockingRect and true or false)
 
 	statusBar = frame:CreateStatusBar(2)
 	frame:SetStatusWidths({-1,180})
@@ -498,6 +673,10 @@ function build()
 		[string.byte("R")] = "rotate",[string.byte("H")] = "flipH",[string.byte("V")] = "flipV",
 		[string.byte("W")] = "wire",
 	}
+	local CTRLKEYS = {
+		[string.byte("Z")] = "undo",[string.byte("Y")] = "redo",[string.byte("C")] = "copy",[string.byte("X")] = "cut",
+		[string.byte("V")] = "paste",[string.byte("G")] = "group",
+	}
 	frame:Connect(wx.wxEVT_CHAR_HOOK,function(event)
 		local focus = wx.wxWindow.FindFocus()
 		if not focus or focus:GetId() ~= cnvobj.cnv:GetId() then
@@ -507,17 +686,7 @@ function build()
 		local k = event:GetKeyCode()
 		local name
 		if event:ControlDown() then
-			if k == string.byte("Z") then
-				name = "undo"
-			elseif k == string.byte("Y") then
-				name = "redo"
-			elseif k == string.byte("C") then
-				name = "copy"
-			elseif k == string.byte("X") then
-				name = "cut"
-			elseif k == string.byte("V") then
-				name = "paste"
-			end
+			name = CTRLKEYS[k]
 		elseif k == string.byte("R") and event:ShiftDown() then
 			name = "rotateBack"
 		elseif k == string.byte("L") then
@@ -525,6 +694,9 @@ function build()
 			return
 		elseif k == string.byte("P") then
 			addLabel("port")
+			return
+		elseif k == string.byte("T") then
+			addText()
 			return
 		elseif k == string.byte("]") then
 			zoomIn()
@@ -539,17 +711,25 @@ function build()
 			name = KEYS[k]
 		end
 		local ok,used = guarded(editor.key,name)
+		syncModes()
 		if not (name and ok and used) then
 			event:Skip()
 		end
 	end)
-	R.events.subscribe("editorMode",function(m)
-		statusBar:SetStatusText(m == "select" and "" or ("Mode: "..m.." (Esc to stop)"),0)
+	R.events.subscribe("editorMode",function(m,extra)
+		local h = HELP[m] or ""
+		if m == "draw" then
+			h = h:format(SHAPENAMES[extra or editor.drawShape] or "Shape")
+		elseif m == "pin" then
+			h = h:format(tostring(extra or ""))
+		end
+		statusBar:SetStatusText(h,0)
+		syncModes()
 	end,"wxgui")
 
 	-- Core events
-	R.events.subscribe("projectOpened",function() refreshTree() updateTitle() end,"wxgui")
-	R.events.subscribe("projectClosed",function() refreshTree() updateTitle() end,"wxgui")
+	R.events.subscribe("projectOpened",updateTitle,"wxgui")
+	R.events.subscribe("projectClosed",updateTitle,"wxgui")
 	R.events.subscribe("schematicOpened",function() zoomFit() updateTitle() end,"wxgui")
 	R.events.subscribe("message",function(level,text)
 		statusBar:SetStatusText((level == "info" and "" or (level..": "))..tostring(text):match("[^\n]*"),0)
@@ -559,12 +739,12 @@ function build()
 	end,"wxgui")
 
 	-- The extension points: what plugins added before the window, and from now on
-	for _,s in ipairs(gui.menus) do addMenuItem(menuNamed(s.menu),s.label,s.action,s.shortcut) end
-	for _,s in ipairs(gui.tools) do addTool(s.label,s.art,s.tip,s.action) end
+	for _,s in ipairs(gui.menus) do pluginMenuItem(s) end
+	for _,s in ipairs(gui.tools) do toolButton(s.art or "wxART_QUESTION",s.tip or s.label,s.action) end
 	for _,s in ipairs(gui.panels) do addPanel(s) end
 	gui.builder = {
-		menu = function(s) addMenuItem(menuNamed(s.menu),s.label,s.action,s.shortcut) end,
-		tool = function(s) addTool(s.label,s.art,s.tip,s.action) end,
+		menu = pluginMenuItem,
+		tool = function(s) toolButton(s.art or "wxART_QUESTION",s.tip or s.label,s.action) end,
 		panel = addPanel,
 		message = function(text) statusBar:SetStatusText(text,0) end,
 	}
@@ -584,20 +764,22 @@ function build()
 			return
 		end
 		timer:Stop()
+		R.events.emit("appClosing")
+		pluginmanager.close()
 		termFrame:Destroy()
 		event:Skip()
 	end)
-	refreshTree()
 	M.frame = frame
 	M.notebook = notebook
-	M.tree = tree
+	M.canvas = cnvobj
 	return frame
 end
 
 function show()
 	frame:Centre(wx.wxBOTH)
 	frame:Show(true)
-	cnvobj.cnv:SetFocus()
+	canvasFocus()
+	R.events.emit("appShown",frame)
 end
 
 return M

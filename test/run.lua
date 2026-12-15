@@ -874,13 +874,14 @@ local PLUGINDIR = files.abs("../plugins")
 local OFFERED = OUT.."/offeredlib"	-- a copy of the basic library, in another folder than the project's "std"
 local function loadPhase3Plugins(s)
 	rigeda.config.plugins = {
-		{name = "library",path = PLUGINDIR.."/library",settings = s or {}},
+		{name = "library",path = PLUGINDIR.."/library",settings = {}},
 		{name = "properties",path = PLUGINDIR.."/properties"},
+		{name = "projectmanager",path = PLUGINDIR.."/projectmanager",settings = s or {}},
 	}
 	rigeda.config._DIR = OUT
 	local failed = rigeda.loadPlugins()
 	assert(#failed == 0,table.concat(failed,"\n"))
-	return rigeda.plugins.get("library"),rigeda.plugins.get("properties")
+	return rigeda.plugins.get("library"),rigeda.plugins.get("properties"),rigeda.plugins.get("projectmanager")
 end
 
 -- A project with the basic library as "std"
@@ -934,7 +935,7 @@ end)
 test("library plugin",function()
 	files.removeTree(OFFERED)
 	assert(files.copyTree(STDLIB,OFFERED))
-	local L = loadPhase3Plugins{libraries = {{name = "offered",path = "offeredlib"},{name = "same",path = STDLIB}}}
+	local _,_,L = loadPhase3Plugins{libraries = {{name = "offered",path = "offeredlib"},{name = "same",path = STDLIB}}}
 	stdProject()
 	local sch,prj = freshSchematic("lib3")
 	local r1 = assert(sch:place("std","R",nil,100,100))
@@ -1011,7 +1012,7 @@ test("library plugin",function()
 	end
 	check(not same,"a configured library the project has (same folder) is not offered again")
 	eq(#L.components("offered"),11,"its components")
-	check(L.offeredComponent("offered","C"),"component of an offered library")
+	check(L.component("offered","C"),"component of an offered library")
 	editor.detach()
 	editor.attach()
 	moveTo(400,0)
@@ -1247,6 +1248,101 @@ test("wire routers",function()
 	end
 	editor.router = "manual"
 	eq(#sch.cnvobj.drawn.conn,4,"a wire with every router")
+end)
+
+
+test("plugin manager",function()
+	local PM = require("rigeda.pluginmanager")
+	local USER = OUT.."/pmuser/config.lua"
+	files.removeTree(OUT.."/pmuser")
+	writePlugin("pa",[[return {_VERSION = "2", _DESCRIPTION = "A", init = function(R, s) R.events.emit("trace", "pa:"..tostring(s.x)) end}]])
+	writePlugin("pb",[[return {_VERSION = "1", requires = {"pa"}, init = function(R) R.events.emit("trace", "pb") end}]])
+	writePlugin("pc",[[return {init = function(R) R.events.emit("trace", "pc") end}]])
+	local trace = {}
+	rigeda.events.subscribe("trace",function(t) trace[#trace + 1] = t end)
+	rigeda.config.plugins = {
+		{name = "pa",path = "plugins/pa",settings = {x = 1}},
+		{name = "pb",path = "plugins/pb"},
+		{name = "pc",path = "plugins/pc",enabled = false},
+	}
+	rigeda.config._DIR = OUT
+	rigeda.config._USERFILE = USER
+	eq(#rigeda.loadPlugins(),0,"no failures")
+	eq(table.concat(trace,","),"pa:1,pb","the disabled plugin is not loaded")
+	local l = PM.list()
+	eq(names(l),"pa,pb,pc","listed in order")
+	eq(l[1].state..","..l[3].state,"loaded,disabled","states")
+	eq(l[1].version.."|"..l[1].description,"2|A","version and description")
+	eq(table.concat(l[2].requires,","),"pa","requires")
+	-- enable and load now
+	assert(PM.setEnabled("pc",true))
+	eq(PM.list()[3].state,"not loaded","enabled, not loaded yet")
+	assert(PM.loadNow("pc"))
+	eq(trace[#trace],"pc","loaded now")
+	eq(PM.list()[3].state,"loaded","loaded")
+	-- saved to the user file, the application file untouched
+	local saved = assert(data.load(USER))
+	eq(names(saved.plugins),"pa,pb,pc","user file has the list")
+	eq(saved.plugins[3].enabled,nil,"enabled again")
+	-- order, settings, disable, add, remove
+	assert(PM.move("pc",-2))
+	eq(names(PM.list()),"pc,pa,pb","moved up")
+	check(not PM.move("pc",-1),"cannot move past the top")
+	check(not PM.setSettings("pa","{x = "),"bad settings text refused")
+	assert(PM.setSettings("pa","{x = 5, list = {1, 2}}"))
+	eq(rigeda.config.plugins[2].settings.x,5,"settings set")
+	assert(PM.setEnabled("pb",false))
+	eq(assert(data.load(USER)).plugins[3].enabled,false,"disabled saved")
+	writePlugin("pd",[[return {init = function(R) R.events.emit("trace", "pd") end}]])
+	check(not PM.add(OUT.."/nothere"),"not a plugin")
+	local e = assert(PM.add(OUT.."/plugins/pd"))
+	eq(e.path,"plugins/pd","stored relative to the configuration folder")
+	check(not PM.add(OUT.."/plugins/pd"),"no second pd")
+	assert(PM.loadNow("pd"))
+	eq(trace[#trace],"pd","added plugin loads")
+	assert(PM.remove("pd"))
+	eq(names(PM.list()),"pc,pa,pb","removed")
+	-- a new start with the user file: its list wins
+	local cfg = assert(rigeda.settings.load(nil,USER))
+	eq(names(cfg.plugins),"pc,pa,pb","the user file's list")
+	eq(cfg.plugins[2].settings.x,5,"its settings")
+	-- a plugin whose requires are not loaded cannot load now
+	rigeda.plugins.reset()
+	check(not PM.loadNow("pb"),"requires not loaded")
+	rigeda.config = rigeda.settings.load()
+end)
+
+test("project manager functions",function()
+	local _,_,PMG = loadPhase3Plugins()
+	stdProject()
+	local prj = rigeda.project()
+	local own = prj:ownLibrary()
+	for _,n in ipairs{"blk","sym1"} do
+		if own:component(n) then files.removeTree(files.join(own.folder,n)) end
+	end
+	own:refresh()
+	local libs = {}
+	for _,l in ipairs(PMG.libraries()) do libs[#libs + 1] = l.name end
+	check(table.concat(libs,","):find("^proj,"),"the project first")
+	local blk = assert(PMG.newSchematic("blk"))
+	eq(blk:defaultRepresentation():kind(),"schematic","new schematic")
+	-- ports of the schematic, then a symbol for it
+	local sch = assert(rigeda.openSchematic(blk))
+	sch:label("IN",0,0,"port")
+	sch:label("OUT",100,0,"port")
+	assert(sch:save())
+	local rep = assert(PMG.addSymbol("blk"))
+	eq(rep.abstracts,"schematic","the symbol abstracts the schematic")
+	eq(own:component("blk"):defaultRepresentation().name,"symbol","the symbol is placed by default")
+	check(not PMG.addSymbol("blk"),"no second symbol")
+	local doc = assert(rigeda.openSchematic(rep))
+	eq(doc.kind,"drawing","the symbol opens as a drawing")
+	-- a component in the project
+	local c = assert(PMG.newComponent("proj","sym1",{description = "My part",prefix = "X"}))
+	eq(c:description(),"My part","with the library format fields")
+	eq(c:prefix(),"X","prefix")
+	check(not PMG.newComponent("nolib","x"),"unknown library")
+	eq(PMG.component("std","R").name,"R","component of a library")
 end)
 
 print(string.format("\n%d passed, %d failed",passed,failed))

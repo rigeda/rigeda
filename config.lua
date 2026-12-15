@@ -1,10 +1,15 @@
--- rigeda application configuration.
--- Plugin paths are relative to this file. A user file <home>/.rigeda/config.lua overrides any of these keys.
+-- rigeda application configuration: the startup file. It lists the plugins to load (in this order) with their settings,
+-- the colors and the other application settings.
+-- Plugin paths are relative to this file. A user file <home>/.rigeda/config.lua overrides any of these keys; the plugin
+-- manager (Plugins > Plugin manager) writes its plugin list there, so this file stays as shipped.
 return {
 	plugins = {											-- loaded in this order (after their requires)
 		{name = "library", path = "plugins/library", settings = {
 			autoAnnotate = true,						-- references (R1, R2, ...) when placing
-			libraries = {								-- offered by the library browser; placing adds them to the project
+		}},
+		{name = "projectmanager", path = "plugins/projectmanager", settings = {
+			openAtStart = true,							-- its window opens with the application
+			libraries = {								-- offered to every project; placing from one adds it
 				{name = "basic", path = "libs/basic"},
 			},
 		}},

@@ -296,6 +296,15 @@ function openSchematic(rep)
 	return sch
 end
 
+-- Close the open schematic or drawing without saving (check dirty first)
+function closeDocument()
+	closeSchematic()
+	if canvas then
+		resetCanvas(canvas)
+		canvas:refresh()
+	end
+end
+
 -- Close the project (for tests and the GUI)
 function closeProject()
 	closeSchematic()

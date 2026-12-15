@@ -13,18 +13,38 @@ cd src
 lua main.lua [project folder]
 ```
 
-The configuration is `config.lua` (plugins, colors, grid, text style, defaults for new libraries). A user file
-`<home>/.rigeda/config.lua` overrides any of its keys.
+**The startup file is `config.lua`** in this folder (next to `src`): the plugins to load, in order, with their
+settings, then the colors, grid, text style and the defaults for new libraries. A user file `<home>/.rigeda/config.lua`
+overrides any of its keys; the plugin manager writes its plugin list there, so `config.lua` stays as shipped.
 
-## Libraries and plugins
+## The main window
+
+The main window holds the open document, a schematic or a drawing (a component's symbol), and a side panel with the
+plugins' pages (Properties). It has:
+
+* **Toolbar and Draw menu**: select, wire (with the router: manual, manual orthogonal, guided orthogonal, auto), net
+  label, schematic port, line, rectangle, filled rectangle, ellipse, filled ellipse, arc, sector, blocking rectangle,
+  text, pins (in drawings). A tool stays on until Esc.
+* **View**: zoom in, out, 1:1, to fit, grid on or off, snap on or off, grid size, blocking rectangles shown or hidden,
+  the side panel, the Lua terminal.
+* **File**: save, print, close; the project manager adds its items.
+* **Plugins > Plugin manager** (also on the toolbar): the plugins of the configuration with their version, state
+  (loaded, failed, disabled, not loaded) and description; the details (path, requires, settings, the error). Add a
+  plugin folder, remove, move up or down (load order), enable or disable, edit the settings, load now.
+
+## Plugins
 
 The configuration loads these plugins:
 
+* **projectmanager** (`plugins/projectmanager`): the **Project manager** window (File > Project manager, Ctrl+M,
+  toolbar; it opens at start). New and open project; the tree of the project's components and the libraries with
+  how they are kept; right click to change a library (linked or embedded, relative or absolute path, remove), make a
+  component or schematic, add a representation, make a symbol for a schematic. Search, preview, pins and properties
+  of the selected component; double click or Place places it, Open opens a schematic or a drawing for editing. The
+  libraries of its settings (the basic library) are offered to every project and added on placing.
 * **library** (`plugins/library`): the rigeda library format (`component.lua` with description, reference prefix,
   pins with numbers, names and types, property definitions), references (R1, R2, ... when placing; Tools > Annotate),
-  right click menu items from a library's or component's `menu.lua`, and the **Libraries** page: search, preview,
-  pins and properties, double click or Place to place. It also offers the libraries listed in its settings that the
-  project does not have yet (the basic library); placing from one adds it to the project.
+  right click menu items from a library's or component's `menu.lua`.
 * **properties** (`plugins/properties`): the **Properties** page shows the selected component's properties: edit a
   value, tick Show to put it on the schematic, change the Format of its text (`$(NAME)` is the value). Add and Remove
   change the instance's own properties.
@@ -33,9 +53,16 @@ The configuration loads these plugins:
 `libs/basic` is the basic library: R, C, L, D, V, I, E, F, G, H and GND (whose net is the ground net `0`). It is made by
 `tools/makebasic.lua`.
 
+## Making a component
+
+In the project manager: New component (or right click a library), then draw its symbol in the main window with the
+drawing tools. Put pins with the pin tool (Draw > Pins): click on a line end, the name counts up (1, 2, ...). A text
+with `$(ref)` or `$(NAME)` shows the reference or a property. Save. For a block of the project: right click its
+schematic component, Make a symbol for the schematic, and name the pins after the schematic's ports.
+
 ## Editing
 
-Double click a component in the Libraries page or the project tree: it follows the mouse until you click. On the canvas:
+Double click a component in the project manager: it follows the mouse until you click. On the canvas:
 
 | Mouse / key | |
 |---|---|
@@ -45,18 +72,20 @@ Double click a component in the Libraries page or the project tree: it follows t
 | R, Shift+R, H, V | rotate, rotate back, flip (in place, or while placing or dragging) |
 | Del | delete the selection (a selected property text alone: stop showing it) |
 | Ctrl+C, Ctrl+X, Ctrl+V | copy, cut, paste (the paste follows the mouse until a click; also into another schematic) |
+| Ctrl+G | group the selected shapes |
 | W | wire mode: click to start, click to bend, click on a port or wire (or right click) to end |
-| L, P | put a net label or a schematic port at the next click |
-| Esc | abort the operation, leave the mode, clear the selection |
+| L, P, T | put a net label, a schematic port or a text at the next click |
+| Esc | abort the operation, leave the tool, clear the selection |
 | Ctrl+Z, Ctrl+Y | undo, redo |
 | ], [, F | zoom in, out, to fit |
+| Ctrl+S, Ctrl+P, Ctrl+M, Ctrl+T | save, print, project manager, Lua terminal |
 
 ## Tests
 
 ```
 cd test
 lua run.lua                      # headless tests of the core
-lua checkglobals.lua <luac>      # globals that would be nil inside the modules
+lua checkglobals.lua [luac]      # globals that would be nil inside the modules (luac: next to lua)
 lua makelib.lua                  # remake the test library test/libs/basic
 ```
 
@@ -69,6 +98,7 @@ src/rigeda.lua           core API (require("rigeda"))
 src/rigeda/              core modules; wxgui.lua is the main window
 plugins/<name>/init.lua  plugins
 libs/basic               the basic library
+src/rigeda/images/       toolbar icons (16 px, from the lua-gl Demo and LuaAMS)
 tools/                   makebasic.lua (makes libs/basic), symbols.lua (drawings from a short description)
 test/                    tests and the test library
 doc/Plan.md              the plan
