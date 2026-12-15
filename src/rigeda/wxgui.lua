@@ -417,6 +417,9 @@ function build()
 	addMenuItem(edit,"&Undo   (Ctrl+Z)",function() editor.key("undo") end)
 	addMenuItem(edit,"&Redo   (Ctrl+Y)",function() editor.key("redo") end)
 	edit:AppendSeparator()
+	addMenuItem(edit,"Cu&t   (Ctrl+X)",function() editor.key("cut") end)
+	addMenuItem(edit,"&Copy   (Ctrl+C)",function() editor.key("copy") end)
+	addMenuItem(edit,"&Paste   (Ctrl+V)",function() editor.key("paste") cnvobj.cnv:SetFocus() end)
 	addMenuItem(edit,"&Delete   (Del)",function() editor.key("delete") end)
 	addMenuItem(edit,"R&otate   (R, Shift+R back)",function() editor.key("rotate") end)
 	addMenuItem(edit,"Flip &horizontally   (H)",function() editor.key("flipH") end)
@@ -503,6 +506,12 @@ function build()
 				name = "undo"
 			elseif k == string.byte("Y") then
 				name = "redo"
+			elseif k == string.byte("C") then
+				name = "copy"
+			elseif k == string.byte("X") then
+				name = "cut"
+			elseif k == string.byte("V") then
+				name = "paste"
 			end
 		elseif k == string.byte("R") and event:ShiftDown() then
 			name = "rotateBack"

@@ -15,6 +15,14 @@
 -- is data.format with every $(NAME) replaced by the instance's property NAME ($(ref) is the reference). The core keeps
 -- the text up to date when a property changes.
 --
+-- Instance texts: Instance:addText and Instance:removeText change which properties an instance shows. Updating an
+-- instance from its library keeps its property texts (where they were moved, and the ones added) and adds the library's
+-- texts of other formats.
+--
+-- Copy and paste: Schematic:copy gives a clip (the copied drawing and the records of the copied instances), and
+-- Schematic:paste puts a clip in a schematic (the same or another one), with new instances that send "placed" with
+-- {pasted = true}.
+--
 -- Labels: a TEXT object of the schematic with data.label (a net label) or data.hierPort (a port of the schematic, seen
 -- by the symbols that abstract it) and its name in data.text. Its anchor point (its first coordinate) on a wire or a
 -- port gives that net the name. Labels with the same name join their nets.
@@ -28,6 +36,7 @@ local table = table
 local require = require
 local string = string
 local next = next
+local math = math
 
 local files = require("rigeda.files")
 local data = require("rigeda.data")
@@ -219,6 +228,99 @@ function Instance:updateTexts()
 	for _,o in ipairs(self:propertyTexts()) do
 		o.data.text = expand(o.data.format,self)
 	end
+end
+
+-- Where a new property text goes: under the instance's texts, or right of its shapes
+local function newTextPlace(inst)
+	local cnvobj = inst.schematic.cnvobj
+	local gx,gy = cnvobj.grid.grid_x,cnvobj.grid.grid_y
+	local tx,ty
+	local x2,y1
+	for _,o in ipairs(inst:shapes()) do
+		for k = 1,#o.x do
+			if o.shape == "TEXT" then
+				tx = tx or o.x[k]
+				ty = math.max(ty or o.y[k],o.y[k])
+			else
+				x2 = math.max(x2 or o.x[k],o.x[k])
+				y1 = math.min(y1 or o.y[k],o.y[k])
+			end
+		end
+	end
+	if tx then
+		return cnvobj:snap(tx,ty+2*gy)
+	end
+	return cnvobj:snap((x2 or 0)+gx,y1 or 0)
+end
+
+-- Set the object list of an instance, recorded for undo
+local function setObjs(inst,objs)
+	local before = inst.objs
+	inst.objs = objs
+	local back
+	back = function()
+		inst.objs = before
+		return function()
+			inst.objs = objs
+			return back
+		end
+	end
+	inst.schematic.undo:func(back)
+end
+
+-- Show properties on the schematic: add a property text with the display format (for example "$(VALUE)" or
+-- "C=$(VALUE)"), at x,y (default: under the instance's other texts). It joins the instance's group. Can be undone.
+-- Returns the TEXT object or nil,msg
+function Instance:addText(format,x,y)
+	local sch = self.schematic
+	local cnvobj = sch.cnvobj
+	if type(format) ~= "string" then
+		return nil,"addText needs a format"
+	end
+	if not x then
+		x,y = newTextPlace(self)
+	end
+	local shapes = self:shapes()
+	return sch.undo:group(function()
+		local o,msg = cnvobj:drawObj("TEXT",{{x = x,y = y}},{text = expand(format,self),format = format})
+		if not o then
+			return nil,msg
+		end
+		local objs = table.move(self.objs,1,#self.objs,1,{})
+		objs[#objs + 1] = o.id
+		setObjs(self,objs)
+		if #shapes > 0 then
+			cnvobj:groupObjects({shapes[1],o})
+		end
+		sch.dirty = true
+		R.events.emit("propertyTextsChanged",self)
+		cnvobj:refresh()
+		return o
+	end)
+end
+
+-- Remove a property text of the instance (a TEXT object of its propertyTexts). Can be undone
+function Instance:removeText(obj)
+	local sch = self.schematic
+	local cnvobj = sch.cnvobj
+	local id = type(obj) == "table" and obj.id or obj
+	local objs = {}
+	for _,oid in ipairs(self.objs) do
+		if oid ~= id then
+			objs[#objs + 1] = oid
+		end
+	end
+	if #objs == #self.objs then
+		return nil,"The text is not one of the instance's"
+	end
+	return sch.undo:group(function()
+		cnvobj:removeObj(cnvobj:getObjFromID(id))
+		setObjs(self,objs)
+		sch.dirty = true
+		R.events.emit("propertyTextsChanged",self)
+		cnvobj:refresh()
+		return true
+	end)
 end
 
 -- True while any of its objects is on the canvas
@@ -737,6 +839,41 @@ function Schematic:update(inst)
 		return nil,str
 	end
 	local fit = filePoints(parsed)
+	-- The instance's property texts stay; the library's texts with the same formats are left out
+	local kept,keptFormats = inst:propertyTexts(),{}
+	for _,o in ipairs(kept) do
+		keptFormats[o.data.format] = true
+	end
+	local drop = {}
+	for _,o in ipairs(parsed.obj or {}) do
+		if o.shape == "TEXT" and type(o.data) == "table" and o.data.format and keptFormats[o.data.format] then
+			drop[o] = true
+		end
+	end
+	if next(drop) then
+		local function filter(list)
+			local out = {}
+			for k,v in pairs(list) do
+				if type(k) ~= "number" then
+					out[k] = v
+				end
+			end
+			for _,v in ipairs(list) do
+				if not drop[v] and not (type(v) == "table" and drop[v.item]) then
+					out[#out + 1] = v
+				end
+			end
+			return out
+		end
+		parsed.obj = filter(parsed.obj)
+		parsed.order = filter(parsed.order)
+		for k,g in ipairs(parsed.group or {}) do
+			parsed.group[k] = filter(g)
+			for _,o in ipairs(parsed.group[k]) do
+				o.group = parsed.group[k]
+			end
+		end
+	end
 	local a,b,c,d,tx,ty = T[1],T[2],T[3],T[4],T[5],T[6]
 	local function tr(x,y)
 		return a*x+b*y+tx,c*x+d*y+ty
@@ -764,8 +901,14 @@ function Schematic:update(inst)
 		inst.objs,inst.conns,inst.portIds,inst.fit,inst.hash = f.objs,f.conns,f.portIds,f.fit,f.hash
 	end
 	local ok,err = self.undo:group(function()
+		local keptIds = {}
+		for _,o in ipairs(kept) do
+			keptIds[o.id] = true
+		end
 		for _,o in ipairs(inst:shapes()) do
-			cnvobj:removeObj(o)
+			if not keptIds[o.id] then
+				cnvobj:removeObj(o)
+			end
 		end
 		local nPorts = #cnvobj.drawn.port
 		local res,items = cnvobj:load(tu.t2sr(parsed),0,0,0,0)
@@ -774,6 +917,17 @@ function Schematic:update(inst)
 		end
 		local rec = {}
 		fillFromLoad(self,rec,items,parsed,nPorts,fit)
+		if #kept > 0 then
+			local objs = {}
+			for _,id in ipairs(rec.objs) do
+				objs[#objs + 1] = cnvobj:getObjFromID(id)
+			end
+			for _,o in ipairs(kept) do
+				rec.objs[#rec.objs + 1] = o.id
+				objs[#objs + 1] = o
+			end
+			cnvobj:groupObjects(objs)
+		end
 		local new = {objs = rec.objs,conns = rec.conns,portIds = rec.ports,fit = fit,hash = hash(str)}
 		setFields(new)
 		local back
@@ -794,6 +948,165 @@ function Schematic:update(inst)
 	self.dirty = true
 	cnvobj:refresh()
 	return true
+end
+
+-- Copy items of the schematic. sel = {instances = {inst, ...}, objects = {lua-gl objects: labels, ports},
+-- segments = {{conn=, seg=<index>}, ...}}. Returns the clip: {drawing=, ports=<the copy's port ids in order>,
+-- instances=<records with the copy's ids>, embeddedFolder=, x=, y=<the grid point in the middle of the copy>}
+-- or nil,msg
+function Schematic:copy(sel)
+	local cnvobj = self.cnvobj
+	local items = {}
+	for _,inst in ipairs(sel.instances or {}) do
+		for _,o in ipairs(inst:shapes()) do
+			items[#items + 1] = o
+		end
+	end
+	for _,o in ipairs(sel.objects or {}) do
+		items[#items + 1] = o
+	end
+	for _,s in ipairs(sel.segments or {}) do
+		items[#items + 1] = {conn = s.conn,seg = s.seg}
+	end
+	if #items == 0 then
+		return nil,"Nothing to copy"
+	end
+	local drawn,map = cnvobj:copy(items,true)
+	local copyId = {}	-- id on the canvas -> id in the copy
+	for new,old in pairs(map) do
+		copyId[old] = new
+	end
+	local recs = {}
+	for _,inst in ipairs(sel.instances or {}) do
+		local rec = tu.copyTable(record(inst),{},true)
+		local objs,conns = {},{}
+		for _,id in ipairs(inst.objs) do
+			objs[#objs + 1] = copyId[id]
+		end
+		for _,id in ipairs(inst.conns) do
+			conns[#conns + 1] = copyId[id]
+		end
+		rec.objs,rec.conns = objs,conns
+		for _,p in ipairs(rec.ports) do
+			p.id = copyId[p.id]
+		end
+		recs[#recs + 1] = rec
+	end
+	local x1,y1,x2,y2
+	local function ext(x,y)
+		x1,x2 = math.min(x1 or x,x),math.max(x2 or x,x)
+		y1,y2 = math.min(y1 or y,y),math.max(y2 or y,y)
+	end
+	for _,o in ipairs(drawn.obj) do
+		for k = 1,#o.x do
+			ext(o.x[k],o.y[k])
+		end
+	end
+	for _,c in ipairs(drawn.conn) do
+		for _,s in ipairs(c.segments) do
+			ext(s.start_x,s.start_y)
+			ext(s.end_x,s.end_y)
+		end
+	end
+	local x,y = cnvobj:snap(math.floor((x1+x2)/2),math.floor((y1+y2)/2))
+	local ports = {}
+	for k,p in ipairs(drawn.port) do
+		ports[k] = p.id
+	end
+	return {
+		drawing = tu.t2sr(drawn),
+		ports = ports,
+		instances = recs,
+		embeddedFolder = self:embeddedFolder(),
+		x = x,
+		y = y,
+	}
+end
+
+-- Put a clip (Schematic:copy) in the schematic with its middle at x,y. interactive: it follows the mouse until a
+-- click, like an interactive place. The instances are new ones (new ids) with the properties and references of the
+-- copied ones; each sends "placed" with {pasted = true} so that plugins can renumber them. Embedded components the
+-- schematic does not have yet are copied from the clip's schematic (or else from the library).
+-- Returns the array of new instances and the lua-gl items, or nil,msg
+function Schematic:paste(clip,x,y,interactive)
+	for _,rec in ipairs(clip.instances) do
+		if rec.embedded then
+			local dst = files.join(self:embeddedFolder(),rec.lib,rec.comp)
+			if not files.isFile(files.join(dst,"component.lua")) then
+				local src = files.join(clip.embeddedFolder,rec.lib,rec.comp)
+				local ok,msg
+				if files.isFile(files.join(src,"component.lua")) then
+					ok,msg = files.copyTree(src,dst)
+				else
+					ok,msg = self:embed(rec.lib,rec.comp)
+				end
+				if not ok then
+					return nil,"Cannot embed "..rec.lib.."/"..rec.comp..": "..tostring(msg)
+				end
+			end
+		end
+	end
+	local cnvobj = self.cnvobj
+	return self.undo:group(function()
+		local nPorts = #cnvobj.drawn.port
+		local items,IDMAP
+		if interactive then
+			local res = table.pack(cnvobj:load(clip.drawing,nil,nil,clip.x,clip.y,true))
+			if not res[1] then
+				return nil,"Cannot paste: "..tostring(res[2])
+			end
+			items,IDMAP = res[res.n-1],res[res.n]
+		else
+			local ok
+			ok,items,IDMAP = cnvobj:load(clip.drawing,x,y,clip.x,clip.y)
+			if not ok then
+				return nil,"Cannot paste: "..tostring(items)
+			end
+		end
+		local newId = {}	-- id in the clip -> id on the canvas
+		for new,old in pairs(IDMAP) do
+			newId[old] = new
+		end
+		for k,pid in ipairs(clip.ports) do
+			newId[pid] = cnvobj.drawn.port[nPorts + k].id
+		end
+		local insts = {}
+		for _,r in ipairs(clip.instances) do
+			local rec = tu.copyTable(r,{},true)
+			rec.id = "I"..self.nextId
+			self.nextId = self.nextId + 1
+			local objs,conns,shapes = {},{},{}
+			for _,id in ipairs(rec.objs) do
+				if newId[id] then
+					objs[#objs + 1] = newId[id]
+					shapes[#shapes + 1] = cnvobj:getObjFromID(newId[id])
+				end
+			end
+			for _,id in ipairs(rec.conns) do
+				if newId[id] then
+					conns[#conns + 1] = newId[id]
+				end
+			end
+			rec.objs,rec.conns = objs,conns
+			for _,p in ipairs(rec.ports) do
+				p.id = newId[p.id]
+			end
+			if #shapes > 1 then
+				cnvobj:groupObjects(shapes)
+			end
+			local inst = newInstance(self,rec)
+			register(self,inst)
+			recordRegister(self,inst,true)
+			insts[#insts + 1] = inst
+		end
+		for _,inst in ipairs(insts) do
+			inst:updateTexts()
+			R.events.emit("placed",self,inst,{pasted = true})
+		end
+		self.dirty = true
+		cnvobj:refresh()
+		return insts,items
+	end)
 end
 
 -- The wires: lua-gl connectors

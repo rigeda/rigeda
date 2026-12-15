@@ -3,7 +3,9 @@
 --
 --   editor.attach()                 start (once): canvas hooks and event listeners
 --   editor.key(name)                a command: "delete", "rotate", "rotateBack", "flipH", "flipV", "escape", "undo",
---                                   "redo", "wire" (wire mode), "select" (select mode). Returns true if it was used
+--                                   "redo", "wire" (wire mode), "select" (select mode), "copy", "cut", "paste".
+--                                   Returns true if it was used
+--   editor.clipboard                the last copied clip (Schematic:copy); it stays when another schematic is opened
 --   editor.place(lib, comp, rep)    place interactively: the instance follows the mouse until a click
 --   editor.startLabel(name, kind)   the next click puts a label (kind "label") or a schematic port (kind "port")
 --   editor.selection                the selected items: {kind="instance", inst=} | {kind="text", obj=, inst=} |
@@ -32,6 +34,7 @@ _ENV = M
 local R = require("rigeda")
 
 selection = {}
+clipboard = nil
 mode = "select"
 showContextMenu = nil	-- set by the GUI
 local op		-- the operation in progress: {depth=, undoCount=, endOnRelease=, items=, onEnd=, rotatable=}
@@ -382,6 +385,61 @@ function startLabel(name,kind)
 	labelSpec = {name = name,kind = kind or "label"}
 end
 
+-- The clip of the selection: instances, labels and wire segments (a property text alone is not copied)
+local function copySelection()
+	local s = sch()
+	local sel = {instances = {},objects = {},segments = {}}
+	for _,it in ipairs(selection) do
+		if it.kind == "instance" then
+			sel.instances[#sel.instances + 1] = it.inst
+		elseif it.kind == "label" then
+			sel.objects[#sel.objects + 1] = it.obj
+		elseif it.kind == "wire" then
+			sel.segments[#sel.segments + 1] = {conn = it.conn,seg = it.seg}
+		end
+	end
+	return s:copy(sel)
+end
+
+-- Paste the clipboard interactively: it follows the mouse until a click. Returns the new instances or nil,msg
+function paste()
+	local s = sch()
+	if not s then
+		return nil,"No schematic is open"
+	end
+	if not clipboard then
+		return nil,"Nothing to paste"
+	end
+	if op then abortOp() end
+	clearSelection()
+	local insts,items,msg
+	track(function()
+		insts,items = s:paste(clipboard,nil,nil,true)
+		if not insts then
+			msg = items
+			return nil,msg
+		end
+		return insts
+	end,{rotatable = true,onEnd = function()
+		local sel = {}
+		for _,inst in ipairs(insts or {}) do
+			if inst:alive() then
+				sel[#sel + 1] = {kind = "instance",inst = inst}
+			end
+		end
+		for _,it in ipairs(items or {}) do
+			if it.id and type(it.data) == "table" and (it.data.label or it.data.hierPort) and cnv():checkObj(it) then
+				sel[#sel + 1] = {kind = "label",obj = it}
+			end
+		end
+		select(sel)
+	end})
+	if insts and op then
+		op.items = items
+	end
+	return insts,msg
+end
+
 function key(name)
 	local s = sch()
 	if not s then return false end
@@ -423,6 +481,8 @@ function key(name)
 					s:remove(it.inst)
 				elseif it.kind == "label" then
 					c:removeObj(it.obj)
+				elseif it.kind == "text" and not indexOf({kind = "instance",inst = it.inst}) then
+					it.inst:removeText(it.obj)
 				elseif it.kind == "wire" then
 					segs[#segs + 1] = {conn = it.conn,seg = it.seg}
 				end
@@ -435,6 +495,24 @@ function key(name)
 		changed()
 		c:refresh()
 		return true
+	elseif name == "copy" or name == "cut" then
+		if op or #selection == 0 then return false end
+		local clip,msg = copySelection()
+		if not clip then
+			R.report("warning",msg)
+			return false
+		end
+		clipboard = clip
+		if name == "cut" then
+			key("delete")
+		end
+		return true
+	elseif name == "paste" then
+		local insts,msg = paste()
+		if not insts and msg then
+			R.report("warning",msg)
+		end
+		return insts ~= nil
 	elseif name == "wire" then
 		setMode("wire")
 		return true
