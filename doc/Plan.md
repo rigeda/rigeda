@@ -15,8 +15,8 @@ waveform viewers, checks, reports) is a plugin.
 * **The core carries concepts, not meaning.** It knows that an instance has ports and properties and that a net has a
   name. What a port type is, or whether a connection makes sense electrically, is for plugins. The core does no
   checking of that kind.
-* **Plugins extend the core API.** A plugin can add methods and data to the core objects (for example a library plugin
-  adds `pin:type()` to ports), so the next plugin uses them as if they were core methods.
+* **Plugins extend the core API.** The core classes are plain tables in the API; a plugin adds its keys to them (for
+  example a library plugin adds `type` to the port class), so the next plugin uses them as if they were core methods.
 * **Libraries and netlisters are data and Lua.** A library is a folder of components; a component is a folder of
   files. A process specific library with its netlist guidance files works like a PDK.
 * **Configured at startup.** A configuration file lists the plugins to load, their settings, the colors and the
@@ -59,7 +59,10 @@ lua-gl          drawing engine: shapes, ports, connectors, routing, undo, zoom, 
   IEC symbol and a schematic.
 * A representation can be marked as the **abstraction** of another one: the symbol is the abstraction of the
   schematic. Placing the symbol makes a hierarchical block, and the core API can walk from the instance down into the
-  schematic it abstracts. That is how hierarchy is described.
+  schematic it abstracts. That is how hierarchy is described, and it replaces multiple sheets: a large design is split
+  into blocks, not sheets.
+* A schematic is always a representation of a component, so each schematic of a project has its own component folder
+  in the project.
 * The core only records the relation. It does not check that the symbol's ports match the schematic's, or anything
   else; a plugin that cares (the netlister, an ERC) checks it.
 * Which files are representations, and which abstracts which, is in the component's file read by the core
@@ -73,7 +76,8 @@ ports on the canvas (the `IDMAP` that `load` returns). That is what lets the cor
 to R1" and "which component is R1".
 
 An instance refers to its component by library name, component name and representation. The project file maps each
-library name to a path, so a moved library is fixed in one place.
+library name to a path, so a moved library is fixed in one place. An instance of an embedded library is read from the
+`embedded` folder of its schematic (3.2) instead.
 
 ### 2.4 Nets
 
@@ -99,13 +103,13 @@ sch:nets()                           -- {properties = {name=...}, ports={...}, w
 sch:place(library, component, rep, x, y)   -- interactive when x,y are not given
 sch:connect(...), sch:label(...), sch:setProperty(inst, name, value)
 rigeda.config                        -- the configuration (read only for plugins, except their own settings)
-rigeda.extend(class, methods)        -- add methods to a core class: "Instance", "Port", "Net", "Component", ...
+rigeda.Instance, rigeda.Port, ...    -- the core classes: plugins add their own keys to them
 rigeda.gui                           -- extension points: addMenu, addTool, addPanel, propertyEditor
 rigeda.events                        -- subscribe: placed, deleted, connected, propertyChanged, saved, loaded, ...
 ```
 
-* `rigeda.extend` adds methods to the class's method table, so every object of the class has them. Adding a name that
-  is already there is an error at load time that names both plugins.
+* Every object of a class finds the class's keys through its metatable, so a key a plugin adds to `rigeda.Instance`
+  is there for every instance, including those made before the plugin was loaded.
 * Each object also has `obj.data[pluginName]`, a table where a plugin keeps its own data; it is saved with the
   schematic.
 
@@ -159,11 +163,23 @@ return {
 * **`componentMode`**, per library: how instances of that library's components are kept.
   * `"linked"`: opening a schematic loads the component from the library, so library updates show up. The project's
     own components are always linked.
-  * `"embedded"`: all the files of the component folder are copied into the project, in
-    `embedded/<library>/<component>/`, and used from there; the library is not read. A command updates the copy from
-    the library on request. One copy serves all the schematics of the project.
+  * `"embedded"`: all the files of the component folder, binary ones included, are copied as last saved in the
+    library into the schematic's own folder, in `embedded/<library>/<component>/`, and the schematic refers to them
+    with that relative path; the library is not read. A command updates the copy from the library on request.
 
 So a project can link its own blocks and a PDK while embedding parts from a general library.
+
+```
+<project>/
+  project.lua
+  amp/                      a schematic is a component of the project library
+    component.lua           representations: schematic, symbol (abstracts schematic)
+    schematic.sch
+    symbol.dia
+    embedded/basic/R/       embedded components of this schematic, all their files
+  bias/
+    ...
+```
 
 ## 4. Plugins
 
@@ -182,6 +198,10 @@ return {
 * Plugins are loaded in the order of the configuration file, after their `requires`.
 * A plugin's functions are also available in the Lua terminal, so they can be scripted.
 * A plugin that fails to load is reported and the others still load.
+* **Right click menu**: before the menu of an instance is shown, the core sends a `contextMenu` event with the instance
+  and the list of menu items (`{label=, action=function(inst) end}`). The core's own items (rotate, delete, ...) are
+  already in the list; every listener can add, change or remove items, so a library plugin can give each library the
+  control of its components' menus.
 
 ## 5. Libraries
 
@@ -244,6 +264,8 @@ depend on it.
 The library plugin:
 
 * opens the library browser (folders as libraries, components with previews) and places from it;
+* lets a library control the right click menu of its components: `library.lua` and `component.lua` can give menu
+  items and their actions, and can change or remove the items the core and other plugins put there;
 * extends the core API: `inst:pins()` with numbers, names and types, `port:type()`, `inst:prefix()`, annotation
   (R1, R2, ...), the property definitions for the property editor;
 * defines the netlist guidance files (6), which its netlister (7) reads.
@@ -347,6 +369,6 @@ Later plugins (each separate): ngspice launcher, QSpice launcher, waveform viewe
   embedded libraries, netlists compared with expected files.
 * The GUI is checked as with the lua-gl Demo: driven by scripts on the wx backend plus hands on testing.
 
-## 11. Open questions
+## 11. Decided
 
-* Several sheets in one schematic representation: needed, or is hierarchy enough?
+* No multiple sheets: hierarchy through abstractions is enough.
