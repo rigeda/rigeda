@@ -84,8 +84,8 @@ library name to a path, so a moved library is fixed in one place. An instance of
 * The properties shown on the schematic, and their format, are TEXT items in the component's drawing: when the
   properties of a component are defined (by hand or by a library editor), texts for the ones to show are placed in the
   drawing at their default places.
-* A property text has , for example  or :  is the instance's property
-  NAME and  its reference. The core shows the expanded format and updates it when a property changes.
+* A property text has `data.format`, for example `"$(ref)"` or `"DC $(DC)"`: `$(NAME)` is the instance's property
+  NAME and `$(ref)` its reference. The core shows the expanded format and updates it when a property changes.
 * After placement the texts can be moved on their own (phase 2, with the editing operations); which properties an
   instance shows can be changed per instance by a property plugin.
 
@@ -390,16 +390,16 @@ ERC, BOM, library editor.
 
 Done:
 
-*  and : files, data files (deterministic writer), events, plugin loader (requires,
+* `src/rigeda.lua` and `src/rigeda/`: files, data files (deterministic writer), events, plugin loader (requires,
   cycles, failures reported, settings), configuration (defaults, file, user file), projects and libraries (relative or
   absolute paths, linked or embedded per library), components and representations (abstractions), schematics
   (placing linked and embedded components, ports, property texts, nets, save and open, hierarchy by descending, the
   right click menu event), GUI extension points.
-*  and : main window, project tree (double click opens a schematic or places a
+* `src/rigeda/wxgui.lua` and `src/main.lua`: main window, project tree (double click opens a schematic or places a
   drawing at the middle of the view), canvas, zoom, Lua terminal, right click menu, plugin menus, tools and panels.
-* : extends Instance, adds a menu item, a right click item and a panel.
-* : headless tests of the core (102 checks);  finds globals that are nil in the
-  modules;  makes the test library.
+* `plugins/example`: extends Instance, adds a menu item, a right click item and a panel.
+* `test/run.lua`: headless tests of the core (102 checks); `test/checkglobals.lua` finds globals that are nil in the
+  modules; `test/makelib.lua` makes the test library.
 
 Left for phase 2: interactive placement and editing (move, rotate, delete with the mouse, moving property texts),
 undo of rigeda's instance records together with lua-gl's undo, reloading linked components when the library changes,
