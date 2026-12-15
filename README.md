@@ -32,7 +32,10 @@ plugins' pages (Properties). It has:
   label, schematic port, line, rectangle, filled rectangle, ellipse, filled ellipse, arc, sector, blocking rectangle,
   text, pins (in drawings). A tool stays on until Esc.
 * **View**: zoom in, out, 1:1, to fit, grid on or off, snap on or off, grid size, blocking rectangles shown or hidden,
-  the side panel, the Lua terminal.
+  junctions as dots, squares or none, the side panel, the Lua terminal.
+* **Edit > Attributes** (Ctrl+E): color, line width and style, fill and text size of the selected shapes, texts,
+  labels and wires.
+* Net labels and schematic ports move with the wire or port they sit on when it is dragged.
 * **File**: save, print, close; the project manager adds its items.
 * **Plugins > Plugin manager** (also on the toolbar): the plugins of the configuration with their version, state
   (loaded, failed, disabled, not loaded) and description; the details (path, requires, settings, the error). Add a
@@ -63,8 +66,8 @@ The configuration loads these plugins:
 
 In the project manager: New component (or right click a library), then draw its symbol in the main window with the
 drawing tools. Put pins with the pin tool (Draw > Pins): click on a line end, the name counts up (1, 2, ...). A text
-with `$(ref)` or `$(NAME)` shows the reference or a property. Save. For a block of the project: right click its
-schematic component, Make a symbol for the schematic, and name the pins after the schematic's ports.
+with `$(ref)` or `$(NAME)` shows the reference or a property. Save. For a block of the project: put its ports (P) in its schematic, save, then right click the component in
+the project manager, Make a symbol for the schematic: a box with a pin for each port, which you can change.
 
 ## Editing
 
@@ -79,6 +82,7 @@ Double click a component in the project manager: it follows the mouse until you 
 | Del | delete the selection (a selected property text alone: stop showing it) |
 | Ctrl+C, Ctrl+X, Ctrl+V | copy, cut, paste (the paste follows the mouse until a click; also into another schematic) |
 | Ctrl+G | group the selected shapes |
+| Ctrl+E | attributes of the selection |
 | W | wire mode: click to start, click to bend, click on a port or wire (or right click) to end |
 | L, P, T | put a net label, a schematic port or a text at the next click |
 | Esc | abort the operation, leave the tool, clear the selection |
