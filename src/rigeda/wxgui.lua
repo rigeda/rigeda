@@ -73,6 +73,11 @@ function zoomOut()
 end
 
 function zoomFit()
+	fitView(cnvobj)
+end
+
+-- Show the whole drawing of a lua-gl canvas (also another one than the schematic's, as a plugin's preview)
+function fitView(cnvobj)
 	local xmin,ymin,xmax,ymax = cnvobj:drawingExtent()
 	if not xmin then
 		cnvobj.viewPort = {xmin = 0,ymin = 0,xmax = cnvobj.width-1}

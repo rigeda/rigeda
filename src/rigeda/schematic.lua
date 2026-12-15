@@ -15,7 +15,7 @@
 -- is data.format with every $(NAME) replaced by the instance's property NAME ($(ref) is the reference). The core keeps
 -- the text up to date when a property changes.
 --
--- Instance texts: Instance:addText and Instance:removeText change which properties an instance shows. Updating an
+-- Instance texts: Instance:addText, removeText and setTextFormat change which properties an instance shows and how. Updating an
 -- instance from its library keeps its property texts (where they were moved, and the ones added) and adds the library's
 -- texts of other formats.
 --
@@ -297,6 +297,45 @@ function Instance:addText(format,x,y)
 		cnvobj:refresh()
 		return o
 	end)
+end
+
+-- Change the display format of a property text of the instance (it stays where it is). Can be undone
+function Instance:setTextFormat(obj,format)
+	local sch = self.schematic
+	local cnvobj = sch.cnvobj
+	local id = type(obj) == "table" and obj.id or obj
+	if not tu.inArray(self.objs,id) then
+		return nil,"The text is not one of the instance's"
+	end
+	if type(format) ~= "string" then
+		return nil,"setTextFormat needs a format"
+	end
+	local o = cnvobj:getObjFromID(id)
+	local old = o.data.format
+	if old == format then
+		return o
+	end
+	local function set(f)
+		local t = cnvobj:getObjFromID(id)
+		if t then
+			t.data.format = f
+		end
+		self:updateTexts()
+		sch.dirty = true
+		R.events.emit("propertyTextsChanged",self)
+		cnvobj:refresh()
+	end
+	set(format)
+	local back
+	back = function()
+		set(old)
+		return function()
+			set(format)
+			return back
+		end
+	end
+	sch.undo:func(back)
+	return o
 end
 
 -- Remove a property text of the instance (a TEXT object of its propertyTexts). Can be undone
@@ -1196,7 +1235,7 @@ end
 -- The nets: the ports joined by wires (connectors), by touching and by labels of the same name. Each net:
 -- {number=, properties={name=}, ports=<Port>, otherPorts=<lua-gl ports of no instance>, wires=<connectors>,
 --  labels=<label names>, hierPorts=<names of the schematic's ports on it>, names=<all its label names, when several>}.
--- Unconnected ports are nets of their own.
+-- Unconnected ports are nets of their own. Sends netsComputed(sch, nets) before returning them.
 function Schematic:nets()
 	local cnvobj = self.cnvobj
 	local drawn = cnvobj.drawn
@@ -1293,6 +1332,8 @@ function Schematic:nets()
 			end
 		end
 	end
+	-- Plugins can name the nets labels do not name (a ground symbol), or add properties
+	R.events.emit("netsComputed",self,nets)
 	return nets
 end
 

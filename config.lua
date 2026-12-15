@@ -2,6 +2,13 @@
 -- Plugin paths are relative to this file. A user file <home>/.rigeda/config.lua overrides any of these keys.
 return {
 	plugins = {											-- loaded in this order (after their requires)
+		{name = "library", path = "plugins/library", settings = {
+			autoAnnotate = true,						-- references (R1, R2, ...) when placing
+			libraries = {								-- offered by the library browser; placing adds them to the project
+				{name = "basic", path = "libs/basic"},
+			},
+		}},
+		{name = "properties", path = "plugins/properties", settings = {}},
 		{name = "example", path = "plugins/example", settings = {}},
 	},
 	colors = {

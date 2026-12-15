@@ -1,6 +1,7 @@
 -- Headless tests of the rigeda core. Run from test/: lua run.lua
 -- Writes its projects in test/out (deleted at the start).
 require("submodsearcher")
+package.path = "../tools/?.lua;"..package.path
 package.loaded["lua-gl.guifw"] = require("lua-gl.guifw_headless")
 
 local rigeda = require("rigeda")
@@ -860,6 +861,239 @@ test("copy and paste with the editor",function()
 	eq(#sch:instances(),2,"pasted after a cut")
 	sch:undoLast()
 	eq(#sch:instances(),1,"one undo for the paste")
+end)
+
+
+------------------------------------------------------------------------------------------------------------------------
+-- Phase 3 plugins: the library plugin with the basic library, the properties plugin
+
+local STDLIB = files.abs("../libs/basic")
+local PLUGINDIR = files.abs("../plugins")
+
+-- Load the library and properties plugins (settings of the library plugin: s)
+local OFFERED = OUT.."/offeredlib"	-- a copy of the basic library, in another folder than the project's "std"
+local function loadPhase3Plugins(s)
+	rigeda.config.plugins = {
+		{name = "library",path = PLUGINDIR.."/library",settings = s or {}},
+		{name = "properties",path = PLUGINDIR.."/properties"},
+	}
+	rigeda.config._DIR = OUT
+	local failed = rigeda.loadPlugins()
+	assert(#failed == 0,table.concat(failed,"\n"))
+	return rigeda.plugins.get("library"),rigeda.plugins.get("properties")
+end
+
+-- A project with the basic library as "std"
+local function stdProject()
+	local prj = assert(rigeda.openProject(PRJ))
+	if not prj:library("std") then
+		assert(prj:addLibrary{name = "std",path = STDLIB})
+		assert(prj:save())
+	end
+	return prj
+end
+
+test("basic library",function()
+	local L = loadPhase3Plugins()
+	local prj = stdProject()
+	local lib = prj:library("std")
+	eq(names(lib:components()),"C,D,E,F,G,GND,H,I,L,R,V","components")
+	eq(table.concat(lib:pinTypes(),","),"passive,input,output,bidirectional,power,unspecified","pin types")
+	for _,c in ipairs(lib:components()) do
+		check(not c.error,c.name.." component.lua loads")
+		check(c:description() ~= "",c.name.." has a description")
+		local rep = c:defaultRepresentation()
+		local ports = {}
+		for _,p in ipairs(rep:ports()) do
+			ports[p.name] = p
+			check(p.x % 10 == 0 and p.y % 10 == 0,c.name.." port "..p.name.." on the grid")
+		end
+		for _,pin in ipairs(c:pins()) do
+			check(ports[pin.port],c.name.." pin "..pin.number.." has its port "..tostring(pin.port))
+			check(tu.inArray(lib:pinTypes(),pin.type),c.name.." pin "..pin.number.." type "..tostring(pin.type))
+		end
+		eq(#c:pins(),#rep:ports(),c.name.." one pin per port")
+		local formats = {}
+		for _,o in ipairs(tu.s2tr(rep:drawing()).obj) do
+			if o.shape == "TEXT" and o.data and o.data.format then
+				formats[#formats + 1] = o.data.format
+			end
+		end
+		local all = table.concat(formats," ")
+		for _,d in ipairs(c:propertyDefs()) do
+			if d.visible then
+				check(all:find("$("..d.name..")",1,true),c.name.." shows "..d.name)
+			end
+		end
+		if c.name ~= "GND" then
+			check(all:find("$(ref)",1,true),c.name.." shows its reference")
+		end
+	end
+end)
+
+test("library plugin",function()
+	files.removeTree(OFFERED)
+	assert(files.copyTree(STDLIB,OFFERED))
+	local L = loadPhase3Plugins{libraries = {{name = "offered",path = "offeredlib"},{name = "same",path = STDLIB}}}
+	stdProject()
+	local sch,prj = freshSchematic("lib3")
+	local r1 = assert(sch:place("std","R",nil,100,100))
+	eq(r1.ref,"R1","reference on placing")
+	eq(r1.properties.VALUE,"1k","default property")
+	eq(r1.properties.TC1,nil,"empty defaults are not set")
+	eq(r1:propertyTexts()[2].data.text,"1k","value shown")
+	local r2 = assert(sch:place("std","R",nil,200,100))
+	eq(r2.ref,"R2","next reference")
+	local v = assert(sch:place("std","V",nil,0,100))
+	eq(v.ref,"V1","own prefix")
+	eq(v:propertyTexts()[2].data.text,"DC 0","format of the definition")
+	local g = assert(sch:place("std","GND",nil,0,0))
+	eq(g.ref,"#GND1","ground reference")
+	-- pins and types
+	eq(names(v:pins(),"number"),"1,2","pin numbers")
+	eq(names(v:pins()),"+,-","pin names")
+	eq(v:pin("2").port.name,"N","pin by number")
+	eq(v:pin("+").number,"1","pin by name")
+	eq(v:port("P"):type(),"passive","port type")
+	eq(g:port("G"):type(),"power","power pin")
+	eq(v:port("N"):pin().name,"-","pin of a port")
+	eq(r2:refnum(),2,"refnum")
+	eq(r1:prefix(),"R","prefix")
+	-- ground names its net
+	local gx,gy = g:port("G"):position()
+	local nx,ny = v:port("N"):position()
+	assert(sch:wire{gx,gy,nx,ny})
+	eq(v:port("N"):net():name(),"0","ground net")
+	check(v:port("P"):net():name() ~= "0","other nets keep numbers")
+	local lab = assert(sch:label("vdd",nx,ny))
+	eq(v:port("N"):net():name(),"vdd","a label wins over the ground name")
+	sch.cnvobj:removeObj(lab)
+	-- undo of a placement takes the properties and the reference with it
+	local r3 = assert(sch:place("std","R",nil,300,100))
+	eq(r3.ref,"R3","R3")
+	sch:undoLast()
+	eq(#sch:instances(),4,"placement undone at once")
+	-- paste: a reference in use gets a new number, the original keeps its own
+	local clip = assert(sch:copy{instances = {r1}})
+	local got = assert(sch:paste(clip,500,500))
+	eq(got[1].ref,"R3","pasted copy renumbered")
+	eq(r1.ref,"R1","original keeps its reference")
+	eq(got[1].properties.VALUE,"1k","pasted properties")
+	-- a pasted reference not in use is kept
+	sch:remove(r2)
+	local clip2 = assert(sch:copy{instances = {got[1]}})
+	sch:remove(got[1])
+	local got2 = assert(sch:paste(clip2,500,500))
+	eq(got2[1].ref,"R3","free reference kept")
+	-- annotate
+	r1:setRef("R?")
+	eq(sch:annotate(),1,"one reference set")
+	eq(r1.ref,"R1","lowest free number")
+	local before = r1.ref
+	local n = sch:annotate{all = true}
+	check(n > 0,"renumbered")
+	-- top to bottom (y up): r1 at y=100 and the paste at y=500: the paste is first
+	eq(got2[1].ref,"R1","top first")
+	eq(r1.ref,"R2","then lower")
+	eq(n,2,"two references changed")
+	sch:undoLast()
+	eq(r1.ref,before,"annotation undone at once")
+	eq(got2[1].ref,"R3","annotation undone for all")
+	-- offered libraries
+	local offered
+	for _,l in ipairs(L.libraries()) do
+		if l.name == "offered" then offered = l end
+	end
+	check(offered and not offered.inProject,"configured library offered")
+	local same
+	for _,l in ipairs(L.libraries()) do
+		if l.name == "same" then same = l end
+	end
+	check(not same,"a configured library the project has (same folder) is not offered again")
+	eq(#L.components("offered"),11,"its components")
+	check(L.offeredComponent("offered","C"),"component of an offered library")
+	editor.detach()
+	editor.attach()
+	moveTo(400,0)
+	local c = assert(L.place("offered","C"))
+	click(400,0)
+	check(prj:library("offered"),"library added to the project")
+	eq(assert(data.load(files.join(PRJ,"project.lua"))).libraries[#prj:libraries()-1].name,"offered","project saved")
+	eq(c.ref,"C1","placed from the offered library")
+	-- right click menus from menu.lua
+	local MC = OUT.."/menulib"
+	files.removeTree(MC)
+	assert(files.copyTree(STDLIB,MC))
+	files.writeFile(MC.."/menu.lua",[[return function(inst, items, R)
+		items[#items + 1] = {id = "libitem", label = "From the library", action = function() end}
+	end]])
+	files.writeFile(MC.."/R/menu.lua",[[return function(inst, items, R)
+		for i = #items, 1, -1 do
+			if items[i].id == "delete" then table.remove(items, i) end
+		end
+		items[#items + 1] = {id = "compitem", label = "From the component", action = function(i) i:setProperty("VALUE", "menu") end}
+	end]])
+	assert(prj:addLibrary{name = "menulib",path = MC})
+	local mr = assert(sch:place("menulib","R",nil,600,100))
+	local mv = assert(sch:place("menulib","V",nil,700,100))
+	eq(names(sch:contextMenu(mr),"id"),"update,libitem,compitem","library and component menus")
+	eq(names(sch:contextMenu(mv),"id"),"delete,update,libitem","library menu only")
+	local items = sch:contextMenu(mr)
+	items[3].action(mr)
+	eq(mr.properties.VALUE,"menu","component menu action")
+	prj:removeLibrary("menulib")
+	prj:removeLibrary("offered")
+	assert(prj:save())
+end)
+
+test("properties plugin",function()
+	local L,PP = loadPhase3Plugins()
+	stdProject()
+	local sch = freshSchematic("props3")
+	local r = assert(sch:place("std","R",nil,100,100))
+	local rows = PP.rows(r)
+	eq(names(rows),"ref,VALUE,TC1,TC2","rows: reference, then the definitions")
+	eq(tostring(rows[1].shown)..tostring(rows[2].shown)..tostring(rows[3].shown),"truetruefalse","shown")
+	eq(rows[2].format,"$(VALUE)","format")
+	eq(rows[3].def.description,"First order temperature coefficient","definition")
+	-- values
+	PP.setValue(r,"VALUE","10k")
+	eq(r.properties.VALUE,"10k","value set")
+	PP.setValue(r,"ref","RX")
+	eq(r.ref,"RX","reference set")
+	PP.setValue(r,"TC1","")
+	eq(r.properties.TC1,nil,"empty removes")
+	-- show and format
+	PP.setValue(r,"TC1","0.01")
+	local t = assert(PP.setShown(r,"TC1",true))
+	eq(t.data.text,"0.01","shown with $(TC1)")
+	eq(PP.rows(r)[3].shown,true,"row shown")
+	local vt = PP.rows(r)[2].text
+	local x,y = vt.x[1],vt.y[1]
+	local nt = assert(PP.setFormat(r,"VALUE","R=$(VALUE)"))
+	eq(nt.data.text,"R=10k","new format")
+	eq(nt.x[1]..","..nt.y[1],x..","..y,"same place")
+	eq(#r:propertyTexts(),3,"no extra text")
+	sch:undoLast()
+	eq(PP.rows(r)[2].format,"$(VALUE)","format change undone at once")
+	assert(PP.setShown(r,"TC1",false))
+	eq(PP.rows(r)[3].shown,false,"hidden")
+	-- extra properties
+	check(not PP.addProperty(r,"bad name","x"),"bad name refused")
+	assert(PP.addProperty(r,"NOTE","hi"))
+	eq(PP.rows(r)[5].name,"NOTE","extra property after the definitions")
+	PP.setShown(r,"NOTE",true)
+	PP.removeProperty(r,"NOTE")
+	eq(r.properties.NOTE,nil,"property removed")
+	eq(#r:propertyTexts(),2,"its text removed")
+	sch:undoLast()
+	eq(r.properties.NOTE,"hi","removal undone at once")
+	eq(#r:propertyTexts(),3,"text back")
+	-- the choice of shown properties is saved
+	assert(sch:save())
+	sch = assert(rigeda.openSchematic("props3"))
+	r = sch:instance("RX")
+	eq(PP.rows(r)[5].shown,true,"shown after opening")
 end)
 
 print(string.format("\n%d passed, %d failed",passed,failed))

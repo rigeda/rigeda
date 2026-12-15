@@ -1,6 +1,7 @@
 -- Make the test library test/libs/basic. Run from test/: lua makelib.lua
 -- The library is committed; run this again only to change it.
 require("submodsearcher")
+package.path = "../tools/?.lua;"..package.path
 local files = require("rigeda.files")
 local data = require("rigeda.data")
 local symbols = require("symbols")

@@ -265,17 +265,25 @@ depend on it.
 	},
 	pinTypes = {"passive", "input", "output", "power"},   -- defined by the library
 	properties = {                        -- shown in the property editor
-		{name = "VALUE", default = "1k", type = "text", visible = true},
-		{name = "TC1", default = "", type = "text"},
-		{name = "TC2", default = "", type = "text"},
+		{name = "VALUE", default = "1k", visible = true, description = "Resistance"},
+		{name = "TC1", default = "", description = "First order temperature coefficient"},
+		{name = "DC", default = "0", visible = true, format = "DC $(DC)"},   -- format: of the text that shows it
 	},
+	netName = "0",                        -- (optional) the nets of its pins get this name (ground, supplies)
 ```
+
+`visible` properties have a property text in the drawing (2.4); `format` is the format the property editor uses when
+it adds one. Placing sets the properties with a non empty default.
+
+A library's right click menus are Lua: `menu.lua` in the library folder and in a component folder return
+`function(inst, items, rigeda)` that changes the items (the library's runs first). They are separate files so that
+`component.lua` stays data that tools can rewrite.
 
 The library plugin:
 
 * opens the library browser (folders as libraries, components with previews) and places from it;
-* lets a library control the right click menu of its components: `library.lua` and `component.lua` can give menu
-  items and their actions, and can change or remove the items the core and other plugins put there;
+* lets a library control the right click menu of its components through its `menu.lua` files: they can give menu
+  items and their actions, and change or remove the items the core and other plugins put there;
 * extends the core API: `inst:pins()` with numbers, names and types, `port:type()`, `inst:prefix()`, annotation
   (R1, R2, ...), the property definitions for the property editor;
 * defines the netlist guidance files (6), which its netlister (7) reads.
@@ -373,6 +381,7 @@ ERC, BOM, library editor.
    *Done (Dec 2026): see section 13.*
 3. **Library plugin**: the rigeda library format, library browser, placing from it, property editor, annotation, pin
    types, a basic library (R, C, L, diode, sources, controlled sources, ground).
+   *Done (Dec 2026), with copy and paste: see section 14.*
 4. **Netlister plugin**: guidance file loading, template expansion, top/bottom sections, Lua sections, ngspice mode,
    hierarchical netlists, golden netlist tests (project + library → expected netlist, headless).
 5. **Next plugins**: ngspice launcher, waveform viewer, ERC, BOM, QSpice, library editor.
@@ -429,4 +438,31 @@ Done:
   while placing, Esc, selecting, wiring, dragging instances, texts and wire segments, labels, delete, undo, the right
   click menu).
 
-Left: copy and paste, junction display options, annotation (the library plugin, phase 3).
+Left: junction display options. (Copy and paste and annotation were done in phase 3.)
+
+## 14. Phase 3 status
+
+Done:
+
+* **Core**: copy and paste (`Schematic:copy(sel)` gives a clip, `Schematic:paste(clip, x, y, interactive)` puts it in
+  the same or another schematic as new instances, embedded copies follow, one undo; the pasted instances send `placed`
+  with `{pasted = true}`); the editor's Ctrl+C / Ctrl+X / Ctrl+V with a paste that follows the mouse and can be
+  rotated. Per instance property texts: `Instance:addText(format, x, y)`, `removeText(obj)`, `setTextFormat(obj,
+  format)`, all undoable; Del on a selected property text removes it; an update from the library keeps the instance's
+  property texts (moved, added). The `netsComputed(sch, nets)` event lets plugins name nets.
+* **Library plugin** (`plugins/library`): the format of 5.2; `Component:description()`, `prefix()`, `pins()`,
+  `propertyDefs()`, `netName()`, `Library:pinTypes()`, `Instance:pins()`, `pin()`, `prefix()`, `refnum()`,
+  `Port:pin()`, `Port:type()`, `Schematic:annotate{all=}`; default properties and a reference on placing (a pasted
+  reference in use is renumbered, the original keeps its own); annotation top to bottom then left to right, one undo;
+  ground names its net `0`; `menu.lua` right click menus; the Libraries page (search, preview with default values,
+  pins and properties, place); configured libraries the project does not have are offered and added on placing.
+* **Properties plugin** (`plugins/properties`): the Properties page (value, show, format per property; add and remove
+  properties), and the same as functions for scripts.
+* **Basic library** `libs/basic` (made by `tools/makebasic.lua`): R, C, L, D, V, I, E, F, G, H, GND with pin types and
+  property definitions.
+* lua-gl: flipping an arc keeps its direction; `copy` keeps the port names and returns the map of the copied IDs.
+* Tests: 445 checks in `test/run.lua` (copy and paste through the API and the editor, instance texts, the basic library
+  checked component by component, the library plugin, the properties plugin).
+
+Left: netlist guidance files of the basic library (phase 4, with the netlister); references are per schematic (the
+netlister makes them unique in a hierarchy).
