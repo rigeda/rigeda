@@ -91,15 +91,28 @@ function canvasParameters()
 	}
 end
 
--- Apply the configuration colors to a lua-gl canvas
+-- Apply the configuration colors and text style to a lua-gl canvas. lua-gl resets them when the canvas is erased,
+-- so this is done again after every erase
 function applyColors(cnvobj)
 	local col = config.colors
-	local vp = cnvobj.viewOptions.visualProp
-	vp[1].color = col.component
-	vp[3].color = col.componentFill
-	vp[4].color = col.wire
-	vp[5].color = col.wire
-	vp[6].color = col.text
+	local function set(itemType,changes)
+		local attr = {}
+		for k,v in pairs(cnvobj.getDefVisualAttr(itemType)) do
+			attr[k] = v
+		end
+		for k,v in pairs(changes) do
+			attr[k] = v
+		end
+		local ok,msg = cnvobj.setDefVisualAttr(attr,itemType)
+		if not ok then
+			report("warning","Display attribute "..itemType..": "..tostring(msg))
+		end
+	end
+	set(1,{color = col.component})
+	set(3,{color = col.componentFill})
+	set(4,{color = col.wire})
+	set(5,{color = col.wire})
+	set(6,{color = col.text,typeface = config.text.typeface,size = config.text.size,align = cnvobj.GRAPHICS.BASE_LEFT})
 	cnvobj.viewOptions.backgroundColor = col.background
 end
 
@@ -213,6 +226,7 @@ function closeProject()
 	end
 	if canvas then
 		canvas:erase()
+		applyColors(canvas)
 		canvas:refresh()
 	end
 end

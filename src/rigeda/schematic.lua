@@ -273,6 +273,7 @@ function open(rep,cnvobj,project)
 		warnings = {},
 	},R.meta.Schematic)
 	cnvobj:erase()
+	R.applyColors(cnvobj)
 	local objMap,connMap,portMap = {},{},{}	-- id in the file -> id on the canvas
 	if t.drawing and t.drawing ~= "" then
 		local parsed = tu.s2tr(t.drawing)

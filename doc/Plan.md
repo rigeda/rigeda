@@ -79,13 +79,23 @@ An instance refers to its component by library name, component name and represen
 library name to a path, so a moved library is fixed in one place. An instance of an embedded library is read from the
 `embedded` folder of its schematic (3.2) instead.
 
-### 2.4 Nets
+### 2.4 Property texts
+
+* The properties shown on the schematic, and their format, are TEXT items in the component's drawing: when the
+  properties of a component are defined (by hand or by a library editor), texts for the ones to show are placed in the
+  drawing at their default places.
+* A property text has , for example  or :  is the instance's property
+  NAME and  its reference. The core shows the expanded format and updates it when a property changes.
+* After placement the texts can be moved on their own (phase 2, with the editing operations); which properties an
+  instance shows can be changed per instance by a property plugin.
+
+### 2.5 Nets
 
 * A net's name is one of its properties. A **label** placed on a wire sets the name of that net.
 * Nets without a name get a number (N1, N2, ...) in any order; the numbering only has to be unique.
 * Two labels with the same name connect their nets.
 
-### 2.5 Core API (first sketch)
+### 2.6 Core API (first sketch)
 
 ```lua
 prj = rigeda.project()               -- the open project
@@ -336,7 +346,9 @@ A template can have several lines (for example a current controlled source and i
 * First mode: **ngspice**.
 * Other plugins use it: a simulation launcher asks it for the netlist and runs the simulator.
 
-Later plugins (each separate): ngspice launcher, QSpice launcher, waveform viewer, ERC, BOM, library editor.
+Later plugins (each separate): property viewer and editor (a panel in the main window showing the properties of the
+selected instance, and choosing which ones the instance displays), ngspice launcher, QSpice launcher, waveform viewer,
+ERC, BOM, library editor.
 
 ## 8. lua-gl work needed
 
@@ -355,6 +367,7 @@ Later plugins (each separate): ngspice launcher, QSpice launcher, waveform viewe
 1. **Core foundation**: application shell (wx, LuaAMS style: GUI structures, glue, terminal), configuration file,
    plugin loader with API extension, project and library model, the core API to read the hierarchy, headless test
    suite.
+   *Done (Dec 2026): see section 12.*
 2. **Components**: representations, placing instances (linked and embedded per library, relative and absolute paths),
    properties, rotate/flip, wires, junctions, labels and net names, hierarchy through abstractions.
 3. **Library plugin**: the rigeda library format, library browser, placing from it, property editor, annotation, pin
@@ -372,3 +385,22 @@ Later plugins (each separate): ngspice launcher, QSpice launcher, waveform viewe
 ## 11. Decided
 
 * No multiple sheets: hierarchy through abstractions is enough.
+
+## 12. Phase 1 status
+
+Done:
+
+*  and : files, data files (deterministic writer), events, plugin loader (requires,
+  cycles, failures reported, settings), configuration (defaults, file, user file), projects and libraries (relative or
+  absolute paths, linked or embedded per library), components and representations (abstractions), schematics
+  (placing linked and embedded components, ports, property texts, nets, save and open, hierarchy by descending, the
+  right click menu event), GUI extension points.
+*  and : main window, project tree (double click opens a schematic or places a
+  drawing at the middle of the view), canvas, zoom, Lua terminal, right click menu, plugin menus, tools and panels.
+* : extends Instance, adds a menu item, a right click item and a panel.
+* : headless tests of the core (102 checks);  finds globals that are nil in the
+  modules;  makes the test library.
+
+Left for phase 2: interactive placement and editing (move, rotate, delete with the mouse, moving property texts),
+undo of rigeda's instance records together with lua-gl's undo, reloading linked components when the library changes,
+labels and net names, hierarchical ports of schematics.

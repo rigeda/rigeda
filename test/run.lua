@@ -217,6 +217,10 @@ test("schematic",function()
 	eq(top:representation("schematic"):kind(),"schematic","new schematic representation")
 	local sch = assert(rigeda.openSchematic("top"))
 	eq(#sch:instances(),0,"empty")
+	local col = rigeda.config.colors
+	eq(sch.cnvobj.getDefVisualAttr(1).color,col.component,"component color applied after erase")
+	eq(sch.cnvobj.getDefVisualAttr(4).color,col.wire,"wire color applied")
+	eq(sch.cnvobj.getDefVisualAttr(6).size,rigeda.config.text.size,"text size applied")
 	local placed = {}
 	rigeda.events.subscribe("placed",function(s,i) placed[#placed + 1] = i.id end)
 	local v = assert(sch:place("basicE","V",nil,0,100))

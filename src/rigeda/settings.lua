@@ -25,6 +25,7 @@ defaults = {
 		selection = {255, 0, 255},
 	},
 	grid = {x = 10, y = 10, snap = true, visible = true},
+	text = {typeface = "Helvetica", size = 10},	-- the default text style of drawings
 	canvas = {width = 900, height = 600},
 	defaults = {pathMode = "relative", componentMode = "linked"},	-- for libraries added to a project
 }
