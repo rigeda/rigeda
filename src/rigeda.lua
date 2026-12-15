@@ -18,6 +18,8 @@ local tostring = tostring
 local pairs = pairs
 local type = type
 local getmetatable = getmetatable
+local table = table
+local ipairs = ipairs
 
 local M = {}
 package.loaded[...] = M
@@ -116,6 +118,40 @@ function applyColors(cnvobj)
 	cnvobj.viewOptions.backgroundColor = col.background
 end
 
+-- Hooks of the canvas that stay through resets (lua-gl removes all hooks when the canvas is erased)
+local canvasHooks = {}
+
+-- Add a hook to the canvas (lua-gl addHook) that is added again after every reset. Returns its record
+function addCanvasHook(key,fn,info)
+	local h = {key = key,fn = fn,info = info}
+	canvasHooks[#canvasHooks + 1] = h
+	if canvas then
+		h.id = canvas:addHook(key,fn,info)
+	end
+	return h
+end
+
+function removeCanvasHook(h)
+	for i = #canvasHooks,1,-1 do
+		if canvasHooks[i] == h then
+			table.remove(canvasHooks,i)
+		end
+	end
+	if canvas and h.id then
+		canvas:removeHook(h.id)
+	end
+end
+
+-- Erase the canvas and set it up again: colors, the canvas hooks. Sends canvasReset(cnvobj)
+function resetCanvas(cnvobj)
+	cnvobj:erase()
+	applyColors(cnvobj)
+	for _,h in ipairs(canvasHooks) do
+		h.id = cnvobj:addHook(h.key,h.fn,h.info)
+	end
+	events.emit("canvasReset",cnvobj)
+end
+
 -- Make the canvas when the application has not given one (headless use: the lua-gl backend in use must not need a
 -- parent window). Returns the canvas
 function newCanvas(para)
@@ -129,8 +165,16 @@ function newCanvas(para)
 		return nil,msg
 	end
 	applyColors(cnvobj)
-	canvas = cnvobj
+	setCanvas(cnvobj)
 	return cnvobj
+end
+
+-- Use cnvobj as the canvas (the GUI makes it): the canvas hooks are added to it
+function setCanvas(cnvobj)
+	canvas = cnvobj
+	for _,h in ipairs(canvasHooks) do
+		h.id = cnvobj:addHook(h.key,h.fn,h.info)
+	end
 end
 
 function project()
@@ -141,11 +185,16 @@ function schematic()
 	return currentSchematic
 end
 
-local function setProject(prj)
+local function closeSchematic()
 	if currentSchematic then
+		currentSchematic:close()
 		events.emit("schematicClosed",currentSchematic)
 		currentSchematic = nil
 	end
+end
+
+local function setProject(prj)
+	closeSchematic()
 	if currentProject then
 		events.emit("projectClosed",currentProject)
 	end
@@ -197,10 +246,7 @@ function openSchematic(rep)
 			return nil,msg
 		end
 	end
-	if currentSchematic then
-		events.emit("schematicClosed",currentSchematic)
-		currentSchematic = nil
-	end
+	closeSchematic()
 	local sch,msg = schematicM.open(rep,canvas,currentProject)
 	if not sch then
 		return nil,msg
@@ -216,23 +262,20 @@ end
 
 -- Close the project (for tests and the GUI)
 function closeProject()
-	if currentSchematic then
-		events.emit("schematicClosed",currentSchematic)
-		currentSchematic = nil
-	end
+	closeSchematic()
 	if currentProject then
 		events.emit("projectClosed",currentProject)
 		currentProject = nil
 	end
 	if canvas then
-		canvas:erase()
-		applyColors(canvas)
+		resetCanvas(canvas)
 		canvas:refresh()
 	end
 end
 
 -- Forget the plugins, listeners, GUI records and the project (for tests)
 function reset()
+	canvasHooks = {}
 	closeProject()
 	plugins.reset()
 	events.clear()

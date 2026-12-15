@@ -7,6 +7,7 @@ local rigeda = require("rigeda")
 local files = rigeda.files
 local data = rigeda.data
 local symbols = require("symbols")
+local tu = require("tableUtils")
 
 local OUT = files.abs("out")
 files.removeTree(OUT)
@@ -95,6 +96,7 @@ test("configuration",function()
 	eq(#cfg.plugins,1,"plugins list")
 	eq(cfg._DIR,OUT,"_DIR is the folder of the file")
 	check(not rigeda.loadConfig(OUT.."/missing.lua"),"a missing file is an error")
+	rigeda.config = rigeda.settings.load()	-- back to the defaults for the other tests
 end)
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -319,7 +321,7 @@ test("hierarchy",function()
 	check(not sch:place("proj","amp","schematic",0,0),"a schematic cannot be placed")
 	-- context menu
 	local items = sch:contextMenu(a)
-	eq(names(items,"id"),"descend,delete","core items")
+	eq(names(items,"id"),"descend,delete,update","core items")
 	items[1].action(a)
 	eq(rigeda.schematic().representation.file,amp:representation("schematic").file,"descend opens the block")
 	local inner = rigeda.schematic()
@@ -332,9 +334,7 @@ test("context menu control",function()
 	rigeda.events.subscribe("contextMenu",function(inst,items)
 		if inst.comp == "R" then
 			for i = #items,1,-1 do
-				if items[i].id == "delete" then
-					table.remove(items,i)
-				end
+				table.remove(items,i)
 			end
 			items[#items + 1] = {id = "tune",label = "Tune",action = function(i) i:setProperty("VALUE","tuned") end}
 		end
@@ -344,6 +344,386 @@ test("context menu control",function()
 	eq(names(items,"id"),"tune","a listener replaces the items")
 	items[1].action(r)
 	eq(r.properties.VALUE,"tuned","the action ran")
+end)
+
+------------------------------------------------------------------------------------------------------------------------
+-- Phase 2: undo, placement data, library updates, labels, editing with the mouse
+
+local GUIFW = require("lua-gl.guifw")
+local editor = require("rigeda.editor")
+
+-- Mouse on the canvas of the open schematic, in database coordinates
+local function cv() return rigeda.schematic().cnvobj end
+local function scr(x,y) return cv():dCoor2sCoor(x,y) end
+local function mbutton(b,p,x,y,st)
+	local sx,sy = scr(x,y)
+	GUIFW.button(cv(),b,p,sx,sy,st or {})
+end
+local function press(x,y,st) mbutton(cv().MOUSE.BUTTON1,1,x,y,st) end
+local function release(x,y,st) mbutton(cv().MOUSE.BUTTON1,0,x,y,st) end
+local function click(x,y,st) press(x,y,st) release(x,y,st) end
+local function rclick(x,y) mbutton(cv().MOUSE.BUTTON3,1,x,y) mbutton(cv().MOUSE.BUTTON3,0,x,y) end
+local function moveTo(x,y)
+	local sx,sy = scr(x,y)
+	GUIFW.motion(cv(),sx,sy,{})
+end
+local function pos(inst,port)
+	local x,y = inst:port(port):position()
+	return x..","..y
+end
+local function tf(inst)
+	local t = inst:transform()
+	return t and table.concat(t,",") or "nil"
+end
+local function netOf(sch,inst,port,nets)
+	local p = inst:port(port)
+	for _,n in ipairs(nets or sch:nets()) do
+		for _,q in ipairs(n.ports) do
+			if q.id == p.id then
+				return n
+			end
+		end
+	end
+end
+
+-- True when the two ports are on the same net
+local function joined(sch,i1,p1,i2,p2)
+	local nets = sch:nets()
+	return netOf(sch,i1,p1,nets) == netOf(sch,i2,p2,nets)
+end
+
+local function freshSchematic(name)
+	local prj = assert(rigeda.openProject(PRJ))
+	if not prj:ownLibrary():component(name) then
+		assert(prj:newSchematic(name))
+	end
+	return assert(rigeda.openSchematic(name)),prj
+end
+
+test("undo",function()
+	local sch = freshSchematic("undo")
+	local r = assert(sch:place("basic","R",nil,100,100))
+	r:setRef("R1")
+	r:setProperty("VALUE","22k")
+	eq(r:propertyTexts()[2].data.text,"22k","text before undo")
+	check(sch:undoLast(),"undo property")
+	eq(r.properties.VALUE,nil,"property undone")
+	eq(r:propertyTexts()[2].data.text,"","text undone")
+	check(sch:undoLast(),"undo ref")
+	eq(r.ref,nil,"ref undone")
+	check(sch:undoLast(),"undo placement")
+	eq(#sch:instances(),0,"placement undone")
+	eq(#sch.cnvobj.drawn.obj,0,"objects removed")
+	check(sch:redoLast(),"redo placement")
+	eq(#sch:instances(),1,"placement redone")
+	eq(pos(r,"A"),"100,140","same ports after redo")
+	sch:redoLast()
+	sch:redoLast()
+	eq(r.properties.VALUE,"22k","property redone")
+	eq(r.ref,"R1","ref redone")
+	check(not sch:redoLast(),"nothing more to redo")
+	-- remove and undo
+	sch:remove(r)
+	eq(#sch:instances(),0,"removed")
+	sch:undoLast()
+	eq(#sch:instances(),1,"remove undone")
+	eq(sch:instances()[1],r,"the same instance object")
+	-- a new change clears redo
+	sch:undoLast()
+	check(sch.undo:canRedo(),"redo available")
+	local g = assert(sch:place("basic","GND",nil,0,0))
+	check(not sch.undo:canRedo(),"a new change clears redo")
+	eq(#sch:instances(),2,"the instance and the new one")
+	eq(sch:instances()[2],g,"the new instance")
+end)
+
+test("placement data",function()
+	local sch = freshSchematic("place")
+	local r = assert(sch:place("basic","R",nil,200,100))
+	eq(tf(r),"1,0,0,1,200,100","transform after placing")
+	editor.detach()
+	editor.attach()
+	editor.select({{kind = "instance",inst = r}})
+	check(editor.key("rotate"),"rotate in place")
+	eq(tf(r),"0,-1,1,0,200,100","rotated 90 around the middle (the origin here)")
+	eq(pos(r,"A"),"160,100","port A rotated")
+	check(editor.key("flipH"),"flip")
+	eq(tf(r),"0,1,1,0,200,100","flipped")
+	sch:undoLast()
+	sch:undoLast()
+	eq(tf(r),"1,0,0,1,200,100","undone twice")
+	-- the save keeps it
+	assert(sch:save())
+	sch = assert(rigeda.openSchematic("place"))
+	eq(tf(sch:instances()[1]),"1,0,0,1,200,100","transform after reopening")
+end)
+
+test("linked update",function()
+	-- A copy of the library that the test changes
+	local LC = OUT.."/libcopy"
+	files.removeTree(LC)
+	assert(files.copyTree(LIBDIR,LC))
+	local prj = assert(rigeda.openProject(PRJ))
+	if not prj:library("lc") then
+		assert(prj:addLibrary{name = "lc",path = LC})
+		assert(prj:save())
+	end
+	local sch = freshSchematic("linked")
+	local r = assert(sch:place("lc","R",nil,100,100))
+	local e = assert(sch:place("basicE","R",nil,300,100))
+	r:setRef("R1")
+	r:setProperty("VALUE","5k")
+	editor.detach()
+	editor.attach()
+	editor.select({{kind = "instance",inst = r}})
+	editor.key("rotate")
+	local before = pos(r,"A")
+	assert(sch:wire{0,0,100,0})
+	assert(sch:wire{100,0,tonumber(before:match("^(%-?%d+)")),tonumber(before:match(",(%-?%d+)$"))})
+	assert(sch:save())
+	-- Change the library symbol: a wider body and the value text elsewhere; the ports stay
+	symbols.write(LC.."/R/symbol.dia",{
+		rects = {{-15,-20,15,20}},
+		pins = {{name = "A",0,20,0,40},{name = "B",0,-20,0,-40}},
+		texts = {{20,10,"$(ref)"},{-60,0,"$(VALUE)"}},
+	})
+	sch = assert(rigeda.openSchematic("linked"))
+	local r2 = sch:instance("R1")
+	eq(#sch.updated,1,"one instance updated")
+	eq(sch.updated[1],r2,"the linked one")
+	check(sch.dirty,"dirty after an update")
+	eq(tf(r2),"0,-1,1,0,100,100","placement kept")
+	eq(pos(r2,"A"),before,"port kept")
+	eq(r2.properties.VALUE,"5k","properties kept")
+	local texts = r2:propertyTexts()
+	eq(texts[2].data.text,"5k","texts filled")
+	local net = netOf(sch,r2,"A")
+	check(net and #net.wires > 0,"the wire is still on port A")
+	-- the rectangle is the new one
+	local w
+	for _,o in ipairs(r2:shapes()) do
+		if o.shape == "RECT" then w = math.abs(o.y[2]-o.y[1]) end
+	end
+	eq(w,30,"new body (rotated: its width is along y)")
+	-- embedded ones are not updated
+	local e2
+	for _,i in ipairs(sch:instances()) do if i.embedded then e2 = i end end
+	check(e2 and not tu.inArray(sch.updated,e2),"embedded instance not updated")
+	-- the update can be undone? no: it is part of opening
+	check(not sch.undo:canUndo(),"opening is not undoable")
+	-- the update from the context menu
+	assert(sch:save())
+	symbols.write(LC.."/R/symbol.dia",{
+		rects = {{-10,-20,10,20}},
+		pins = {{name = "A",0,20,0,40},{name = "B",0,-20,0,-40}},
+		texts = {{20,10,"$(ref)"},{20,-10,"$(VALUE)"}},
+	})
+	local items = sch:contextMenu(r2)
+	for _,it in ipairs(items) do
+		if it.id == "update" then it.action(r2) end
+	end
+	for _,o in ipairs(r2:shapes()) do
+		if o.shape == "RECT" then w = math.abs(o.y[2]-o.y[1]) end
+	end
+	eq(w,20,"updated from the menu")
+	sch:undoLast()
+	for _,o in ipairs(r2:shapes()) do
+		if o.shape == "RECT" then w = math.abs(o.y[2]-o.y[1]) end
+	end
+	eq(w,30,"menu update undone")
+	eq(tf(r2),"0,-1,1,0,100,100","placement after undo")
+end)
+
+test("labels and ports",function()
+	local sch = freshSchematic("labels")
+	local v = assert(sch:place("basic","V",nil,0,100))
+	local r = assert(sch:place("basic","R",nil,300,100))
+	v:setRef("V1") r:setRef("R1")
+	-- two wires not connected to each other, joined by labels with the same name
+	assert(sch:wire{0,140,0,200,100,200})
+	assert(sch:wire{300,140,300,200,200,200})
+	check(not joined(sch,v,"P",r,"A"),"separate before labels")
+	assert(sch:label("in",100,200))
+	assert(sch:label("in",200,200))
+	check(joined(sch,v,"P",r,"A"),"joined by labels")
+	eq(netOf(sch,v,"P"):name(),"in","net name from the label")
+	-- a port of the schematic
+	assert(sch:wire{0,60,0,0})
+	assert(sch:label("gnd",0,0,"port"))
+	local ng = netOf(sch,v,"N")
+	eq(ng:name(),"gnd","port names the net")
+	eq(table.concat(ng.hierPorts,","),"gnd","hierarchical port on the net")
+	-- rename
+	local lab = sch:labels()[1]
+	sch:renameLabel(lab.obj,"vin")
+	check(not joined(sch,v,"P",r,"A"),"renaming splits the nets joined by the name")
+	eq(netOf(sch,v,"P"):name(),"vin","renamed")
+	sch:undoLast()
+	check(joined(sch,v,"P",r,"A"),"rename undone")
+	-- two names on one net
+	assert(sch:label("other",50,200))
+	local n = netOf(sch,v,"P")
+	eq(table.concat(n.names or {},","),"in,other","two names on one net")
+	eq(n:name(),"in","the first name names it")
+	-- a label not on a wire names nothing
+	assert(sch:label("float",500,500))
+	eq(netOf(sch,r,"B"):name():match("^N%d+$") ~= nil,true,"unlabelled net")
+	assert(sch:save())
+	eq(names(sch.representation:ports()),"gnd","ports of the schematic representation")
+end)
+
+test("editor mouse",function()
+	local sch = freshSchematic("mouse")
+	editor.detach()
+	editor.attach()
+	-- interactive placement: the origin follows the mouse, a click drops it
+	moveTo(300,300)
+	local r = assert(editor.place("basic","R"))
+	check(editor.busy(),"placing")
+	moveTo(400,200)
+	eq(pos(r,"A"),"400,240","follows the mouse")
+	editor.key("rotate")
+	moveTo(410,200)
+	click(410,200)
+	check(not editor.busy(),"dropped")
+	eq(tf(r),"0,-1,1,0,410,200","rotated while placing")
+	eq(#editor.selection,1,"the placed instance is selected")
+	check(next(sch.cnvobj.highlights or {}) ~= nil,"selection highlighted")
+	-- the placement is one undo step
+	sch:undoLast()
+	eq(#sch:instances(),0,"placement undone in one step")
+	sch:redoLast()
+	eq(#sch:instances(),1,"redone")
+	-- Escape aborts a placement and leaves no undo step
+	local count = #sch.undo.undoStack
+	moveTo(100,100)
+	assert(editor.place("basic","V"))
+	moveTo(150,100)
+	editor.key("escape")
+	eq(#sch:instances(),1,"aborted placement removed")
+	eq(#sch.undo.undoStack,count,"no undo step from the aborted placement")
+	-- place V at 100,100 with clicks
+	moveTo(100,100)
+	local v = assert(editor.place("basic","V"))
+	click(100,100)
+	-- select by clicking: empty space clears, a body selects
+	click(700,500)
+	eq(#editor.selection,0,"click on nothing clears")
+	click(100,100)
+	eq(editor.selection[1] and editor.selection[1].inst,v,"click selects V")
+	click(410,200,{ctrl = true})
+	eq(#editor.selection,2,"ctrl adds")
+	click(410,200,{ctrl = true})
+	eq(#editor.selection,1,"ctrl removes")
+	-- wire mode: from V+ (100,140) to R.B; R rotated: B at 450,200
+	editor.key("wire")
+	moveTo(100,140)
+	click(100,140)
+	check(editor.busy(),"drawing a wire")
+	moveTo(450,140)
+	click(450,140)
+	moveTo(450,200)
+	click(450,200)
+	check(editor.key("escape"),"escape leaves wire mode")
+	eq(editor.mode,"select","select mode")
+	check(joined(sch,v,"P",r,"B"),"wired with the mouse")
+	-- drag V by its body: the wire follows
+	click(700,500)
+	press(100,100)
+	moveTo(110,100)
+	moveTo(100,0)
+	release(100,0)
+	check(not editor.busy(),"drag ended on release")
+	eq(tf(v),"1,0,0,1,100,0","V dragged")
+	check(joined(sch,v,"P",r,"B"),"still wired after the drag")
+	sch:undoLast()
+	eq(tf(v),"1,0,0,1,100,100","drag undone")
+	sch:redoLast()
+	-- drag a property text alone
+	local t = v:propertyTexts()[1]
+	local tx,ty = t.x[1],t.y[1]
+	click(700,500)
+	click(tx+2,ty+2)
+	eq(editor.selection[1] and editor.selection[1].kind,"text","property text selected")
+	press(tx+2,ty+2)
+	moveTo(tx+12,ty+2)
+	moveTo(tx+42,ty+22)
+	release(tx+42,ty+22)
+	eq((t.x[1]-tx)..","..(t.y[1]-ty),"40,20","text moved")
+	eq(tf(v),"1,0,0,1,100,0","the instance did not move")
+	-- label with a click on the wire
+	editor.startLabel("out")
+	click(450,200)
+	eq(netOf(sch,r,"B"):name(),"out","label put with the mouse")
+	eq(editor.mode,"select","back to select")
+	-- delete with the key and undo
+	click(700,500)
+	click(100,0)
+	check(editor.key("delete"),"delete")
+	eq(sch:instance(v.id),nil,"V deleted")
+	sch:undoLast()
+	eq(sch:instance(v.id),v,"delete undone")
+	-- the right click menu
+	local shown
+	editor.showContextMenu = function(inst,items) shown = {inst = inst,items = items} end
+	rclick(100,0)
+	eq(shown and shown.inst,v,"context menu of V")
+	check(shown and #shown.items >= 2,"with items")
+	-- right click ends a wire without a menu
+	shown = nil
+	editor.key("wire")
+	moveTo(600,300)
+	click(600,300)
+	moveTo(700,300)
+	rclick(700,300)
+	eq(shown,nil,"no menu when ending a wire")
+	editor.showContextMenu = nil
+	editor.key("escape")
+end)
+
+test("wire segment drag",function()
+	local sch = freshSchematic("segdrag")
+	editor.detach()
+	editor.attach()
+	local v = assert(sch:place("basic","V",nil,0,100))
+	local r = assert(sch:place("basic","R",nil,300,100))
+	assert(sch:wire{0,140,0,200,300,200,300,140})
+	click(150,200)
+	eq(editor.selection[1] and editor.selection[1].kind,"wire","segment selected")
+	press(150,200)
+	moveTo(150,210)
+	moveTo(150,260)
+	release(150,260)
+	check(not editor.busy(),"segment drag ended")
+	local found
+	for _,c in ipairs(sch.cnvobj.drawn.conn) do
+		for _,sg in ipairs(c.segments) do
+			if sg.start_y == 260 and sg.end_y == 260 then found = true end
+		end
+	end
+	check(found,"the segment is at y=260")
+	check(joined(sch,v,"P",r,"A"),"still connected")
+	sch:undoLast()
+	found = false
+	for _,c in ipairs(sch.cnvobj.drawn.conn) do
+		for _,sg in ipairs(c.segments) do
+			if sg.start_y == 200 and sg.end_y == 200 then found = true end
+		end
+	end
+	check(found,"segment drag undone")
+end)
+
+test("canvas hooks survive resets",function()
+	local sch = freshSchematic("mouse")
+	editor.detach()
+	editor.attach()
+	local before = #sch.cnvobj.hook
+	sch = freshSchematic("undo")
+	eq(#sch.cnvobj.hook,before,"hooks added again after the reset")
+	moveTo(500,500)
+	local x = assert(editor.place("basic","GND"))
+	click(500,500)
+	check(not editor.busy(),"the editor works after the reset")
 end)
 
 print(string.format("\n%d passed, %d failed",passed,failed))

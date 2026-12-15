@@ -5,6 +5,9 @@
 --   projectOpened(project)               projectClosed(project)
 --   schematicOpened(schematic)           schematicClosed(schematic)        saved(schematic)
 --   placed(schematic, instance)          deleted(schematic, instance)
+--   schematicChanged(schematic)          after any change that can be undone, and after undo and redo
+--   canvasReset(cnvobj)                  the canvas was erased and set up again
+--   selectionChanged(schematic, selection)   (the editor)
 --   propertyChanged(instance, name, old, new)
 --   contextMenu(instance, items)         items can be changed: added, removed, reordered
 --   message(level, text)                 level: "info", "warning", "error"

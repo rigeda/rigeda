@@ -1,0 +1,563 @@
+-- Editing the open schematic with the mouse and keys. It works through lua-gl's canvas events and hooks, so it is the
+-- same with the wx GUI and headless (tests send mouse events to the headless canvas).
+--
+--   editor.attach()                 start (once): canvas hooks and event listeners
+--   editor.key(name)                a command: "delete", "rotate", "rotateBack", "flipH", "flipV", "escape", "undo",
+--                                   "redo", "wire" (wire mode), "select" (select mode). Returns true if it was used
+--   editor.place(lib, comp, rep)    place interactively: the instance follows the mouse until a click
+--   editor.startLabel(name, kind)   the next click puts a label (kind "label") or a schematic port (kind "port")
+--   editor.selection                the selected items: {kind="instance", inst=} | {kind="text", obj=, inst=} |
+--                                   {kind="label", obj=} | {kind="wire", conn=, seg=<index>}
+--   editor.mode                     "select", "wire", "label"
+--   editor.busy()                   true while an operation or a mode other than select is on
+--   editor.showContextMenu          set by the GUI: function(inst, items) to show the right click menu of an instance
+--
+-- Mouse in select mode: a click selects what is under the mouse (Ctrl adds or removes); pressing on the selection and
+-- moving drags it (wires stay connected; a property text or label alone moves by itself); releasing drops it.
+-- During a drag or a placement, rotate and flip turn the items around the mouse.
+
+local ipairs = ipairs
+local pairs = pairs
+local type = type
+local table = table
+local math = math
+local tostring = tostring
+local require = require
+local pcall = pcall
+
+local M = {}
+package.loaded[...] = M
+_ENV = M
+
+local R = require("rigeda")
+
+selection = {}
+mode = "select"
+showContextMenu = nil	-- set by the GUI
+local op		-- the operation in progress: {depth=, undoCount=, endOnRelease=, items=, onEnd=, rotatable=}
+local press	-- {x=, y=} where button 1 went down (select mode, no operation)
+local labelSpec	-- {name=, kind=} in label mode
+local skipRightRelease
+
+local function sch()
+	return R.schematic()
+end
+
+local function cnv()
+	local s = sch()
+	return s and s.cnvobj
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Selection
+
+local function same(a,b)
+	if a.kind ~= b.kind then
+		return false
+	end
+	if a.kind == "instance" then
+		return a.inst == b.inst
+	elseif a.kind == "wire" then
+		return a.conn == b.conn and a.seg == b.seg
+	end
+	return a.obj == b.obj
+end
+
+local function indexOf(item)
+	for i,s in ipairs(selection) do
+		if same(s,item) then
+			return i
+		end
+	end
+end
+
+-- Show the selection with the selection color
+function highlight()
+	local c = cnv()
+	if not c then return end
+	c:clearHighlights()
+	local color = R.config.colors.selection
+	for _,s in ipairs(selection) do
+		if s.kind == "instance" then
+			for _,o in ipairs(s.inst:shapes()) do
+				c:highlight(o,color)
+			end
+		elseif s.kind == "wire" then
+			local seg = s.conn.segments[s.seg]
+			if seg then
+				c:highlight(seg,color)
+			end
+		else
+			c:highlight(s.obj,color)
+		end
+	end
+	c:refresh()
+end
+
+local function changed()
+	highlight()
+	R.events.emit("selectionChanged",sch(),selection)
+end
+
+function select(items)
+	selection = items or {}
+	changed()
+end
+
+function clearSelection()
+	if #selection > 0 then
+		select({})
+	end
+end
+
+-- Drop selected items that no longer exist (after undo, redo, deletion)
+local function validate()
+	local c = cnv()
+	local keep = {}
+	for _,s in ipairs(selection) do
+		local ok
+		if s.kind == "instance" then
+			ok = s.inst:alive() and s.inst.schematic == sch()
+		elseif s.kind == "wire" then
+			ok = c and c:checkConn(s.conn) and s.conn.segments[s.seg] ~= nil
+		else
+			ok = c and c:checkObj(s.obj)
+		end
+		if ok then
+			keep[#keep + 1] = s
+		end
+	end
+	selection = keep
+	changed()
+end
+
+-- What is at x,y: a text (label or property text), else an instance, else a wire segment. nil if nothing
+function hit(x,y)
+	local s,c = sch(),cnv()
+	if not s then return end
+	for _,o in ipairs(c:getObjFromXY(x,y) or {}) do
+		if o.shape == "TEXT" and type(o.data) == "table" then
+			if o.data.label or o.data.hierPort then
+				return {kind = "label",obj = o}
+			end
+			local inst = s:instanceOfObject(o)
+			if inst then
+				return {kind = "text",obj = o,inst = inst}
+			end
+		end
+	end
+	local insts = s:instances()
+	local margin = math.floor(math.min(c.grid.grid_x,c.grid.grid_y)/2)
+	for i = #insts,1,-1 do
+		local inst = insts[i]
+		local x1,y1,x2,y2
+		for _,o in ipairs(inst:shapes()) do
+			if o.shape ~= "TEXT" then
+				for k = 1,#o.x do
+					x1,x2 = math.min(x1 or o.x[k],o.x[k]),math.max(x2 or o.x[k],o.x[k])
+					y1,y2 = math.min(y1 or o.y[k],o.y[k]),math.max(y2 or o.y[k],o.y[k])
+				end
+			end
+		end
+		if x1 and x >= x1-margin and x <= x2+margin and y >= y1-margin and y <= y2+margin then
+			return {kind = "instance",inst = inst}
+		end
+	end
+	local conns,info = c:getConnFromXY(x,y)
+	if conns and #conns > 0 and #info[1].seg > 0 then
+		return {kind = "wire",conn = conns[1],seg = info[1].seg[1]}
+	end
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Operations
+
+-- The lua-gl items of the selection: objects (instance shapes, texts) and segments {conn=, seg=}
+local function selectionItems()
+	local objs,segs = {},{}
+	local onlyTexts = true
+	for _,s in ipairs(selection) do
+		if s.kind == "instance" then
+			onlyTexts = false
+			for _,o in ipairs(s.inst:shapes()) do
+				objs[#objs + 1] = o
+			end
+		elseif s.kind == "wire" then
+			onlyTexts = false
+			segs[#segs + 1] = {conn = s.conn,seg = s.seg}
+		else
+			objs[#objs + 1] = s.obj
+		end
+	end
+	return objs,segs,onlyTexts and #objs > 0
+end
+
+local function luaglOp()
+	local c = cnv()
+	return c and c.op[#c.op]
+end
+
+-- Start tracking an operation that lua-gl runs (started by start()). The undo group stays open until it ends
+local function track(start,o)
+	local s = sch()
+	local c = s.cnvobj
+	o = o or {}
+	o.undoCount = #s.undo.undoStack
+	s.undo:begin()
+	local before = #c.op
+	local ok,res,msg = pcall(start)
+	if not ok or res == nil and msg then
+		s.undo:finish()
+		R.report("error",tostring(ok and msg or res))
+		return nil
+	end
+	if #c.op > before then
+		o.depth = before + 1
+		op = o
+	else
+		-- It ended at once
+		s.undo:finish()
+		if o.onEnd then o.onEnd() end
+	end
+	return res
+end
+
+-- Close the operation if lua-gl ended it
+local function checkEnd()
+	local c = cnv()
+	if op and (not c or #c.op < op.depth) then
+		local o = op
+		op = nil
+		local s = sch()
+		if s then
+			s.undo:finish()
+		end
+		if o.onEnd then o.onEnd() end
+		validate()
+		return true
+	end
+end
+
+-- End the running lua-gl operation as it is
+local function finishOp()
+	local lop = luaglOp()
+	if lop and lop.finish then
+		lop.finish()
+	end
+	checkEnd()
+end
+
+-- Abort the running operation: end it and undo what it did
+local function abortOp()
+	if not op then return end
+	local count = op.undoCount
+	op.onEnd = nil
+	finishOp()
+	local s = sch()
+	if s and #s.undo.undoStack > count then
+		s.undo:drop()
+	end
+	validate()
+end
+
+-- Rotate or flip the items of the running drag, move or placement around x,y
+local function turnOp(para,x,y)
+	local c = cnv()
+	local lop = luaglOp()
+	if not (lop and lop.coor1 and lop.ref and lop.motion and op and op.items) then
+		return false
+	end
+	x,y = c:snap(x,y)
+	c:rotateFlipItems(op.items,x,y,para)
+	-- lua-gl puts the first object's first point at coor1 + (mouse - ref): turn coor1 around the same point less the
+	-- current offset so that the turned items stay where they are
+	local mx,my = c:sCoor2dCoor(c:getMouseOnCanvas())
+	local dx,dy = c:snap(mx-lop.ref.x,my-lop.ref.y)
+	lop.coor1.x,lop.coor1.y = c:rotateFlip(lop.coor1.x,lop.coor1.y,x-dx,y-dy,para)
+	return true
+end
+
+local function mouseXY()
+	local c = cnv()
+	return c:snap(c:sCoor2dCoor(c:getMouseOnCanvas()))
+end
+
+-- Start dragging the selection. from: where the button went down
+local function startDrag(from)
+	local c = cnv()
+	local objs,segs,onlyTexts = selectionItems()
+	if #objs == 0 and #segs == 0 then return end
+	local items = {}
+	for _,o in ipairs(objs) do items[#items + 1] = o end
+	for _,sg in ipairs(segs) do items[#items + 1] = sg end
+	track(function()
+		if onlyTexts then
+			return c:move(objs,nil,nil,true)
+		elseif #objs == 0 then
+			return c:dragSegment(segs)
+		end
+		return c:drag(items)
+	end,{endOnRelease = true,items = items})
+	-- lua-gl moves from where the mouse is now: count the movement from where the button went down
+	local lop = op and luaglOp()
+	if lop and lop.coor1 and lop.ref and lop.motion then
+		local dx,dy = c:snap(lop.ref.x-from.x,lop.ref.y-from.y)
+		lop.coor1.x,lop.coor1.y = lop.coor1.x+dx,lop.coor1.y+dy
+		lop.motion(c:sCoor2dCoor(c:getMouseOnCanvas()))
+	end
+end
+
+-- Turn the selection in place: drag it with a rotation and drop it at once, so that the wires follow the ports
+local function turnSelection(para)
+	local c = cnv()
+	local objs,segs = selectionItems()
+	if #objs == 0 then return false end
+	-- Turn around the middle of the shapes (texts left out), on the grid
+	local x1,y1,x2,y2
+	for _,o in ipairs(objs) do
+		if o.shape ~= "TEXT" then
+			for k = 1,#o.x do
+				x1,x2 = math.min(x1 or o.x[k],o.x[k]),math.max(x2 or o.x[k],o.x[k])
+				y1,y2 = math.min(y1 or o.y[k],o.y[k]),math.max(y2 or o.y[k],o.y[k])
+			end
+		end
+	end
+	if not x1 then
+		x1,y1,x2,y2 = objs[1].x[1],objs[1].y[1],objs[1].x[1],objs[1].y[1]
+	end
+	local cx,cy = c:snap(math.floor((x1+x2)/2),math.floor((y1+y2)/2))
+	local items = {}
+	for _,o in ipairs(objs) do items[#items + 1] = o end
+	track(function() return c:drag(items) end,{items = items})
+	if not op then return false end
+	local lop = luaglOp()
+	turnOp(para,cx,cy)
+	lop.motion(lop.ref.x,lop.ref.y)
+	finishOp()
+	return true
+end
+
+local TURN = {rotate = 90,rotateBack = 270,flipH = "h",flipV = "v"}
+
+------------------------------------------------------------------------------------------------------------------------
+-- Commands
+
+function busy()
+	return op ~= nil or mode ~= "select"
+end
+
+function setMode(m)
+	if op then abortOp() end
+	mode = m
+	labelSpec = nil
+	R.events.emit("editorMode",m)
+end
+
+-- Place a component interactively. Returns the instance or nil,msg
+function place(lib,comp,rep)
+	local s = sch()
+	if not s then
+		return nil,"No schematic is open"
+	end
+	if op then abortOp() end
+	clearSelection()
+	local inst,msg
+	track(function()
+		inst,msg = s:place(lib,comp,rep,nil,nil,true)
+		return inst,msg
+	end,{rotatable = true,onEnd = function()
+		if inst and inst:alive() then
+			select({{kind = "instance",inst = inst}})
+		end
+	end})
+	if inst and op then
+		op.items = inst:shapes()
+	end
+	return inst,msg
+end
+
+-- The next click puts a label (kind "label") or a port (kind "port") named name
+function startLabel(name,kind)
+	setMode("label")
+	labelSpec = {name = name,kind = kind or "label"}
+end
+
+function key(name)
+	local s = sch()
+	if not s then return false end
+	if name == "escape" then
+		if op then
+			abortOp()
+		elseif mode ~= "select" then
+			setMode("select")
+		else
+			clearSelection()
+		end
+		return true
+	elseif name == "undo" or name == "redo" then
+		if op then abortOp() end
+		local done
+		if name == "undo" then
+			done = s:undoLast()
+		else
+			done = s:redoLast()
+		end
+		validate()
+		return done
+	elseif TURN[name] then
+		if op then
+			if not turnOp(TURN[name],mouseXY()) then return false end
+			local lop = luaglOp()
+			lop.motion(mouseXY())
+			cnv():refresh()
+			return true
+		end
+		return turnSelection(TURN[name])
+	elseif name == "delete" then
+		if op or #selection == 0 then return false end
+		local c = s.cnvobj
+		s.undo:group(function()
+			local segs = {}
+			for _,it in ipairs(selection) do
+				if it.kind == "instance" then
+					s:remove(it.inst)
+				elseif it.kind == "label" then
+					c:removeObj(it.obj)
+				elseif it.kind == "wire" then
+					segs[#segs + 1] = {conn = it.conn,seg = it.seg}
+				end
+			end
+			if #segs > 0 then
+				s:removeSegments(segs)
+			end
+		end)
+		selection = {}
+		changed()
+		c:refresh()
+		return true
+	elseif name == "wire" then
+		setMode("wire")
+		return true
+	elseif name == "select" then
+		setMode("select")
+		return true
+	end
+	return false
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Mouse
+
+local function onButton(button,pressed,x,y,status)
+	local s = sch()
+	if not s then return end
+	local c = s.cnvobj
+	status = status or {}
+	if op then
+		if checkEnd() then
+			if button == c.MOUSE.BUTTON3 then
+				skipRightRelease = true
+			end
+			return
+		end
+		if op.endOnRelease and button == c.MOUSE.BUTTON1 and pressed == 0 then
+			finishOp()
+		end
+		return
+	end
+	if button == c.MOUSE.BUTTON3 and pressed == 0 and skipRightRelease then
+		skipRightRelease = nil
+		return
+	end
+	if button == c.MOUSE.BUTTON3 then
+		if pressed == 0 then
+			if mode ~= "select" then
+				setMode("select")
+				return
+			end
+			local h = hit(x,y)
+			if h and (h.kind == "instance" or h.kind == "text") and showContextMenu then
+				local item = {kind = "instance",inst = h.inst}
+				if not indexOf(item) then
+					select({item})
+				end
+				showContextMenu(h.inst,s:contextMenu(h.inst))
+			end
+		end
+		return
+	end
+	if button ~= c.MOUSE.BUTTON1 then return end
+	if mode == "wire" then
+		if pressed == 1 then
+			track(function() return c:drawConnector() end)
+		end
+		return
+	elseif mode == "label" then
+		if pressed == 1 and labelSpec then
+			local sx,sy = c:snap(x,y)
+			local o = s:label(labelSpec.name,sx,sy,labelSpec.kind)
+			setMode("select")
+			if o then
+				select({{kind = "label",obj = o}})
+			end
+		end
+		return
+	end
+	if pressed == 1 then
+		local h = hit(x,y)
+		if status.ctrl then
+			if h then
+				local i = indexOf(h)
+				if i then
+					table.remove(selection,i)
+				else
+					selection[#selection + 1] = h
+				end
+				changed()
+			end
+		elseif not h then
+			clearSelection()
+		elseif not indexOf(h) then
+			select({h})
+		end
+		press = h and {x = x,y = y} or nil
+	else
+		press = nil
+	end
+end
+
+local function onMotion(x,y,status)
+	if op or not press or mode ~= "select" then return end
+	local c = cnv()
+	local d = math.max(math.abs(x-press.x),math.abs(y-press.y))
+	if d >= math.min(c.grid.grid_x,c.grid.grid_y) then
+		local from = press
+		press = nil
+		startDrag(from)
+	end
+end
+
+local attached
+function attach()
+	if attached then return end
+	attached = true
+	R.addCanvasHook("MOUSECLICKPOST",onButton,"rigeda editor buttons")
+	R.addCanvasHook("MOUSEMOTION",onMotion,"rigeda editor motion")
+	local function reset()
+		op,press,labelSpec,skipRightRelease = nil,nil,nil,nil
+		mode = "select"
+		selection = {}
+	end
+	R.events.subscribe("schematicOpened",reset,"editor")
+	R.events.subscribe("schematicClosed",reset,"editor")
+end
+
+-- Forget the state (tests)
+function detach()
+	attached = nil
+	op,press,labelSpec,skipRightRelease = nil,nil,nil,nil
+	mode = "select"
+	selection = {}
+end
+
+return M

@@ -370,6 +370,7 @@ ERC, BOM, library editor.
    *Done (Dec 2026): see section 12.*
 2. **Components**: representations, placing instances (linked and embedded per library, relative and absolute paths),
    properties, rotate/flip, wires, junctions, labels and net names, hierarchy through abstractions.
+   *Done (Dec 2026): see section 13.*
 3. **Library plugin**: the rigeda library format, library browser, placing from it, property editor, annotation, pin
    types, a basic library (R, C, L, diode, sources, controlled sources, ground).
 4. **Netlister plugin**: guidance file loading, template expansion, top/bottom sections, Lua sections, ngspice mode,
@@ -401,6 +402,31 @@ Done:
 * `test/run.lua`: headless tests of the core (102 checks); `test/checkglobals.lua` finds globals that are nil in the
   modules; `test/makelib.lua` makes the test library.
 
-Left for phase 2: interactive placement and editing (move, rotate, delete with the mouse, moving property texts),
-undo of rigeda's instance records together with lua-gl's undo, reloading linked components when the library changes,
-labels and net names, hierarchical ports of schematics.
+## 13. Phase 2 status
+
+Done:
+
+* **Undo** (`src/rigeda/undo.lua`): one stack per schematic. A step is a lua-gl diff (from its UNDOADDED hook) or a
+  function for rigeda's own data (instances added or removed, properties, references, label names, library updates);
+  steps are grouped so that one user action is one undo. An interactive operation keeps its group open until it ends.
+* **Placement data**: each instance keeps the coordinates of its points in the component drawing (`fit`), so its
+  placement (move, rotation, flip) is found at any time by comparing them with the canvas (`inst:transform()`), through
+  drags, rotations and undo.
+* **Library updates**: a linked instance whose library drawing changed (`hash`) is redrawn from the new drawing when
+  the schematic opens, with its placement, properties and the wires on unmoved ports kept. "Update from library" in the
+  right click menu does it on request (embedded: the copy is refreshed first), and can be undone.
+* **Labels and ports**: net labels and schematic ports are TEXT objects with `data.label` / `data.hierPort`; their
+  anchor on a wire or port names the net, same names join nets, a net with several names keeps them all in `names`.
+  `Representation:ports()` of a schematic gives its ports.
+* **Editor** (`src/rigeda/editor.lua`), the same headless and in wx: click to select (Ctrl adds), press and move to
+  drag (wires follow; a property text or label alone moves by itself), R / Shift+R / H / V rotate and flip (in place
+  or while placing or dragging), Del deletes, W wire mode, L and P put a label or port at the next click, Esc aborts,
+  Ctrl+Z / Ctrl+Y. Double click in the project tree places a component that follows the mouse until a click. The
+  selection is shown with lua-gl highlights (not saved, not in undo).
+* lua-gl additions: `highlight` / `clearHighlights`, the MOUSEMOTION hook; fixes: `removeObj` of the last object of a
+  group, `rotateFlipItems` with segment indexes, `move` / `drag` passing `nogroup` on.
+* Tests: 198 checks in `test/run.lua`, the editor driven by mouse events on the headless canvas (placing, rotating
+  while placing, Esc, selecting, wiring, dragging instances, texts and wire segments, labels, delete, undo, the right
+  click menu).
+
+Left: copy and paste, junction display options, annotation (the library plugin, phase 3).

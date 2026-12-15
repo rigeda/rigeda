@@ -24,6 +24,7 @@ _ENV = M
 
 local R = require("rigeda")
 local gui = R.gui
+local editor = require("rigeda.editor")
 
 local frame,menuBar,toolBar,notebook,tree,canvasPanel,statusBar,termFrame
 local cnvobj
@@ -269,6 +270,19 @@ local function newSchematic()
 	end
 end
 
+-- Ask a name and let the next click put a label (kind "label") or a schematic port (kind "port")
+function addLabel(kind)
+	if not R.schematic() then
+		return result(nil,"Open a schematic first")
+	end
+	local name = wx.wxGetTextFromUser(kind == "port" and "Port name" or "Net name",
+		kind == "port" and "Add port" or "Add label","",frame)
+	if name ~= "" then
+		editor.startLabel(name,kind)
+		cnvobj.cnv:SetFocus()
+	end
+end
+
 local function save()
 	local sch = R.schematic()
 	if sch then
@@ -330,43 +344,15 @@ local function activate(item)
 		if not sch then
 			return result(nil,"Open a schematic to place "..target.comp.name.." in")
 		end
-		result(sch:place(target.lib.name,target.comp.name,target.rep.name))
+		result(editor.place(target.lib.name,target.comp.name,target.rep.name))
+		cnvobj.cnv:SetFocus()
 	end
 end
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Right click menu of instances
 
--- The instance under x,y (database coordinates): the last placed one whose items' box contains the point
-local function instanceAt(x,y)
-	local sch = R.schematic()
-	if not sch then return end
-	local insts = sch:instances()
-	local margin = math.floor(math.min(cnvobj.grid.grid_x,cnvobj.grid.grid_y)/2)
-	for i = #insts,1,-1 do
-		local inst = insts[i]
-		local x1,y1,x2,y2
-		local function add(px,py)
-			x1,x2 = math.min(x1 or px,px),math.max(x2 or px,px)
-			y1,y2 = math.min(y1 or py,py),math.max(y2 or py,py)
-		end
-		for _,o in ipairs(inst:shapes()) do
-			if o.shape ~= "TEXT" then
-				for k = 1,#o.x do
-					add(o.x[k],o.y[k])
-				end
-			end
-		end
-		if x1 and x >= x1-margin and x <= x2+margin and y >= y1-margin and y <= y2+margin then
-			return inst
-		end
-	end
-end
-
-local function contextMenu(x,y)
-	local inst = instanceAt(x,y)
-	if not inst then return end
-	local items = inst.schematic:contextMenu(inst)
+local function contextMenu(inst,items)
 	if #items == 0 then return end
 	local menu = wx.wxMenu()
 	local actions = {}
@@ -425,9 +411,23 @@ function build()
 	local view = wx.wxMenu()
 	menuBar:Append(view,"&View")
 	menus["&View"] = view
-	addMenuItem(view,"Zoom &in",function() zoomIn() end,"]")
-	addMenuItem(view,"Zoom &out",function() zoomOut() end,"[")
-	addMenuItem(view,"Zoom to &fit",function() zoomFit() end,"F")
+	local edit = wx.wxMenu()
+	menuBar:Append(edit,"&Edit")
+	menus["&Edit"] = edit
+	addMenuItem(edit,"&Undo   (Ctrl+Z)",function() editor.key("undo") end)
+	addMenuItem(edit,"&Redo   (Ctrl+Y)",function() editor.key("redo") end)
+	edit:AppendSeparator()
+	addMenuItem(edit,"&Delete   (Del)",function() editor.key("delete") end)
+	addMenuItem(edit,"R&otate   (R, Shift+R back)",function() editor.key("rotate") end)
+	addMenuItem(edit,"Flip &horizontally   (H)",function() editor.key("flipH") end)
+	addMenuItem(edit,"Flip &vertically   (V)",function() editor.key("flipV") end)
+	edit:AppendSeparator()
+	addMenuItem(edit,"&Wire mode   (W)",function() editor.key("wire") cnvobj.cnv:SetFocus() end)
+	addMenuItem(edit,"Add &label...   (L)",function() addLabel("label") end)
+	addMenuItem(edit,"Add &port...   (P)",function() addLabel("port") end)
+	addMenuItem(view,"Zoom &in   (])",function() zoomIn() end)
+	addMenuItem(view,"Zoom &out   ([)",function() zoomOut() end)
+	addMenuItem(view,"Zoom to &fit   (F)",function() zoomFit() end)
 	addMenuItem(view,"Lua &terminal",showTerminal,"Ctrl+T")
 	local help = wx.wxMenu()
 	menuBar:Append(help,"&Help")
@@ -469,7 +469,9 @@ function build()
 	para.parent = canvasPanel
 	cnvobj = _G.assert(LGL.new(para))
 	R.applyColors(cnvobj)
-	R.canvas = cnvobj
+	R.setCanvas(cnvobj)
+	editor.attach()
+	editor.showContextMenu = contextMenu
 	canvasPanel:GetSizer():Add(cnvobj.cnv,1,wx.wxEXPAND)
 	splitter:SplitVertically(notebook,canvasPanel,260)
 	splitter:SetMinimumPaneSize(100)
@@ -477,12 +479,59 @@ function build()
 	statusBar = frame:CreateStatusBar(2)
 	frame:SetStatusWidths({-1,180})
 
-	-- Right click on an instance
-	cnvobj:addHook("MOUSECLICKPOST",function(button,pressed,x,y)
-		if button == cnvobj.MOUSE.BUTTON3 and pressed == 0 then
-			contextMenu(x,y)
+	-- Clicking the canvas gives it the keyboard
+	R.addCanvasHook("MOUSECLICKPRE",function()
+		cnvobj.cnv:SetFocus()
+	end,"rigeda focus")
+
+	-- Keys on the canvas
+	local KEYS = {
+		[wx.WXK_DELETE] = "delete",[wx.WXK_BACK] = "delete",[wx.WXK_ESCAPE] = "escape",
+		[string.byte("R")] = "rotate",[string.byte("H")] = "flipH",[string.byte("V")] = "flipV",
+		[string.byte("W")] = "wire",
+	}
+	frame:Connect(wx.wxEVT_CHAR_HOOK,function(event)
+		local focus = wx.wxWindow.FindFocus()
+		if not focus or focus:GetId() ~= cnvobj.cnv:GetId() then
+			event:Skip()
+			return
 		end
-	end,"rigeda context menu")
+		local k = event:GetKeyCode()
+		local name
+		if event:ControlDown() then
+			if k == string.byte("Z") then
+				name = "undo"
+			elseif k == string.byte("Y") then
+				name = "redo"
+			end
+		elseif k == string.byte("R") and event:ShiftDown() then
+			name = "rotateBack"
+		elseif k == string.byte("L") then
+			addLabel("label")
+			return
+		elseif k == string.byte("P") then
+			addLabel("port")
+			return
+		elseif k == string.byte("]") then
+			zoomIn()
+			return
+		elseif k == string.byte("[") then
+			zoomOut()
+			return
+		elseif k == string.byte("F") then
+			zoomFit()
+			return
+		else
+			name = KEYS[k]
+		end
+		local ok,used = guarded(editor.key,name)
+		if not (name and ok and used) then
+			event:Skip()
+		end
+	end)
+	R.events.subscribe("editorMode",function(m)
+		statusBar:SetStatusText(m == "select" and "" or ("Mode: "..m.." (Esc to stop)"),0)
+	end,"wxgui")
 
 	-- Core events
 	R.events.subscribe("projectOpened",function() refreshTree() updateTitle() end,"wxgui")

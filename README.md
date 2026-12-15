@@ -16,6 +16,23 @@ lua main.lua [project folder]
 The configuration is `config.lua` (plugins, colors, grid, text style, defaults for new libraries). A user file
 `<home>/.rigeda/config.lua` overrides any of its keys.
 
+## Editing
+
+Double click a component in the project tree: it follows the mouse until you click. On the canvas:
+
+| Mouse / key | |
+|---|---|
+| click, Ctrl+click | select, add to or remove from the selection |
+| press and move | drag the selection (wires follow); a property text or label alone moves by itself |
+| right click | the menu of a component (Descend into a block, Delete, Update from library, plugin items) |
+| R, Shift+R, H, V | rotate, rotate back, flip (in place, or while placing or dragging) |
+| Del | delete the selection |
+| W | wire mode: click to start, click to bend, click on a port or wire (or right click) to end |
+| L, P | put a net label or a schematic port at the next click |
+| Esc | abort the operation, leave the mode, clear the selection |
+| Ctrl+Z, Ctrl+Y | undo, redo |
+| ], [, F | zoom in, out, to fit |
+
 ## Tests
 
 ```
