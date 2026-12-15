@@ -437,6 +437,72 @@ local function draw(shape)
 	syncModes()
 end
 
+-- The look of the selected shapes, texts, labels and wires: color, line width and style, fill, text size
+local function attributes()
+	local sch = R.schematic()
+	local items = editor.attributeItems()
+	if not sch or #items == 0 then
+		return result(nil,"Select shapes, texts, labels or wires first")
+	end
+	local G = cnvobj.GRAPHICS
+	local dlg = wx.wxDialog(frame,wx.wxID_ANY,"Attributes of "..#items.." item(s)")
+	local grid = wx.wxFlexGridSizer(0,2,4,8)
+	local color
+	local colorB = wx.wxButton(dlg,wx.wxID_ANY,"Keep")
+	colorB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
+		local cd = wx.wxColourDialog(dlg)
+		if cd:ShowModal() == wx.wxID_OK then
+			local c = cd:GetColourData():GetColour()
+			color = {c:Red(),c:Green(),c:Blue()}
+			colorB:SetLabel(string.format("%d, %d, %d",color[1],color[2],color[3]))
+			colorB:SetBackgroundColour(c)
+		end
+		cd:Destroy()
+	end)
+	local width = wx.wxSpinCtrl(dlg,wx.wxID_ANY,"0",wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxSP_ARROW_KEYS,0,20,0)
+	local LINES = {{"Keep"},{"Solid",G.CONTINUOUS},{"Dashed",G.DASHED},{"Dotted",G.DOTTED},{"Dash dot",G.DASH_DOT}}
+	local FILLS = {{"Keep"},{"Solid",G.SOLID},{"Hollow",G.HOLLOW}}
+	local function choice(list)
+		local labels = {}
+		for i,e in ipairs(list) do labels[i] = e[1] end
+		local ch = wx.wxChoice(dlg,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,labels)
+		ch:SetSelection(0)
+		return ch
+	end
+	local lineStyle,fillStyle = choice(LINES),choice(FILLS)
+	local size = wx.wxSpinCtrl(dlg,wx.wxID_ANY,"0",wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxSP_ARROW_KEYS,0,200,0)
+	local reset = wx.wxCheckBox(dlg,wx.wxID_ANY,"Back to the default look")
+	for _,row in ipairs{{"Color",colorB},{"Line width (0: keep)",width},{"Line style",lineStyle},{"Fill",fillStyle},
+			{"Text size (0: keep)",size}} do
+		grid:Add(wx.wxStaticText(dlg,wx.wxID_ANY,row[1]),0,wx.wxALIGN_CENTER_VERTICAL)
+		grid:Add(row[2],0,wx.wxEXPAND)
+	end
+	local s = wx.wxBoxSizer(wx.wxVERTICAL)
+	s:Add(grid,0,wx.wxALL,8)
+	s:Add(reset,0,wx.wxLEFT + wx.wxRIGHT,8)
+	s:Add(dlg:CreateButtonSizer(wx.wxOK + wx.wxCANCEL),0,wx.wxEXPAND + wx.wxALL,8)
+	dlg:SetSizerAndFit(s)
+	if dlg:ShowModal() == wx.wxID_OK then
+		local changes = {color = color}
+		if reset:GetValue() then
+			changes = {reset = true}
+		else
+			if width:GetValue() > 0 then changes.width = width:GetValue() end
+			if size:GetValue() > 0 then changes.size = size:GetValue() end
+			changes.lineStyle = LINES[lineStyle:GetSelection()+1][2]
+			changes.fillStyle = FILLS[fillStyle:GetSelection()+1][2]
+		end
+		result(sch:setAttributes(items,changes))
+	end
+	dlg:Destroy()
+end
+
+local function setJunctions(shape,size)
+	R.config.junction = {shape = shape,size = size}
+	R.applyColors(cnvobj)
+	cnvobj:refresh()
+end
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Right click menu of instances
 
@@ -521,6 +587,7 @@ local function buildMenus()
 	addMenuItem(edit,"Flip &horizontally   (H)",function() editor.key("flipH") end)
 	addMenuItem(edit,"Flip &vertically   (V)",function() editor.key("flipV") end)
 	addMenuItem(edit,"&Group shapes   (Ctrl+G)",function() editor.key("group") end)
+	addMenuItem(edit,"&Attributes...   (Ctrl+E)",attributes)
 
 	local drawMenu = wx.wxMenu()
 	menuBar:Append(drawMenu,"&Draw")
@@ -548,6 +615,9 @@ local function buildMenus()
 	addMenuItem(view,"&Snap to the grid on or off",function() setSnap(not cnvobj.grid.snapGrid) end)
 	addMenuItem(view,"Grid si&ze...",gridSize)
 	addMenuItem(view,"Show or hide &blocking rectangles",function() setBlockingVisible(not cnvobj.viewOptions.showBlockingRect) end)
+	addMenuItem(view,"Junctions: &dots",function() setJunctions("ELLIPSE",3) end)
+	addMenuItem(view,"Junctions: s&quares",function() setJunctions("RECT",3) end)
+	addMenuItem(view,"Junctions: &none",function() setJunctions("ELLIPSE",0) end)
 	view:AppendSeparator()
 	addMenuItem(view,"Side &panel",function() showSidePanel() end)
 	addMenuItem(view,"Lua &terminal",showTerminal,"Ctrl+T")
@@ -584,6 +654,7 @@ local function buildToolbar()
 	toolButton("wxART_PASTE","Paste (Ctrl+V)",function() editor.key("paste") canvasFocus() end)
 	toolButton("wxART_DELETE","Delete (Del)",function() editor.key("delete") end)
 	toolButton("group","Group the selected shapes (Ctrl+G)",function() editor.key("group") end)
+	toolButton("wxART_LIST_VIEW","Attributes of the selected items: color, line, fill, text size (Ctrl+E)",attributes)
 	separator()
 	modeButton("select","Select (Esc)","select",nil,function() editor.setMode("select") end)
 	modeButton("connector","Wire (W)","wire",nil,function() editor.key("wire") end)
@@ -685,6 +756,10 @@ function build()
 		local k = event:GetKeyCode()
 		local name
 		if event:ControlDown() then
+			if k == string.byte("E") then
+				attributes()
+				return
+			end
 			name = CTRLKEYS[k]
 		elseif k == string.byte("R") and event:ShiftDown() then
 			name = "rotateBack"

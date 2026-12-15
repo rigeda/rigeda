@@ -28,6 +28,7 @@ return {
 	},
 	grid = {x = 10, y = 10, snap = true, visible = true},
 	text = {typeface = "Helvetica", size = 10},				-- the default text style of drawings
+	junction = {shape = "ELLIPSE", size = 3},				-- wire junctions: ELLIPSE (dots) or RECT (squares), size 0: none
 	canvas = {width = 900, height = 600},
 	defaults = {pathMode = "relative", componentMode = "linked"},	-- for libraries added to a project
 }

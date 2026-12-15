@@ -42,6 +42,7 @@ local files = require("rigeda.files")
 local data = require("rigeda.data")
 local undoM = require("rigeda.undo")
 local tu = require("tableUtils")
+local LGLC = require("lua-gl.constants")
 
 local M = {}
 package.loaded[...] = M
@@ -1204,6 +1205,96 @@ function Schematic:paste(clip,x,y,interactive)
 		cnvobj:refresh()
 		return insts,items
 	end)
+end
+
+-- The visual attributes of an item (an object, a segment or a connector) to restore later: a copy of its own vattr
+local function attrOf(item)
+	return item.vattr and tu.copyTable(item.vattr,{},true) or false
+end
+
+local function setAttr(cnvobj,item,isSeg,vattr)
+	if not vattr then
+		item.vattr = nil
+		cnvobj.attributes.visualAttr[item] = nil
+		return true
+	end
+	if isSeg then
+		return cnvobj.setSegVisualAttr(cnvobj,item,vattr,-1)
+	end
+	return cnvobj.setObjVisualAttr(cnvobj,item,vattr,-1)
+end
+
+-- Change the look of items: lua-gl objects (shapes, texts, labels), wire segments {conn=, seg=<index>} and
+-- connectors. changes: {color = {r,g,b}, width = <line width>, lineStyle = <cnvobj.GRAPHICS.CONTINUOUS, DASHED, ...>,
+-- fillStyle = <cnvobj.GRAPHICS.SOLID, HOLLOW, ...>, size = <text size>, typeface = <font name>} or reset = true for the
+-- default look. Each item takes the fields that apply to it (the color is the line, fill or text color). One undo
+-- step. Returns the number of items changed or nil,msg
+function Schematic:setAttributes(items,changes)
+	local cnvobj = self.cnvobj
+	local done = {}
+	for _,it in ipairs(items) do
+		local item,isSeg = it,false
+		if it.conn and it.seg then
+			item = type(it.seg) == "number" and it.conn.segments[it.seg] or it.seg
+			isSeg = true
+		elseif it.segments then
+			isSeg = true
+		end
+		if item then
+			local new = false
+			if not changes.reset then
+				new = tu.copyTable((cnvobj:getVisualAttr(item)),{},true)
+				local kind = new.typeface and "text" or new.bopa and "filled" or "line"
+				if changes.color then new.color = {changes.color[1],changes.color[2],changes.color[3]} end
+				if kind == "line" then
+					new.width = changes.width or new.width
+					if changes.lineStyle and tu.inArray(LGLC.LINESTYLES,changes.lineStyle) then
+						new.style = changes.lineStyle
+					end
+				elseif kind == "filled" then
+					if changes.fillStyle and tu.inArray(LGLC.FILLSTYLES,changes.fillStyle) then
+						new.style = changes.fillStyle
+					end
+				else
+					new.size = changes.size or new.size
+					new.typeface = changes.typeface or new.typeface
+				end
+			end
+			done[#done + 1] = {item = item,isSeg = isSeg,old = attrOf(item),new = new}
+		end
+	end
+	if #done == 0 then
+		return 0
+	end
+	for _,d in ipairs(done) do
+		local ok,msg = self.undo:without(setAttr,cnvobj,d.item,d.isSeg,d.new)
+		if not ok then
+			for _,u in ipairs(done) do
+				if u == d then break end
+				self.undo:without(setAttr,cnvobj,u.item,u.isSeg,u.old)
+			end
+			return nil,msg
+		end
+	end
+	local function apply(which)
+		for _,d in ipairs(done) do
+			self.undo:without(setAttr,cnvobj,d.item,d.isSeg,d[which])
+		end
+		self.dirty = true
+		cnvobj:refresh()
+	end
+	local back
+	back = function()
+		apply("old")
+		return function()
+			apply("new")
+			return back
+		end
+	end
+	self.undo:func(back)
+	self.dirty = true
+	cnvobj:refresh()
+	return #done
 end
 
 -- The wires: lua-gl connectors

@@ -489,5 +489,20 @@ Decided with the user after phase 3:
 * **Toolbar icons** are 16 pixels on flat buttons as in LuaAMS (its terminal icon and other common ones), the drawing
   icons from the lua-gl Demo, and wxArtProvider icons at 16 pixels.
 
-Not done yet: visual attributes of shapes (color, line style, font) in the GUI; attaching an object to a connector (a
-Demo function); a symbol made automatically from a schematic's ports.
+Then:
+
+* **Attributes**: `Schematic:setAttributes(items, changes)` (color, line width and style, fill, text size, or back to
+  the default look; one undo step, saved with the drawing); Edit > Attributes (Ctrl+E) for the selected shapes, texts,
+  labels and wires.
+* **Junctions**: `junction = {shape = "ELLIPSE" | "RECT", size = n}` in the configuration (size 0: none), and View >
+  Junctions.
+* **Labels follow their wire** (rigeda's form of the Demo's "attach object to connector"): a net label or schematic
+  port whose anchor is on a dragged wire segment or on a port of a dragged component moves with it, in the same undo
+  step, so the net keeps its name.
+* **A symbol made from a schematic's ports** (project manager, Make a symbol for the schematic): a box with the ports
+  left of the schematic's middle on the left side and the others on the right, the pin names inside, `$(ref)` and the
+  block name.
+* **Configuration file**: `-c <file>`, else `config.lua` of the launch folder, else the shipped one; paths in it are
+  relative to its folder, else to the application's.
+* **luacheck** (`.luacheckrc`, `B:\Tools\luacheck.exe`) besides `test/checkglobals.lua`, which checks what luacheck
+  cannot see in the `_ENV = M` modules (a standard function used without its local copy).

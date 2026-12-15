@@ -150,8 +150,65 @@ function P.newComponent(lname,cname,spec)
 	return c,msg
 end
 
+-- The lua-gl drawing (save string) of a block symbol: a box with a pin for every port, {name=, x=} (x: where the port
+-- is in the schematic: ports left of the middle go on the left side, the others on the right), the pin names inside,
+-- $(ref) above and title below. Lines and ports are on the 10 grid
+function P.symbolDrawing(ports,title)
+	local left,right = {},{}
+	local xmin,xmax
+	for _,p in ipairs(ports) do
+		xmin,xmax = math.min(xmin or p.x,p.x),math.max(xmax or p.x,p.x)
+	end
+	for i,p in ipairs(ports) do
+		local onLeft
+		if xmin == xmax then
+			onLeft = i <= math.ceil(#ports/2)
+		else
+			onLeft = p.x < (xmin+xmax)/2
+		end
+		table.insert(onLeft and left or right,p.name)
+	end
+	local longest = 0
+	for _,p in ipairs(ports) do
+		longest = math.max(longest,#p.name)
+	end
+	local n = math.max(#left,#right,1)
+	local w = math.max(80,math.ceil((longest*2*7+20)/20)*20)
+	local h = (n+1)*20
+	local drawn = {obj = {ids = 0},port = {ids = 0},conn = {ids = 0},group = {},order = {}}
+	local function obj(shape,xs,ys,data)
+		drawn.obj.ids = drawn.obj.ids + 1
+		local o = {id = "O"..drawn.obj.ids,shape = shape,x = xs,y = ys,port = {},data = data}
+		drawn.obj[#drawn.obj + 1] = o
+		drawn.order[#drawn.order + 1] = {type = "object",item = o}
+		o.order = #drawn.order
+		return o
+	end
+	obj("RECT",{-w/2,w/2},{-h/2,h/2})
+	local function pins(list,side)
+		for i,pname in ipairs(list) do
+			local y = h/2-20*i
+			local x1 = side*w/2
+			local x2 = x1+side*20
+			local line = obj("LINE",{x1,x2},{y,y})
+			drawn.port.ids = drawn.port.ids + 1
+			local port = {id = "P"..drawn.port.ids,x = x2,y = y,conn = {},obj = line,name = pname}
+			line.port[1] = port
+			drawn.port[#drawn.port + 1] = port
+			local tx = side < 0 and (x1+4) or (x1-4-#pname*7)
+			obj("TEXT",{tx},{y-4},{text = pname})
+		end
+	end
+	pins(left,-1)
+	pins(right,1)
+	obj("TEXT",{-w/2},{h/2+6},{text = "$(ref)",format = "$(ref)"})
+	obj("TEXT",{-w/2},{-h/2-16},{text = title or ""})
+	return require("tableUtils").t2sr(drawn)
+end
+
 -- A symbol for a schematic of the project: a drawing that abstracts the schematic, made the default representation.
--- Returns the representation (open it to draw the symbol; its pins are named after the schematic's ports)
+-- It is made from the schematic's ports (P.symbolDrawing) when it has some. Returns the representation (open it to
+-- change the symbol)
 function P.addSymbol(cname)
 	local prj = R.project()
 	if not prj then
@@ -174,6 +231,13 @@ function P.addSymbol(cname)
 	local ok,err = R.data.save(comp:path("component.lua"),comp.manifest,"rigeda component")
 	if not ok then
 		return nil,err
+	end
+	local ports = sch:ports()
+	if #ports > 0 then
+		ok,err = R.files.writeFile(rep.file,P.symbolDrawing(ports,cname))
+		if not ok then
+			return nil,err
+		end
 	end
 	prj:ownLibrary():refresh()
 	R.events.emit("libraryChanged",prj:ownLibrary())
@@ -497,9 +561,9 @@ local function buildWindow()
 						local rep,msg = P.addSymbol(d.comp.name)
 						if result(rep,msg) and wxgui.askSave() then
 							result(R.openSchematic(rep))
-							local names = {}
-							for _,p in ipairs(d.comp:representation("schematic"):ports()) do names[#names + 1] = p.name end
-							R.report("info","Draw the symbol; put pins named "..(#names > 0 and table.concat(names,", ") or "after the schematic's ports"))
+							local n = #d.comp:representation("schematic"):ports()
+							R.report("info",n > 0 and ("The symbol has a pin for each of the "..n.." ports of the schematic: change it as you like")
+								or "The schematic has no ports yet: draw the symbol with pins named after the ports it will have")
 						end
 						fill()
 					end)

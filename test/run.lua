@@ -1345,5 +1345,107 @@ test("project manager functions",function()
 	eq(PMG.component("std","R").name,"R","component of a library")
 end)
 
+
+test("attributes and junctions",function()
+	local sch = freshSchematic("attrs")
+	local G = sch.cnvobj.GRAPHICS
+	eq(sch.cnvobj.viewOptions.junction.dx,3,"junction size from the configuration")
+	rigeda.config.junction = {shape = "RECT",size = 0}
+	rigeda.applyColors(sch.cnvobj)
+	eq(sch.cnvobj.viewOptions.junction.dx..sch.cnvobj.viewOptions.junction.shape,"0RECT","junctions off")
+	rigeda.config = rigeda.settings.load()
+	local line = assert(sch.cnvobj:drawObj("LINE",{{x = 0,y = 0},{x = 100,y = 0}}))
+	local box = assert(sch.cnvobj:drawObj("FILLEDRECT",{{x = 0,y = 50},{x = 40,y = 90}}))
+	local txt = assert(sch.cnvobj:drawObj("TEXT",{{x = 0,y = 120}},{text = "note"}))
+	assert(sch:wire{0,200,100,200})
+	local conn = sch.cnvobj.drawn.conn[1]
+	local n = assert(sch:setAttributes({line,box,txt,{conn = conn,seg = 1}},
+		{color = {10,20,30},width = 3,lineStyle = G.DASHED,fillStyle = G.HOLLOW,size = 20}))
+	eq(n,4,"four items")
+	eq(table.concat(line.vattr.color,","),"10,20,30","line color")
+	eq(line.vattr.width..","..tostring(line.vattr.style == G.DASHED),"3,true","line width and style")
+	check(box.vattr.style == G.HOLLOW,"fill style")
+	eq(txt.vattr.size,20,"text size")
+	eq(conn.segments[1].vattr.width,3,"wire segment width")
+	sch:undoLast()
+	eq(line.vattr,nil,"undone at once")
+	eq(conn.segments[1].vattr,nil,"segment undone")
+	sch:redoLast()
+	eq(line.vattr.width,3,"redone")
+	assert(sch:save())
+	sch = assert(rigeda.openSchematic("attrs"))
+	local back
+	for _,o in ipairs(sch.cnvobj.drawn.obj) do if o.shape == "LINE" then back = o end end
+	eq(back and back.vattr and back.vattr.width,3,"saved and opened")
+	assert(sch:setAttributes({back},{reset = true}))
+	eq(back.vattr,nil,"reset to the default look")
+end)
+
+test("labels follow wires and ports",function()
+	local sch = freshSchematic("follow")
+	editor.detach()
+	editor.attach()
+	local r = assert(sch:place("basic","R",nil,100,100))
+	assert(sch:wire{100,140,100,200,300,200})
+	local onWire = assert(sch:label("sig",200,200))
+	local ax,ay = r:port("B"):position()
+	local onPort = assert(sch:label("low",ax,ay))
+	-- drag the horizontal segment of the wire up by 40
+	local seg
+	for i,s in ipairs(sch.cnvobj.drawn.conn[1].segments) do
+		if s.start_y == 200 and s.end_y == 200 then seg = i end
+	end
+	editor.select({{kind = "wire",conn = sch.cnvobj.drawn.conn[1],seg = seg}})
+	press(250,200)
+	moveTo(250,220)
+	moveTo(250,240)
+	release(250,240)
+	eq(onWire.x[1]..","..onWire.y[1],"200,240","the label followed its segment")
+	local n = sch:nets()
+	local named
+	for _,net in ipairs(n) do if net.properties.name == "sig" and #net.ports > 0 then named = true end end
+	check(named,"the label still names the wire net")
+	-- drag the resistor: the label on its port follows
+	editor.select({{kind = "instance",inst = r}})
+	press(100,100)
+	moveTo(130,100)
+	moveTo(150,100)
+	release(150,100)
+	local bx,by = r:port("B"):position()
+	check(bx ~= ax,"the resistor moved")
+	eq(onPort.x[1]..","..onPort.y[1],bx..","..by,"the label followed the port")
+	-- one undo takes the drag and the label back
+	sch:undoLast()
+	eq(onPort.x[1]..","..onPort.y[1],ax..","..ay,"label back with the undo")
+end)
+
+test("symbol made from the schematic's ports",function()
+	local _,_,PMG = loadPhase3Plugins()
+	stdProject()
+	local prj = rigeda.project()
+	local own = prj:ownLibrary()
+	if own:component("blk2") then files.removeTree(files.join(own.folder,"blk2")) own:refresh() end
+	local blk = assert(PMG.newSchematic("blk2"))
+	local sch = assert(rigeda.openSchematic(blk))
+	sch:label("IN",0,0,"port")
+	sch:label("CLK",0,40,"port")
+	sch:label("OUT",300,0,"port")
+	assert(sch:save())
+	local rep = assert(PMG.addSymbol("blk2"))
+	eq(names(rep:ports()),"IN,CLK,OUT","a pin for each port")
+	local parsed = tu.s2tr(rep:drawing())
+	eq(parsed.port[1].x < 0 and parsed.port[3].x > 0,true,"inputs left, the output right")
+	for _,p in ipairs(parsed.port) do
+		check(p.x % 10 == 0 and p.y % 10 == 0,"pin "..p.name.." on the grid")
+	end
+	local top = freshSchematic("useblk2")
+	local b = assert(top:place("proj","blk2",nil,500,500))
+	eq(names(b:ports()),"IN,CLK,OUT","the block's ports")
+	eq(b.ref,"U1","reference from the default prefix")
+	eq(b:descend().file,blk:representation("schematic").file,"it descends into the schematic")
+	local doc = assert(rigeda.openSchematic(rep))
+	eq(#doc.cnvobj.drawn.port,3,"the symbol opens for editing")
+end)
+
 print(string.format("\n%d passed, %d failed",passed,failed))
 os.exit(failed == 0 and 0 or 1)

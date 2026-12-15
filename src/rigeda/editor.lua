@@ -33,6 +33,7 @@ local tostring = tostring
 local tonumber = tonumber
 local require = require
 local pcall = pcall
+local tu = require("tableUtils")
 
 local M = {}
 package.loaded[...] = M
@@ -237,6 +238,7 @@ local function track(start,o)
 		op = o
 	else
 		-- It ended at once
+		if o.beforeEnd then o.beforeEnd() end
 		s.undo:finish()
 		if o.onEnd then o.onEnd() end
 	end
@@ -250,6 +252,11 @@ local function checkEnd()
 		local o = op
 		op = nil
 		local s = sch()
+		-- beforeEnd runs inside the operation's undo group (labels that follow a drag)
+		if o.beforeEnd then
+			local ok,err = pcall(o.beforeEnd)
+			if not ok then R.report("error",err) end
+		end
 		if s then
 			s.undo:finish()
 		end
@@ -273,6 +280,7 @@ local function abortOp()
 	if not op then return end
 	local count = op.undoCount
 	op.onEnd = nil
+	op.beforeEnd = nil
 	finishOp()
 	local s = sch()
 	if s and #s.undo.undoStack > count then
@@ -303,6 +311,92 @@ local function mouseXY()
 	return c:snap(c:sCoor2dCoor(c:getMouseOnCanvas()))
 end
 
+-- Where x,y is on the segment: the fraction from its start, or nil when it is not on it
+local function onSegment(seg,x,y)
+	local dx,dy = seg.end_x-seg.start_x,seg.end_y-seg.start_y
+	local px,py = x-seg.start_x,y-seg.start_y
+	if dx*py-dy*px ~= 0 then return end
+	local len2 = dx*dx+dy*dy
+	if len2 == 0 then
+		return (px == 0 and py == 0) and 0 or nil
+	end
+	local t = (px*dx+py*dy)/len2
+	if t >= 0 and t <= 1 then
+		return t
+	end
+end
+
+-- The labels (and schematic ports) whose anchor sits on a port of the moving objects or on a moving segment: they
+-- follow the drag. {obj=, x=, y=, port=} or {obj=, x=, y=, seg=, conn=, t=}
+local function followers(objs,segs)
+	local s = sch()
+	local moving = {}
+	for _,o in ipairs(objs) do
+		moving[o] = true
+	end
+	local out = {}
+	for _,l in ipairs(s:labels()) do
+		if not moving[l.obj] then
+			local f
+			for _,o in ipairs(objs) do
+				for _,p in ipairs(o.port or {}) do
+					if p.x == l.x and p.y == l.y then
+						f = {port = p}
+					end
+				end
+			end
+			if not f then
+				for _,sg in ipairs(segs) do
+					local seg = sg.conn.segments[sg.seg]
+					local t = seg and onSegment(seg,l.x,l.y)
+					if t then
+						f = {seg = seg,conn = sg.conn,t = t}
+						break
+					end
+				end
+			end
+			if f then
+				f.obj,f.x,f.y = l.obj,l.x,l.y
+				out[#out + 1] = f
+			end
+		end
+	end
+	return out
+end
+
+-- Move the followers to where their port or segment went
+local function moveFollowers(list)
+	local c = cnv()
+	for _,f in ipairs(list) do
+		local nx,ny
+		if f.port and c:checkPort(f.port) then
+			nx,ny = f.port.x,f.port.y
+		elseif f.seg then
+			local seg = f.seg
+			if not tu.inArray(f.conn.segments,seg) then
+				-- The segment was replaced: the nearest end of a segment of the same connector
+				seg = nil
+				local best
+				for _,sg in ipairs(c:checkConn(f.conn) and f.conn.segments or {}) do
+					for _,p in ipairs{{sg.start_x,sg.start_y},{sg.end_x,sg.end_y}} do
+						local d = math.abs(p[1]-f.x)+math.abs(p[2]-f.y)
+						if not best or d < best then
+							best,nx,ny = d,p[1],p[2]
+						end
+					end
+				end
+			end
+			if seg then
+				nx = math.floor(seg.start_x+f.t*(seg.end_x-seg.start_x)+0.5)
+				ny = math.floor(seg.start_y+f.t*(seg.end_y-seg.start_y)+0.5)
+			end
+		end
+		if nx and (nx ~= f.x or ny ~= f.y) and c:checkObj(f.obj) then
+			c:move({f.obj},nx-f.obj.x[1],ny-f.obj.y[1],true)
+		end
+	end
+end
+
 -- Start dragging the selection. from: where the button went down
 local function startDrag(from)
 	local c = cnv()
@@ -311,6 +405,7 @@ local function startDrag(from)
 	local items = {}
 	for _,o in ipairs(objs) do items[#items + 1] = o end
 	for _,sg in ipairs(segs) do items[#items + 1] = sg end
+	local follow = onlyTexts and {} or followers(objs,segs)
 	track(function()
 		if onlyTexts then
 			return c:move(objs,nil,nil,true)
@@ -318,7 +413,7 @@ local function startDrag(from)
 			return c:dragSegment(segs)
 		end
 		return c:drag(items)
-	end,{endOnRelease = true,items = items})
+	end,{endOnRelease = true,items = items,beforeEnd = #follow > 0 and function() moveFollowers(follow) end or nil})
 	-- lua-gl moves from where the mouse is now: count the movement from where the button went down
 	local lop = op and luaglOp()
 	if lop and lop.coor1 and lop.ref and lop.motion then
@@ -464,6 +559,19 @@ local function putPin(s,x,y)
 	R.events.emit("editorMode","pin",labelSpec.name)
 	s.dirty = true
 	c:refresh()
+end
+
+-- The items whose look can be changed (Schematic:setAttributes): selected shapes, texts, labels and wire segments
+function attributeItems()
+	local out = {}
+	for _,s in ipairs(selection) do
+		if s.kind == "wire" then
+			out[#out + 1] = {conn = s.conn,seg = s.seg}
+		elseif s.obj then
+			out[#out + 1] = s.obj
+		end
+	end
+	return out
 end
 
 -- Place a component interactively. Returns the instance or nil,msg

@@ -21,6 +21,7 @@ local type = type
 local getmetatable = getmetatable
 local table = table
 local ipairs = ipairs
+local tonumber = tonumber
 
 local M = {}
 package.loaded[...] = M
@@ -162,6 +163,9 @@ function applyColors(cnvobj)
 	set(5,{color = col.wire})
 	set(6,{color = col.text,typeface = config.text.typeface,size = config.text.size,align = cnvobj.GRAPHICS.BASE_LEFT})
 	cnvobj.viewOptions.backgroundColor = col.background
+	local j = config.junction or {}
+	local size = tonumber(j.size) or 3
+	cnvobj.viewOptions.junction = {dx = size,dy = size,shape = j.shape == "RECT" and "RECT" or "ELLIPSE"}
 end
 
 -- Hooks of the canvas that stay through resets (lua-gl removes all hooks when the canvas is erased)
