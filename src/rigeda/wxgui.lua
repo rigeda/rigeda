@@ -7,6 +7,7 @@
 --   local wxgui = require("rigeda.wxgui")
 --   wxgui.build()       make the window and the canvas (rigeda.canvas)
 --   wxgui.show()        show it
+--   wxgui.showRulers([on])   the rulers (rigeda.paper) on or off, or toggled
 --   wxgui.askSave()     ask to save the open document when it changed; false if the user cancelled
 --   wxgui.result(ok, msg)   report an error in a message box; returns ok
 --   wxgui.image(name)   a 16 pixel wxBitmap: a file of src/rigeda/images (without .png) or a wxArtProvider id
@@ -33,6 +34,7 @@ local R = require("rigeda")
 local gui = R.gui
 local editor = require("rigeda.editor")
 local pluginmanager = require("rigeda.pluginmanager")
+local paper = require("rigeda.paper")
 
 local frame,menuBar,toolPanel,toolSizer,splitter,notebook,canvasPanel,statusBar,termFrame
 local cnvobj
@@ -386,9 +388,185 @@ local function closeDocument()
 	end
 end
 
+------------------------------------------------------------------------------------------------------------------------
+-- Rulers: the top and left edges of the canvas show the position on paper (rigeda.paper) from the ruler origin
+
+local RULER = 22
+local rulerTop,rulerLeft,rulerCorner,rulerRow
+local rulerState = ""
+local rulerFont
+
+local function rulerUnit()
+	local u = R.config.rulers and R.config.rulers.unit
+	if u == "inch" then
+		return 25.4,"in"
+	end
+	return 1,"mm"
+end
+
+local function canvasSize()
+	local s = cnvobj.cnv:GetClientSize()
+	return s:GetWidth(),s:GetHeight()
+end
+
+local function paintRuler(win,horizontal)
+	local dc = wx.wxPaintDC(win)
+	local ws = win:GetClientSize()
+	local w,h = ws:GetWidth(),ws:GetHeight()
+	dc:SetBackground(wx.wxBrush(wx.wxColour(236,236,236),wx.wxBRUSHSTYLE_SOLID))
+	dc:Clear()
+	local vp = cnvobj.viewPort
+	local cw,ch = canvasSize()
+	if not vp or cw <= 0 then
+		dc:delete()
+		return
+	end
+	local zoom = (vp.xmax-vp.xmin+1)/cw
+	local s = paper.scale()
+	local sch = R.schematic()
+	local ox,oy = paper.origin(sch)
+	local unitMM = rulerUnit()
+	local minor,lab = paper.steps(zoom*s,unitMM)
+	rulerFont = rulerFont or wx.wxFont(7,wx.wxFONTFAMILY_SWISS,wx.wxFONTSTYLE_NORMAL,wx.wxFONTWEIGHT_NORMAL)
+	dc:SetFont(rulerFont)
+	dc:SetTextForeground(wx.wxColour(60,60,60))
+	dc:SetPen(wx.wxPen(wx.wxColour(110,110,110),1,wx.wxPENSTYLE_SOLID))
+	-- pixel along the ruler of a paper position p (mm from the origin), and the visible range of p
+	local px,p0,p1
+	if horizontal then
+		px = function(p) return (ox + p/s - vp.xmin)/zoom end
+		p0 = (vp.xmin - ox)*s
+		p1 = p0 + cw*zoom*s
+		dc:DrawLine(0,h-1,w,h-1)
+	else
+		px = function(p) return ch - 1 - (oy - p/s - vp.ymin)/zoom end
+		p0 = (oy - (vp.ymin + (ch-1)*zoom))*s
+		p1 = (oy - vp.ymin)*s
+		dc:DrawLine(w-1,0,w-1,h)
+	end
+	for k = math.floor(p0/minor),math.ceil(p1/minor) do
+		local p = k*minor
+		local x = math.floor(px(p)+0.5)
+		local q = p/lab
+		local labelled = math.abs(q - math.floor(q+0.5)) < 1e-6
+		local half = not labelled and math.abs(2*q - math.floor(2*q+0.5)) < 1e-6
+		local len = labelled and 10 or half and 6 or 3
+		if horizontal then
+			dc:DrawLine(x,h-1-len,x,h-1)
+			if labelled then dc:DrawText(paper.label(p/unitMM),x+2,1) end
+		else
+			dc:DrawLine(w-1-len,x,w-1,x)
+			if labelled then dc:DrawRotatedText(paper.label(p/unitMM),1,x-2,90) end
+		end
+	end
+	-- The mouse position
+	local mx,my = cnvobj:getMouseOnCanvas()
+	if mx and mx >= 0 and my >= 0 and mx < cw and my < ch then
+		dc:SetPen(wx.wxPen(wx.wxColour(220,0,0),1,wx.wxPENSTYLE_SOLID))
+		if horizontal then
+			dc:DrawLine(mx,0,mx,h)
+		else
+			dc:DrawLine(0,my,w,my)
+		end
+	end
+	dc:delete()
+end
+
+-- Repaint the rulers when the view, the origin, the unit or the mouse changed
+local function updateRulers(force)
+	if not rulerTop or not rulerTop:IsShown() then return end
+	local vp = cnvobj.viewPort
+	local mx,my = cnvobj:getMouseOnCanvas()
+	local cw,ch = canvasSize()
+	local ox,oy = paper.origin(R.schematic())
+	local key = table.concat({vp.xmin,vp.ymin,vp.xmax,cw,ch,ox,oy,mx or "",my or "",rulerUnit(),paper.scale()},",")
+	if force or key ~= rulerState then
+		rulerState = key
+		rulerTop:Refresh(false)
+		rulerLeft:Refresh(false)
+	end
+end
+
+function showRulers(on)
+	if on == nil then
+		on = not rulerTop:IsShown()
+	end
+	R.config.rulers = R.config.rulers or {}
+	R.config.rulers.visible = on
+	rulerRow:Show(on)
+	rulerLeft:Show(on)
+	canvasPanel:Layout()
+	updateRulers(true)
+end
+
+local function setRulerUnit(u)
+	R.config.rulers = R.config.rulers or {}
+	R.config.rulers.unit = u
+	updateRulers(true)
+end
+
+-- The ruler origin at the top left corner of the selection (a sheet frame), or back at 0,0
+local function originAtSelection()
+	local sch = R.schematic()
+	if not sch then return end
+	local xmin,_,_,ymax = paper.bounds(editor.selection)
+	if not xmin then
+		return result(nil,"Select the item whose top left corner is to be the ruler origin (a sheet frame)")
+	end
+	paper.setOrigin(sch,xmin,ymax)
+	updateRulers(true)
+end
+
+local function originReset()
+	local sch = R.schematic()
+	if not sch then return end
+	paper.setOrigin(sch,nil)
+	updateRulers(true)
+end
+
+local function makeRulers()
+	rulerRow = wx.wxPanel(canvasPanel,wx.wxID_ANY)
+	local rs = wx.wxBoxSizer(wx.wxHORIZONTAL)
+	rulerCorner = wx.wxPanel(rulerRow,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(RULER,RULER))
+	rulerCorner:SetBackgroundColour(wx.wxColour(236,236,236))
+	rulerCorner:SetToolTip("Rulers: the position on paper from the ruler origin (View menu). Click: change the unit")
+	rulerTop = wx.wxPanel(rulerRow,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(-1,RULER))
+	rs:Add(rulerCorner,0)
+	rs:Add(rulerTop,1,wx.wxEXPAND)
+	rulerRow:SetSizer(rs)
+	rulerLeft = wx.wxPanel(canvasPanel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(RULER,-1))
+	rulerTop:SetBackgroundStyle(wx.wxBG_STYLE_PAINT)
+	rulerLeft:SetBackgroundStyle(wx.wxBG_STYLE_PAINT)
+	rulerTop:Connect(wx.wxEVT_PAINT,function() paintRuler(rulerTop,true) end)
+	rulerLeft:Connect(wx.wxEVT_PAINT,function() paintRuler(rulerLeft,false) end)
+	rulerCorner:Connect(wx.wxEVT_PAINT,function()
+		local dc = wx.wxPaintDC(rulerCorner)
+		rulerFont = rulerFont or wx.wxFont(7,wx.wxFONTFAMILY_SWISS,wx.wxFONTSTYLE_NORMAL,wx.wxFONTWEIGHT_NORMAL)
+		dc:SetFont(rulerFont)
+		local _,name = rulerUnit()
+		dc:DrawText(name,4,5)
+		dc:delete()
+	end)
+	rulerCorner:Connect(wx.wxEVT_LEFT_DOWN,function()
+		setRulerUnit(rulerUnit() == 1 and "inch" or "mm")
+		rulerCorner:Refresh()
+	end)
+end
+
+local function printToScale()
+	local sch = R.schematic()
+	if not sch then return end
+	local opts,warning = paper.printOptions(sch,cnvobj)
+	if warning then
+		local ans = wx.wxMessageBox(warning.."\n\nPrint anyway?","Print to scale",wx.wxYES_NO + wx.wxICON_WARNING,frame)
+		if ans ~= wx.wxYES then return end
+	end
+	guarded(cnvobj.doprint,cnvobj,"rigeda "..docName(sch),opts)
+end
+
 local function printDocument()
 	if not R.schematic() then return end
-	local s = wx.wxGetTextFromUser("Margins in mm: left right top bottom","Print","10 10 10 10",frame)
+	local s = wx.wxGetTextFromUser("Margins in mm: left right top bottom","Print fit to page","10 10 10 10",frame)
 	if s == "" then return end
 	local m = {}
 	for n in s:gmatch("%d+") do m[#m + 1] = tonumber(n) end
@@ -574,7 +752,8 @@ local function buildMenus()
 	menuBar:Append(file,"&File")
 	menus["&File"] = file
 	addMenuItem(file,"&Save",save,"Ctrl+S")
-	addMenuItem(file,"&Print...",printDocument,"Ctrl+P")
+	addMenuItem(file,"&Print to scale...",printToScale,"Ctrl+P")
+	addMenuItem(file,"Print &fit to page...",printDocument)
 	addMenuItem(file,"&Close document",closeDocument)
 	file:AppendSeparator()
 	fileInsert = file:GetMenuItemCount()
@@ -628,6 +807,12 @@ local function buildMenus()
 	addMenuItem(view,"Junctions: s&quares",function() setJunctions("RECT",3) end)
 	addMenuItem(view,"Junctions: &none",function() setJunctions("ELLIPSE",0) end)
 	view:AppendSeparator()
+	addMenuItem(view,"&Rulers",function() showRulers() end)
+	addMenuItem(view,"Ruler unit: &mm",function() setRulerUnit("mm") end)
+	addMenuItem(view,"Ruler unit: &inch",function() setRulerUnit("inch") end)
+	addMenuItem(view,"Ruler &origin at the selection's top left",originAtSelection)
+	addMenuItem(view,"Ruler origin &back to 0,0",originReset)
+	view:AppendSeparator()
 	addMenuItem(view,"Side &panel",function() showSidePanel() end)
 	addMenuItem(view,"Lua &terminal",showTerminal,"Ctrl+T")
 
@@ -653,7 +838,7 @@ local function buildToolbar()
 	toolSizer = wx.wxBoxSizer(wx.wxHORIZONTAL)
 	toolPanel:SetSizer(toolSizer)
 	toolButton("wxART_FILE_SAVE","Save the document (Ctrl+S)",save)
-	toolButton("wxART_PRINT","Print the document",printDocument)
+	toolButton("wxART_PRINT","Print to scale (Ctrl+P): the rulers' size on paper",printToScale)
 	separator()
 	toolButton("wxART_UNDO","Undo (Ctrl+Z)",function() editor.key("undo") end)
 	toolButton("wxART_REDO","Redo (Ctrl+Y)",function() editor.key("redo") end)
@@ -727,7 +912,16 @@ function build()
 	R.setCanvas(cnvobj)
 	editor.attach()
 	editor.showContextMenu = contextMenu
-	canvasPanel:GetSizer():Add(cnvobj.cnv,1,wx.wxEXPAND)
+	makeRulers()
+	local below = wx.wxBoxSizer(wx.wxHORIZONTAL)
+	below:Add(rulerLeft,0,wx.wxEXPAND)
+	below:Add(cnvobj.cnv,1,wx.wxEXPAND)
+	canvasPanel:GetSizer():Add(rulerRow,0,wx.wxEXPAND)
+	canvasPanel:GetSizer():Add(below,1,wx.wxEXPAND)
+	if R.config.rulers and R.config.rulers.visible == false then
+		rulerRow:Show(false)
+		rulerLeft:Show(false)
+	end
 	splitter:SetMinimumPaneSize(100)
 	splitter:SetSashGravity(1)
 	splitter:SplitVertically(canvasPanel,notebook,-300)
@@ -739,7 +933,7 @@ function build()
 	setBlockingVisible(cnvobj.viewOptions.showBlockingRect and true or false)
 
 	statusBar = frame:CreateStatusBar(2)
-	frame:SetStatusWidths({-1,180})
+	frame:SetStatusWidths({-1,300})
 
 	-- Clicking the canvas gives it the keyboard
 	R.addCanvasHook("MOUSECLICKPRE",function()
@@ -836,8 +1030,12 @@ function build()
 	local timer = wx.wxTimer(frame)
 	frame:Connect(wx.wxEVT_TIMER,function()
 		local x,y = cnvobj:sCoor2dCoor(cnvobj:getMouseOnCanvas())
-		statusBar:SetStatusText("X="..x..", Y="..y,1)
+		local px,py = paper.toPaper(R.schematic(),x,y)
+		local unitMM,unit = rulerUnit()
+		statusBar:SetStatusText("X="..x..", Y="..y.."   ("..paper.label(math.floor(px/unitMM*100+0.5)/100)..", "..
+			paper.label(math.floor(py/unitMM*100+0.5)/100).." "..unit..")",1)
 		updateTitle()
+		updateRulers()
 	end)
 	timer:Start(100)
 

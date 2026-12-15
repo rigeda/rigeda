@@ -28,6 +28,8 @@ defaults = {
 	text = {typeface = "Helvetica", size = 10},	-- the default text style of drawings
 	junction = {shape = "ELLIPSE", size = 3},	-- wire junctions: ELLIPSE (dots) or RECT (squares), size 0 for none
 	canvas = {width = 900, height = 600},
+	print = {mmPerUnit = 0.254, paper = "A4", landscape = true},	-- the scale on paper and the paper of Print to scale
+	rulers = {visible = true, unit = "mm"},		-- unit: mm or inch
 	defaults = {pathMode = "relative", componentMode = "linked"},	-- for libraries added to a project
 }
 

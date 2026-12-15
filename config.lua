@@ -28,6 +28,10 @@ return {
 	text = {typeface = "Helvetica", size = 10},				-- the default text style of drawings
 	junction = {shape = "ELLIPSE", size = 3},				-- wire junctions: ELLIPSE (dots) or RECT (squares), size 0: none
 	canvas = {width = 900, height = 600},
+	-- Paper: one database unit is mmPerUnit mm on paper (0.254: the 10 grid is 0.1 inch). The rulers and
+	-- File > Print to scale use it. paper: A0..A5, LETTER, LEGAL, TABLOID (the print dialog can change it)
+	print = {mmPerUnit = 0.254, paper = "A4", landscape = true},
+	rulers = {visible = true, unit = "mm"},				-- unit: mm or inch
 	defaults = {pathMode = "relative", componentMode = "linked"},	-- for libraries added to a project
 	-- trustedLibraries = {"C:/libs/mylib"},	-- folders whose library.lua (the library's code) runs without asking;
 	--											the libraries under the rigeda folder always run. The GUI asks and adds

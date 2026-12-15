@@ -538,3 +538,14 @@ meaning of a library lived outside the library (how could a plugin know what a g
   `R?`); Tools > Annotate numbers those without a number, Annotate all again renumbers all, Check references lists
   repeats; setting or pasting a reference another component has gives a warning.
 * `plugins/library` is gone.
+
+## 17. Paper size: rulers and printing to scale (Dec 2026)
+
+* A fixed scale: one database unit is `config.print.mmPerUnit` mm on paper (0.254: the 10 grid is 0.1 inch).
+* Rulers on the top and left of the canvas (mm or inch) read the position on paper from the ruler origin (0,0 or the
+  top left corner of a selection; saved in the schematic, `data.paper.origin`); y grows downwards as on paper.
+* File > Print to scale prints at that scale (lua-gl `doprint(name, {mmPerUnit=, area=, paper=, landscape=})`): the
+  ruler origin at the paper's top left corner, or the drawing centered; Print fit to page stays.
+* Decided with the user: **no sheet outline on the canvas**. Sheets (frames, title blocks) will be a library of sheet
+  shapes placed like components; setting the ruler origin on a sheet's corner lines the rulers and the print up with
+  it.

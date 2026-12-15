@@ -36,7 +36,14 @@ plugins' pages (Properties). It has:
 * **Edit > Attributes** (Ctrl+E): color, line width and style, fill and text size of the selected shapes, texts,
   labels and wires.
 * Net labels and schematic ports move with the wire or port they sit on when it is dragged.
-* **File**: save, print, close; the project manager adds its items.
+* **Rulers** along the top and left of the canvas show the position on paper, in mm or inches (View menu, or click
+  the corner), with the mouse marked; the status bar gives it too. One database unit is `print.mmPerUnit` mm on paper
+  (0.254 by default: the 10 grid is 0.1 inch, and zoom 1:1 is about real size on a usual screen). The rulers read 0
+  at the ruler origin: 0,0, or View > Ruler origin at the selection's top left (for example a sheet frame placed from
+  a library of sheet shapes). It is saved with the schematic.
+* **File**: save, Print to scale (Ctrl+P: the size the rulers show; with a ruler origin set, the origin goes to the
+  paper's top left corner, else the drawing is centered; a warning when it does not fit the paper of `print.paper`),
+  Print fit to page, close; the project manager adds its items.
 * **Plugins > Plugin manager** (also on the toolbar): the plugins of the configuration with their version, state
   (loaded, failed, disabled, not loaded) and description; the details (path, requires, settings, the error). Add a
   plugin folder, remove, move up or down (load order), enable or disable, edit the settings, load now.
