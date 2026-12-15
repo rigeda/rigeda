@@ -44,7 +44,7 @@ function P.libraries()
 		end
 	end
 	for _,spec in ipairs(settings.libraries or {}) do
-		local path = R.files.abs(spec.path,R.config._DIR)
+		local path = R.resolvePath(spec.path)
 		if not have[spec.name] and not have[path:lower()] and R.files.isDir(path) then
 			out[#out + 1] = {name = spec.name,path = path,inProject = false}
 		end

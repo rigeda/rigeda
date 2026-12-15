@@ -171,7 +171,7 @@ function loadNow(name)
 	if e.enabled == false then
 		return nil,name.." is disabled"
 	end
-	return R.plugins.loadOne(e,R.config._DIR)
+	return R.plugins.loadOne(e,R.resolvePath)
 end
 
 ------------------------------------------------------------------------------------------------------------------------

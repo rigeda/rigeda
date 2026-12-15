@@ -99,9 +99,25 @@ function saveUserConfig()
 	return data.save(file,t,"rigeda user configuration (the plugin list is written by the plugin manager)")
 end
 
+-- The absolute path of a path of the configuration (a plugin, a library): relative to the configuration file's
+-- folder, else to the application's folder (config._APPDIR) when it is there and not in the first
+function resolvePath(p)
+	if files.isAbs(p) then
+		return files.norm(p)
+	end
+	local first = files.abs(p,config._DIR)
+	if not files.exists(first) and config._APPDIR then
+		local other = files.abs(p,config._APPDIR)
+		if files.exists(other) then
+			return other
+		end
+	end
+	return first
+end
+
 -- Load the plugins of the configuration. Returns the array of "name: message" of the ones that failed
 function loadPlugins()
-	local failed = plugins.loadAll(config.plugins,config._DIR)
+	local failed = plugins.loadAll(config.plugins,resolvePath)
 	for _,f in pairs(failed) do
 		report("error","Plugin "..f)
 	end

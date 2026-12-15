@@ -62,7 +62,8 @@ local function loadChunk(name,path)
 	return res
 end
 
--- Load the plugins of the list (the configuration's plugins). Paths are relative to baseDir. Returns the array of
+-- Load the plugins of the list (the configuration's plugins). Paths are relative to baseDir (or baseDir is a function
+-- giving the absolute path of a path). Returns the array of
 -- "name: message" strings of the plugins that failed.
 function loadAll(list,baseDir)
 	local rigeda = require("rigeda")
@@ -77,7 +78,7 @@ function loadAll(list,baseDir)
 		else
 			entries[name] = entry
 			names[#names + 1] = name
-			local p,msg = loadChunk(name,files.abs(entry.path,baseDir))
+			local p,msg = loadChunk(name,type(baseDir) == "function" and baseDir(entry.path) or files.abs(entry.path,baseDir))
 			if p then
 				tabs[name] = p
 			else
@@ -153,7 +154,7 @@ function loadOne(entry,baseDir)
 	end
 	entries[name] = entry
 	errors[name] = nil
-	local p,msg = loadChunk(name,files.abs(entry.path,baseDir))
+	local p,msg = loadChunk(name,type(baseDir) == "function" and baseDir(entry.path) or files.abs(entry.path,baseDir))
 	if not p then
 		errors[name] = tostring(msg)
 		return nil,errors[name]

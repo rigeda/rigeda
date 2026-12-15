@@ -9,13 +9,19 @@ Lua 5.3 with wxLua, LuaTerminal, LuaLogging, lfs, tableUtils, submodsearcher and
 folders of this one).
 
 ```
-cd src
-lua main.lua [project folder]
+lua <rigeda folder>/src/main.lua [-c <config file>] [project folder]
 ```
 
-**The startup file is `config.lua`** in this folder (next to `src`): the plugins to load, in order, with their
-settings, then the colors, grid, text style and the defaults for new libraries. A user file `<home>/.rigeda/config.lua`
-overrides any of its keys; the plugin manager writes its plugin list there, so `config.lua` stays as shipped.
+**The startup file** (`config.lua`: the plugins to load, in order, with their settings, then the colors, grid, text
+style and the defaults for new libraries) is the first of:
+
+1. the file given with `-c`;
+2. `config.lua` in the folder rigeda is launched from;
+3. `config.lua` of this folder (next to `src`), the shipped one.
+
+Paths in it (plugins, libraries) are relative to its folder, else to this folder, so a config.lua of a work folder can
+name `plugins/library`. A user file `<home>/.rigeda/config.lua` overrides any of its keys; the plugin manager writes
+its plugin list there. The log, `rigeda.log`, is written in the launch folder.
 
 ## The main window
 
@@ -86,6 +92,8 @@ Double click a component in the project manager: it follows the mouse until you 
 cd test
 lua run.lua                      # headless tests of the core
 lua checkglobals.lua [luac]      # globals that would be nil inside the modules (luac: next to lua)
+cd ..
+luacheck src plugins tools test  # lint with .luacheckrc (B:\Tools\luacheck.exe)
 lua makelib.lua                  # remake the test library test/libs/basic
 ```
 
