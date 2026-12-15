@@ -6,6 +6,8 @@
 --   init(rigeda, settings)   called once all of its requires are initialized. settings is the entry's settings table
 -- Any other keys are the plugin's own API; other plugins and the Lua terminal reach it with rigeda.plugins.get(name).
 -- A plugin that fails (or whose requires fail) is reported and skipped; the others still load.
+-- A configuration entry is {name=, path=, settings=, enabled=}; enabled = false keeps it in the list without loading it.
+-- loadOne loads a plugin later (the plugin manager's "Load now"); describe lists the entries for the plugin manager.
 
 local loadfile = loadfile
 local xpcall = xpcall
@@ -71,6 +73,8 @@ function loadAll(list,baseDir)
 		local name = entryName(entry)
 		if entries[name] or tabs[name] then
 			errors[name] = "Listed twice in the configuration"
+		elseif entry.enabled == false then
+			entries[name] = entry
 		else
 			entries[name] = entry
 			names[#names + 1] = name
@@ -140,6 +144,40 @@ function loadAll(list,baseDir)
 	return failed
 end
 
+-- Load and initialize one plugin now (after startup): its requires must be loaded already. Returns the plugin or
+-- nil,msg
+function loadOne(entry,baseDir)
+	local rigeda = require("rigeda")
+	local name = entryName(entry)
+	if loaded[name] then
+		return loaded[name]
+	end
+	entries[name] = entry
+	errors[name] = nil
+	local p,msg = loadChunk(name,files.abs(entry.path,baseDir))
+	if not p then
+		errors[name] = tostring(msg)
+		return nil,errors[name]
+	end
+	for _,req in ipairs(p.requires or {}) do
+		if not loaded[req] then
+			errors[name] = "Requires "..req..", which is not loaded"
+			return nil,errors[name]
+		end
+	end
+	if type(p.init) == "function" then
+		local ok,err = xpcall(p.init,debug.traceback,rigeda,entry.settings or {})
+		if not ok then
+			errors[name] = "init failed: "..tostring(err)
+			rigeda.events.unsubscribeOwner(name)
+			return nil,errors[name]
+		end
+	end
+	loaded[name] = p
+	order[#order + 1] = name
+	return p
+end
+
 -- The plugin table of a loaded plugin, or nil,msg
 function get(name)
 	if loaded[name] then
@@ -148,20 +186,38 @@ function get(name)
 	return nil,errors[name] or ("No plugin named "..tostring(name))
 end
 
--- For display: {name=, path=, version=, description=, error=}
-function describe()
+-- The entries of a plugin list (default: the configuration's) for display, in their order:
+-- {name=, path=, enabled=, state=, version=, description=, requires=, error=, settings=, folder=}
+-- state: "loaded", "failed", "disabled" or "not loaded" (added or enabled since the start)
+function describe(list)
+	list = list or require("rigeda").config.plugins or {}
 	local out = {}
-	for name,entry in pairs(entries) do
+	for _,entry in ipairs(list) do
+		local name = entryName(entry)
 		local p = loaded[name]
+		local state
+		if p then
+			state = "loaded"
+		elseif errors[name] then
+			state = "failed"
+		elseif entry.enabled == false then
+			state = "disabled"
+		else
+			state = "not loaded"
+		end
 		out[#out + 1] = {
 			name = name,
 			path = entry.path,
-			version = p and p._VERSION or "",
-			description = p and p._DESCRIPTION or "",
+			enabled = entry.enabled ~= false,
+			state = state,
+			version = p and tostring(p._VERSION or "") or "",
+			description = p and tostring(p._DESCRIPTION or "") or "",
+			requires = p and p.requires or {},
 			error = errors[name],
+			settings = entry.settings,
+			folder = p and p._FOLDER,
 		}
 	end
-	table.sort(out,function(a,b) return a.name < b.name end)
 	return out
 end
 

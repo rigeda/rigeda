@@ -224,6 +224,79 @@ function Library:refresh()
 	self._comps = nil
 end
 
+-- Make a new component in the library: a folder with component.lua and the empty representation files.
+-- spec = {representations = {{name=, file=, abstracts=}, ...}, default=, ...any other manifest fields}; without
+-- representations it gets one drawing, symbol.dia. Returns the component or nil,msg
+function Library:newComponent(name,spec)
+	if type(name) ~= "string" or not name:match("^[%w_%-%.]+$") then
+		return nil,"A component name can have letters, digits, _ - and ."
+	end
+	local folder = files.join(self.folder,name)
+	if files.exists(folder) then
+		return nil,"There is already a "..name.." in "..self.name
+	end
+	local manifest = tu.copyTable(spec or {},{},true)
+	if type(manifest.representations) ~= "table" or #manifest.representations == 0 then
+		manifest.representations = {{name = "symbol",file = "symbol.dia"}}
+	end
+	manifest.default = manifest.default or manifest.representations[1].name
+	local ok,msg = files.mkdirs(folder)
+	if not ok then
+		return nil,msg
+	end
+	ok,msg = data.save(files.join(folder,"component.lua"),manifest,"rigeda component")
+	if not ok then
+		return nil,msg
+	end
+	for _,r in ipairs(manifest.representations) do
+		local f = files.join(folder,r.file)
+		if not files.isFile(f) then
+			if files.ext(r.file):lower() == "sch" then
+				ok,msg = data.save(f,require("rigeda.schematic").emptyFile(),"rigeda schematic")
+			else
+				ok,msg = files.writeFile(f,"")
+			end
+			if not ok then
+				return nil,msg
+			end
+		end
+	end
+	self:refresh()
+	return self:component(name)
+end
+
+-- Add a representation to a component: spec = {name=, file=, abstracts=}. The file is made empty if it is not there.
+-- Returns the representation or nil,msg
+function Component:addRepresentation(spec)
+	if type(spec) ~= "table" or type(spec.name) ~= "string" or type(spec.file) ~= "string" then
+		return nil,"addRepresentation needs {name=, file=}"
+	end
+	if self:representation(spec.name) then
+		return nil,self.name.." already has a representation "..spec.name
+	end
+	local m = self.manifest
+	if type(m.representations) ~= "table" then
+		m.representations = {}
+		for _,r in ipairs(self:representations()) do
+			m.representations[#m.representations + 1] = r.spec
+		end
+	end
+	m.representations[#m.representations + 1] = {name = spec.name,file = spec.file,abstracts = spec.abstracts}
+	local f = files.join(self.folder,spec.file)
+	if not files.isFile(f) then
+		local ok,msg = files.writeFile(f,"")
+		if not ok then
+			return nil,msg
+		end
+	end
+	local ok,msg = data.save(files.join(self.folder,"component.lua"),m,"rigeda component")
+	if not ok then
+		return nil,msg
+	end
+	self._reps = nil
+	return self:representation(spec.name)
+end
+
 -- The table returned by library.lua, or {}
 function Library:info()
 	return data.load(files.join(self.folder,"library.lua")) or {}

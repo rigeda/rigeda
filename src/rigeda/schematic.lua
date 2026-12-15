@@ -577,6 +577,7 @@ function open(rep,cnvobj,project)
 		nextId = t.nextId or 1,
 		dirty = false,
 		warnings = {},
+		kind = "schematic",
 	},R.meta.Schematic)
 	R.resetCanvas(cnvobj)
 	local objMap,connMap,portMap = {},{},{}	-- id in the file -> id on the canvas
@@ -650,6 +651,54 @@ function open(rep,cnvobj,project)
 		end
 		sch.warnings[#sch.warnings + 1] = "Updated from their libraries: "..table.concat(refs,", ")
 	end
+	return sch
+end
+
+-- Open a drawing representation (a .dia file: a symbol) for editing on the canvas cnvobj (which is reset). The
+-- returned object is a Schematic with kind "drawing": it has no instances, the drawing tools and undo work as in a
+-- schematic, and save writes the lua-gl drawing back to the file. Returns it or nil,msg
+function openDrawing(rep,cnvobj,project)
+	if rep:kind() ~= "drawing" then
+		return nil,rep.name.." of "..rep.component.name.." is not a drawing"
+	end
+	local str
+	if files.isFile(rep.file) then
+		local msg
+		str,msg = rep:read()
+		if not str then
+			return nil,msg
+		end
+	end
+	local sch = setmetatable({
+		kind = "drawing",
+		project = project,
+		component = rep.component,
+		representation = rep,
+		cnvobj = cnvobj,
+		insts = {},
+		data = {},
+		nextId = 1,
+		dirty = false,
+		warnings = {},
+		updated = {},
+	},R.meta.Schematic)
+	R.resetCanvas(cnvobj)
+	if str and str ~= "" then
+		local t = tu.s2tr(str)
+		if not t then
+			return nil,rep.file.." is not a lua-gl drawing"
+		end
+		if #(t.obj or {}) > 0 or #(t.conn or {}) > 0 then
+			local ok,msg = cnvobj:load(str,0,0,0,0)
+			if not ok then
+				return nil,"Cannot load "..rep.file..": "..tostring(msg)
+			end
+		end
+	end
+	sch.undo = undoM.new(cnvobj,function()
+		sch.dirty = true
+		R.events.emit("schematicChanged",sch)
+	end)
 	return sch
 end
 
@@ -778,6 +827,9 @@ end
 -- copied into the embedded folder first (once; Schematic:embed updates the copy).
 -- Returns the instance or nil,msg
 function Schematic:place(lib,comp,repName,x,y,interactive)
+	if self.kind == "drawing" then
+		return nil,"Components are placed in schematics, not in drawings"
+	end
 	local l,msg = self.project and self.project:library(lib)
 	if not l then
 		return nil,msg or "No project"
@@ -1068,6 +1120,9 @@ end
 -- schematic does not have yet are copied from the clip's schematic (or else from the library).
 -- Returns the array of new instances and the lua-gl items, or nil,msg
 function Schematic:paste(clip,x,y,interactive)
+	if self.kind == "drawing" and #clip.instances > 0 then
+		return nil,"Components cannot be pasted in a drawing"
+	end
 	for _,rec in ipairs(clip.instances) do
 		if rec.embedded then
 			local dst = files.join(self:embeddedFolder(),rec.lib,rec.comp)
@@ -1339,6 +1394,15 @@ end
 
 -- Write the schematic file. Returns true or nil,msg
 function Schematic:save()
+	if self.kind == "drawing" then
+		local ok,msg = files.writeFile(self.representation.file,self.cnvobj:save())
+		if not ok then
+			return nil,msg
+		end
+		self.dirty = false
+		R.events.emit("saved",self)
+		return true
+	end
 	local t = emptyFile()
 	t.drawing = self.cnvobj:save()
 	t.data = self.data

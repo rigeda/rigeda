@@ -1096,5 +1096,158 @@ test("properties plugin",function()
 	eq(PP.rows(r)[5].shown,true,"shown after opening")
 end)
 
+
+------------------------------------------------------------------------------------------------------------------------
+-- Drawing documents and the drawing tools
+
+test("drawing a symbol",function()
+	local prj = assert(rigeda.openProject(PRJ))
+	local own = prj:ownLibrary()
+	if own:component("buf") then
+		files.removeTree(files.join(own.folder,"buf"))
+		own:refresh()
+	end
+	local comp = assert(own:newComponent("buf",{description = "Buffer"}))
+	eq(names(comp:representations()),"symbol","new component has a symbol")
+	eq(comp.manifest.description,"Buffer","manifest fields kept")
+	check(not own:newComponent("buf"),"no second buf")
+	check(not own:newComponent("bad name"),"bad name refused")
+	local doc = assert(rigeda.openSchematic(comp:representation("symbol")))
+	eq(doc.kind,"drawing","a drawing document")
+	eq(#doc.cnvobj.drawn.obj,0,"empty")
+	check(not doc:place("basic","R",nil,0,0),"no components in a drawing")
+	editor.detach()
+	editor.attach()
+	-- a triangle of lines and a rectangle with the draw tool
+	assert(editor.startDraw("LINE"))
+	eq(editor.mode,"draw","draw mode")
+	local function line(x1,y1,x2,y2)
+		moveTo(x1,y1)
+		press(x1,y1) release(x1,y1)
+		moveTo(x2,y2)
+		press(x2,y2) release(x2,y2)
+	end
+	line(-20,-20,-20,20)
+	line(-20,20,20,0)
+	line(20,0,-20,-20)
+	eq(#doc.cnvobj.drawn.obj,3,"three lines")
+	eq(editor.mode,"draw","still in draw mode")
+	check(not editor.busy() or editor.mode == "draw","no operation left open")
+	editor.key("escape")
+	eq(editor.mode,"select","Esc leaves draw mode")
+	assert(editor.startDraw("RECT"))
+	line(100,100,140,120)
+	local rect = doc.cnvobj.drawn.obj[4]
+	eq(rect.shape,"RECT","rectangle")
+	eq(table.concat(rect.x,",")..";"..table.concat(rect.y,","),"100,140;100,120","rectangle corners")
+	-- arc: 4 points
+	assert(editor.startDraw("ARC"))
+	for _,p in ipairs{{200,100},{240,140},{240,120},{220,100}} do
+		moveTo(p[1],p[2])
+		press(p[1],p[2]) release(p[1],p[2])
+	end
+	eq(doc.cnvobj.drawn.obj[5].shape,"ARC","arc drawn")
+	eq(#doc.cnvobj.drawn.obj[5].x,4,"arc has 4 points")
+	editor.key("escape")
+	-- undo of a shape
+	doc:undoLast()
+	eq(#doc.cnvobj.drawn.obj,4,"arc undone")
+	-- select a plain shape, drag it, delete it
+	click(120,100)
+	eq(editor.selection[1] and editor.selection[1].kind,"object","a shape is selected")
+	press(120,100)
+	moveTo(150,100)
+	moveTo(160,100)
+	release(160,100)
+	eq(rect.x[1],140,"dragged")
+	editor.key("delete")
+	eq(#doc.cnvobj.drawn.obj,3,"deleted")
+	doc:undoLast()
+	eq(#doc.cnvobj.drawn.obj,4,"delete undone")
+	doc:undoLast()
+	eq(rect.x[1],100,"drag undone")
+	-- group
+	editor.select({{kind = "object",obj = doc.cnvobj.drawn.obj[1]},{kind = "object",obj = doc.cnvobj.drawn.obj[2]}})
+	check(editor.key("group"),"grouped")
+	check(doc.cnvobj.drawn.obj[1].group == doc.cnvobj.drawn.obj[2].group,"same group")
+	doc:undoLast()
+	check(not doc.cnvobj.drawn.obj[1].group,"group undone")
+	-- pins: on the line ends; the name counts up
+	check(not editor.startPin(""),"a pin needs a name")
+	assert(editor.startPin("IN1"))
+	click(-20,0)
+	click(-20,-20)
+	eq(#doc.cnvobj.drawn.port,2,"two pins")
+	eq(doc.cnvobj.drawn.port[1].name,"IN1","first pin name")
+	eq(doc.cnvobj.drawn.port[2].name,"IN2","next pin name counts up")
+	eq(doc.cnvobj.drawn.port[1].obj.shape,"LINE","pin on the line")
+	editor.key("escape")
+	assert(editor.startPin("OUT"))
+	click(60,0)	-- nothing there: a small square carries it
+	eq(doc.cnvobj.drawn.port[3].obj.shape,"FILLEDRECT","pin on a square")
+	doc:undoLast()
+	eq(#doc.cnvobj.drawn.port,2,"pin undone")
+	editor.key("escape")
+	-- the output pin on a line drawn for it
+	assert(editor.startDraw("LINE"))
+	line(20,0,40,0)
+	editor.key("escape")
+	assert(editor.startPin("OUT"))
+	click(40,0)
+	editor.key("escape")
+	-- texts: a property text and a plain one
+	assert(editor.startText("$(ref)"))
+	click(0,30)
+	assert(editor.startText("buf"))
+	click(-10,0)
+	local fmt,plain
+	for _,o in ipairs(doc.cnvobj.drawn.obj) do
+		if o.shape == "TEXT" then
+			if o.data.format then fmt = o else plain = o end
+		end
+	end
+	check(fmt and fmt.data.format == "$(ref)","property text in a drawing")
+	check(plain and plain.data.text == "buf" and not plain.data.format,"plain text")
+	check(doc.dirty,"dirty")
+	assert(doc:save())
+	check(not doc.dirty,"saved")
+	-- the saved symbol: ports with names, placed in a schematic
+	local rep = comp:representation("symbol")
+	eq(names(rep:ports()),"IN1,IN2,OUT","pins of the saved symbol")
+	local sch = freshSchematic("usebuf")
+	local b = assert(sch:place("proj","buf",nil,300,300))
+	eq(names(b:ports()),"IN1,IN2,OUT","instance ports")
+	b:setRef("B1")
+	eq(b:propertyTexts()[1].data.text,"B1","property text works")
+	-- a drawing opens again with its pins
+	doc = assert(rigeda.openSchematic(rep))
+	eq(#doc.cnvobj.drawn.port,3,"pins back")
+	eq(doc.cnvobj.drawn.port[3].name,"OUT","pin names back")
+	-- a representation added to a component
+	local r2 = assert(comp:addRepresentation{name = "iec",file = "iec.dia"})
+	eq(r2:kind(),"drawing","added representation")
+	eq(names(own:component("buf"):representations()),"symbol,iec","in the manifest")
+	check(not comp:addRepresentation{name = "iec",file = "x.dia"},"no second iec")
+end)
+
+test("wire routers",function()
+	local sch = freshSchematic("routers")
+	editor.detach()
+	editor.attach()
+	for _,r in ipairs{"manual","orthogonal","guided","auto"} do
+		editor.router = r
+		editor.key("wire")
+		local y = #sch.cnvobj.drawn.conn*40 + 400
+		moveTo(0,y)
+		press(0,y) release(0,y)
+		moveTo(100,y+20)
+		press(100,y+20) release(100,y+20)
+		mbutton(cv().MOUSE.BUTTON3,1,100,y+20) mbutton(cv().MOUSE.BUTTON3,0,100,y+20)
+		editor.key("escape")
+	end
+	editor.router = "manual"
+	eq(#sch.cnvobj.drawn.conn,4,"a wire with every router")
+end)
+
 print(string.format("\n%d passed, %d failed",passed,failed))
 os.exit(failed == 0 and 0 or 1)

@@ -4,7 +4,9 @@
 --   rigeda.loadConfig(file[, userFile])     the application configuration (rigeda.config)
 --   rigeda.loadPlugins()                    the plugins of the configuration; returns the failures
 --   rigeda.newProject(folder, name), rigeda.openProject(folder), rigeda.project()
---   rigeda.openSchematic(rep), rigeda.schematic()
+--   rigeda.openSchematic(rep), rigeda.schematic()   the open document: a schematic, or a drawing (a .dia
+--                                           representation such as a symbol) opened for editing (kind "drawing")
+--   rigeda.saveUserConfig()                 write the plugin list to the user configuration file
 --   rigeda.Project, Library, Component, Representation, Schematic, Instance, Port, Net
 --                                           the classes: every object finds the keys of its class table, so a
 --                                           plugin adds methods by adding keys (rigeda.Port.type = function...)
@@ -65,8 +67,37 @@ function loadConfig(file,userFile)
 	if not cfg then
 		return nil,msg
 	end
+	cfg._FILE = file
+	cfg._USERFILE = userFile
 	config = cfg
 	return cfg
+end
+
+-- Write the plugin list of the configuration (with the entries' enabled flags and settings) to the user configuration
+-- file, keeping its other keys. The application's config.lua is not changed. Returns true or nil,msg
+function saveUserConfig()
+	local file = config._USERFILE
+	if not file then
+		return nil,"There is no user configuration file"
+	end
+	local t = {}
+	if files.isFile(file) then
+		local msg
+		t,msg = data.load(file)
+		if not t then
+			return nil,msg
+		end
+	end
+	local list = {}
+	for i,e in ipairs(config.plugins or {}) do
+		list[i] = {name = e.name,path = e.path,settings = e.settings,enabled = e.enabled}
+	end
+	t.plugins = list
+	local ok,msg = files.mkdirs(files.dir(file))
+	if not ok then
+		return nil,msg
+	end
+	return data.save(file,t,"rigeda user configuration (the plugin list is written by the plugin manager)")
 end
 
 -- Load the plugins of the configuration. Returns the array of "name: message" of the ones that failed
@@ -247,7 +278,12 @@ function openSchematic(rep)
 		end
 	end
 	closeSchematic()
-	local sch,msg = schematicM.open(rep,canvas,currentProject)
+	local sch,msg
+	if rep:kind() == "drawing" then
+		sch,msg = schematicM.openDrawing(rep,canvas,currentProject)
+	else
+		sch,msg = schematicM.open(rep,canvas,currentProject)
+	end
 	if not sch then
 		return nil,msg
 	end

@@ -1,6 +1,7 @@
 -- Check the modules for globals used after "_ENV = M" that the module neither localized nor defined.
 -- Such a name is nil at run time. Usage (from test/): lua checkglobals.lua [luac path]
-local luac = arg[1] or "luac"
+-- Default: the luac next to the lua running this script
+local luac = arg[1] or ((arg[-1] or "lua"):gsub("lua([^/\\]*)$","luac%1"))
 local lfs = require("lfs")
 
 local function filesIn(dir,out)
@@ -37,6 +38,10 @@ for _,file in ipairs(list) do
 		local p = io.popen(cmd)
 		local listing = p:read("a")
 		p:close()
+		if not listing:find("main <",1,true) then
+			print("Cannot list "..file.." with "..luac..": give the path of luac as the argument")
+			os.exit(2)
+		end
 		local defined,used = {},{}
 		for line,op,name in listing:gmatch("%[(%d+)%]%s+(%u+)%s[^\n]-_ENV \"([^\"]+)\"") do
 			line = tonumber(line)

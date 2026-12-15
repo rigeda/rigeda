@@ -8,9 +8,16 @@
 --   editor.clipboard                the last copied clip (Schematic:copy); it stays when another schematic is opened
 --   editor.place(lib, comp, rep)    place interactively: the instance follows the mouse until a click
 --   editor.startLabel(name, kind)   the next click puts a label (kind "label") or a schematic port (kind "port")
+--   editor.startDraw(shape)         draw mode: each press starts a lua-gl shape (LINE, RECT, FILLEDRECT, BLOCKINGRECT,
+--                                   ELLIPSE, FILLEDELLIPSE, ARC, FILLEDARC), drawn with the next clicks
+--   editor.startText(text)          the next click puts a text (in a drawing, a text with $(...) is a property text)
+--   editor.startPin(name)           pin mode (drawings only): each click puts a port named name on the shape there (or
+--                                   on a small square when there is none); a name ending in a number counts up
+--   editor.router                   the wire router: "manual" (default), "orthogonal", "guided" or "auto"
 --   editor.selection                the selected items: {kind="instance", inst=} | {kind="text", obj=, inst=} |
---                                   {kind="label", obj=} | {kind="wire", conn=, seg=<index>}
---   editor.mode                     "select", "wire", "label"
+--                                   {kind="label", obj=} | {kind="wire", conn=, seg=<index>} |
+--                                   {kind="object", obj=} (a shape of no instance: drawings, notes on a schematic)
+--   editor.mode                     "select", "wire", "label", "draw", "text", "pin"
 --   editor.busy()                   true while an operation or a mode other than select is on
 --   editor.showContextMenu          set by the GUI: function(inst, items) to show the right click menu of an instance
 --
@@ -24,6 +31,7 @@ local type = type
 local table = table
 local math = math
 local tostring = tostring
+local tonumber = tonumber
 local require = require
 local pcall = pcall
 
@@ -36,6 +44,8 @@ local R = require("rigeda")
 selection = {}
 clipboard = nil
 mode = "select"
+router = "manual"
+drawShape = nil		-- the shape of draw mode
 showContextMenu = nil	-- set by the GUI
 local op		-- the operation in progress: {depth=, undoCount=, endOnRelease=, items=, onEnd=, rotatable=}
 local press	-- {x=, y=} where button 1 went down (select mode, no operation)
@@ -149,6 +159,12 @@ function hit(x,y)
 			end
 		end
 	end
+	-- A shape of no instance (drawings, notes on a schematic)
+	for _,o in ipairs(c:getObjFromXY(x,y) or {}) do
+		if not s:instanceOfObject(o) then
+			return {kind = "object",obj = o}
+		end
+	end
 	local insts = s:instances()
 	local margin = math.floor(math.min(c.grid.grid_x,c.grid.grid_y)/2)
 	for i = #insts,1,-1 do
@@ -188,6 +204,9 @@ local function selectionItems()
 		elseif s.kind == "wire" then
 			onlyTexts = false
 			segs[#segs + 1] = {conn = s.conn,seg = s.seg}
+		elseif s.kind == "object" then
+			onlyTexts = false
+			objs[#objs + 1] = s.obj
 		else
 			objs[#objs + 1] = s.obj
 		end
@@ -353,7 +372,94 @@ function setMode(m)
 	if op then abortOp() end
 	mode = m
 	labelSpec = nil
+	drawShape = nil
 	R.events.emit("editorMode",m)
+end
+
+local SHAPES = {LINE = true,RECT = true,FILLEDRECT = true,BLOCKINGRECT = true,ELLIPSE = true,FILLEDELLIPSE = true,
+	ARC = true,FILLEDARC = true}
+
+-- Draw mode for a lua-gl shape
+function startDraw(shape)
+	if not SHAPES[shape] then
+		return nil,"Not a shape: "..tostring(shape)
+	end
+	setMode("draw")
+	drawShape = shape
+	R.events.emit("editorMode","draw",shape)
+	return true
+end
+
+-- The next click puts a text
+function startText(text)
+	if type(text) ~= "string" or text == "" then
+		return nil,"No text"
+	end
+	setMode("text")
+	labelSpec = {name = text}
+	return true
+end
+
+-- Pin mode (drawings): each click puts a port named name
+function startPin(name)
+	local s = sch()
+	if not s or s.kind ~= "drawing" then
+		return nil,"Pins are put in drawings (symbols); a schematic has ports (P)"
+	end
+	if type(name) ~= "string" or name == "" then
+		return nil,"No pin name"
+	end
+	setMode("pin")
+	labelSpec = {name = name}
+	return true
+end
+
+-- The routers of a wire for the router choice (as in the lua-gl Demo)
+local ROUTERS = {manual = {0,2},orthogonal = {1,0},guided = {2,0},auto = {9,1}}
+local function drawWire(c)
+	local r = ROUTERS[router] or ROUTERS.manual
+	local rt = c.options.router[r[1]]
+	return c:drawConnector(nil,rt,r[2],rt,r[2])
+end
+
+-- Put a pin at x,y: a port on the shape there, or on a small square
+local function putPin(s,x,y)
+	local c = s.cnvobj
+	local name = labelSpec.name
+	local port
+	s.undo:group(function()
+		local target
+		for _,o in ipairs(c:getObjFromXY(x,y) or {}) do
+			if o.shape ~= "TEXT" then
+				target = o
+				break
+			end
+		end
+		if not target then
+			local snap = c.grid.snapGrid
+			c.grid.snapGrid = false
+			target = c:drawObj("FILLEDRECT",{{x = x-2,y = y-2},{x = x+2,y = y+2}})
+			c.grid.snapGrid = snap
+		end
+		if target then
+			port = c:addPort(x,y,target.id)
+			if port then
+				port.name = name
+			end
+		end
+	end)
+	if not port then
+		R.report("warning","Cannot put a pin at "..x..","..y)
+		return
+	end
+	-- The next name: count up a trailing number
+	local stem,num = name:match("^(.-)(%d+)$")
+	if num then
+		labelSpec.name = stem..(tonumber(num)+1)
+	end
+	R.events.emit("editorMode","pin",labelSpec.name)
+	s.dirty = true
+	c:refresh()
 end
 
 -- Place a component interactively. Returns the instance or nil,msg
@@ -392,7 +498,7 @@ local function copySelection()
 	for _,it in ipairs(selection) do
 		if it.kind == "instance" then
 			sel.instances[#sel.instances + 1] = it.inst
-		elseif it.kind == "label" then
+		elseif it.kind == "label" or it.kind == "object" then
 			sel.objects[#sel.objects + 1] = it.obj
 		elseif it.kind == "wire" then
 			sel.segments[#sel.segments + 1] = {conn = it.conn,seg = it.seg}
@@ -430,6 +536,8 @@ function paste()
 		for _,it in ipairs(items or {}) do
 			if it.id and type(it.data) == "table" and (it.data.label or it.data.hierPort) and cnv():checkObj(it) then
 				sel[#sel + 1] = {kind = "label",obj = it}
+			elseif it.id and cnv():checkObj(it) and not s:instanceOfObject(it) then
+				sel[#sel + 1] = {kind = "object",obj = it}
 			end
 		end
 		select(sel)
@@ -479,8 +587,10 @@ function key(name)
 			for _,it in ipairs(selection) do
 				if it.kind == "instance" then
 					s:remove(it.inst)
-				elseif it.kind == "label" then
-					c:removeObj(it.obj)
+				elseif it.kind == "label" or it.kind == "object" then
+					if c:checkObj(it.obj) then
+						c:removeObj(it.obj)
+					end
 				elseif it.kind == "text" and not indexOf({kind = "instance",inst = it.inst}) then
 					it.inst:removeText(it.obj)
 				elseif it.kind == "wire" then
@@ -494,6 +604,17 @@ function key(name)
 		selection = {}
 		changed()
 		c:refresh()
+		return true
+	elseif name == "group" then
+		local objs = {}
+		for _,it in ipairs(selection) do
+			if it.kind == "object" then
+				objs[#objs + 1] = it.obj
+			end
+		end
+		if op or #objs < 2 then return false end
+		s.cnvobj:groupObjects(objs)
+		s.cnvobj:refresh()
 		return true
 	elseif name == "copy" or name == "cut" then
 		if op or #selection == 0 then return false end
@@ -567,7 +688,34 @@ local function onButton(button,pressed,x,y,status)
 	if button ~= c.MOUSE.BUTTON1 then return end
 	if mode == "wire" then
 		if pressed == 1 then
-			track(function() return c:drawConnector() end)
+			track(function() return drawWire(c) end)
+		end
+		return
+	elseif mode == "draw" then
+		if pressed == 1 and drawShape then
+			local shape = drawShape
+			track(function() return c:drawObj(shape) end)
+		end
+		return
+	elseif mode == "text" then
+		if pressed == 1 and labelSpec then
+			local sx,sy = c:snap(x,y)
+			local text = labelSpec.name
+			local d = {text = text}
+			if s.kind == "drawing" and text:find("%$%(") then
+				d.format = text
+			end
+			local o = c:drawObj("TEXT",{{x = sx,y = sy}},d)
+			s.dirty = true
+			setMode("select")
+			if o then
+				select({{kind = "object",obj = o}})
+			end
+		end
+		return
+	elseif mode == "pin" then
+		if pressed == 1 and labelSpec then
+			putPin(s,c:snap(x,y))
 		end
 		return
 	elseif mode == "label" then
@@ -622,9 +770,10 @@ function attach()
 	R.addCanvasHook("MOUSECLICKPOST",onButton,"rigeda editor buttons")
 	R.addCanvasHook("MOUSEMOTION",onMotion,"rigeda editor motion")
 	local function reset()
-		op,press,labelSpec,skipRightRelease = nil,nil,nil,nil
+		op,press,labelSpec,skipRightRelease,drawShape = nil,nil,nil,nil,nil
 		mode = "select"
 		selection = {}
+		R.events.emit("editorMode","select")
 	end
 	R.events.subscribe("schematicOpened",reset,"editor")
 	R.events.subscribe("schematicClosed",reset,"editor")
@@ -633,7 +782,7 @@ end
 -- Forget the state (tests)
 function detach()
 	attached = nil
-	op,press,labelSpec,skipRightRelease = nil,nil,nil,nil
+	op,press,labelSpec,skipRightRelease,drawShape = nil,nil,nil,nil,nil
 	mode = "select"
 	selection = {}
 end
