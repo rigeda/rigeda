@@ -438,6 +438,9 @@ function openSchematic(rep)
 		report("warning",w)
 	end
 	currentSchematic = sch
+	if sch.kind ~= "drawing" then
+		sch:applyNetStyles()
+	end
 	canvas:refresh()
 	events.emit("schematicOpened",sch)
 	return sch

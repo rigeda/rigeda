@@ -1,7 +1,8 @@
 -- Projects, libraries, components and representations.
 --
 -- On disk:
---   <project>/project.lua                 {name=, libraries = {{name=, path=, pathMode=, componentMode=}, ...}, data=}
+--   <project>/project.lua                 {name=, libraries = {{name=, path=, pathMode=, componentMode=}, ...}, data=,
+--                                          netStyles= (see Schematic:applyNetStyles)}
 --   <library>/library.lua                 (optional) the library's code: what the library means (see below)
 --   <library>/<component>/component.lua   {representations = {{name=, file=, abstracts=}, ...}, default=, ...}
 --   <library>/<component>/*.dia           drawings (lua-gl save strings); *.sch schematics (see schematic.lua)
@@ -21,7 +22,7 @@
 --   netlist(comp, mode)    the netlist guidance of the component for a netlister mode ("ngspice"), see the netlister
 --   events = {<event name> = function(...)}   the events of the library's instances and of the schematics that use
 --                          the library (rigeda.lua); e.g. placed(sch, inst, info), contextMenu(inst, items),
---                          netsComputed(sch, nets)
+--                          netsComputed(sch, nets, buses)
 -- rigeda.libkit has helpers for library code (a standard reading of the component.lua fields).
 
 local setmetatable = setmetatable
@@ -486,6 +487,7 @@ function openProject(folder)
 		folder = folder,
 		name = t.name or files.name(folder),
 		data = t.data or {},
+		netStyles = t.netStyles,
 		libs = {},
 	},R.meta.Project)
 	prj.libs[1] = newLibrary(prj,{name = prj.name,path = "."},true)
@@ -599,7 +601,8 @@ function Project:save()
 		local l = self.libs[i]
 		libs[#libs + 1] = {name = l.name,path = l.storedPath,pathMode = l.pathMode,componentMode = l.componentMode}
 	end
-	return data.save(files.join(self.folder,PROJECTFILE),{name = self.name,libraries = libs,data = self.data},"rigeda project")
+	return data.save(files.join(self.folder,PROJECTFILE),{name = self.name,libraries = libs,data = self.data,netStyles = self.netStyles},
+		"rigeda project")
 end
 
 -- Make a component in the project library for a new schematic: <project>/<name>/component.lua and schematic.sch.

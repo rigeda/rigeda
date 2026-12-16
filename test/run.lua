@@ -680,6 +680,54 @@ test("buses",function()
 	sch.dirty = false
 end)
 
+test("net styles",function()
+	local sch,prj = freshSchematic("styles")
+	local c = sch.cnvobj
+	local r1 = assert(sch:place("basic","R",nil,100,200))
+	local x1,y1 = r1:port("A"):position()
+	assert(sch:wire{0,600,400,600})
+	assert(sch:wire{x1,600,x1,y1})
+	assert(sch:label("D[3:0]",380,600))
+	assert(sch:label("D1",x1,500))
+	local nets,buses = sch:nets()
+	local bus = buses[1]
+	local n1 = netOf(sch,r1,"A",nets)
+	local function styleOf(seg)
+		return c.styles and c.styles[seg]
+	end
+	-- the configuration's default: buses wider
+	local bs = styleOf(bus.segments[1])
+	check(bs and bs.width == 3,"the bus is drawn wider after the change")
+	check(not styleOf(n1.segments[1]),"the tap is not styled")
+	-- the project's rules replace the configuration's; attributes from the first rule giving them
+	prj.netStyles = {
+		{match = "D?",color = {255,0,0}},
+		{match = {"X","D*"},width = 2,color = {0,255,0}},
+		{bus = false,style = "dashed"},
+	}
+	sch:applyNetStyles()
+	local ts = styleOf(n1.segments[1])
+	check(ts and ts.color[1] == 255 and ts.width == 2 and ts.style == "DASHED","the tap: red (first rule), width 2, dashed")
+	bs = styleOf(bus.segments[1])
+	check(bs and bs.color[2] == 255 and bs.width == 2 and bs.style == nil,"the bus: D* only (D? and bus=false do not)")
+	check(styleOf(n1.segments[1]) == styleOf(n1.segments[#n1.segments]),"one attribute table for a net")
+	-- every change applies them again
+	prj.netStyles = {{match = "D2",width = 4}}
+	sch:renameLabel(sch:labels()[2].obj,"D[2]")
+	nets = sch:nets()
+	n1 = netOf(sch,r1,"A",nets)
+	ts = styleOf(n1.segments[1])
+	check(ts and ts.width == 4,"renaming the tap restyles it")
+	check(not styleOf(bus.segments[1]),"the bus has no rule now")
+	-- the styles are not saved
+	assert(sch:save())
+	local text = files.readFile(sch.representation.file)
+	check(not text:find("width=4",1,true) and not text:find("width = 4",1,true),"not in the file")
+	prj.netStyles = {}
+	sch:applyNetStyles()
+	check(c.styles == nil or next(c.styles) == nil,"no rules: no styles")
+end)
+
 test("editor mouse",function()
 	local sch = freshSchematic("mouse")
 	editor.detach()

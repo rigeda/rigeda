@@ -49,6 +49,10 @@ plugins' pages (Properties). It has:
   wire a bus. A wire drawn to a bus is a tap: a label on it (`D3`) picks the signal; without a label it carries the
   whole bus. Names join wherever they are. The netlister reports pins on a bus, nets with several names (written
   under the first) and names of different widths on one wire.
+* **View > Net styles** sets how wires look by the names of their nets: rules of names (globs: `D*`, `CLK?`), buses
+  only or plain nets only, and a color, line width and style (each from the first rule that gives it). They are the
+  project's (saved in project.lua), or else the application's (`netStyles` in config.lua: buses are drawn wider by
+  default). A wire's own attributes (Edit > Attributes) come first. Junctions grow with the widest wire at them.
 * **Rulers** along the top and left of the canvas show the position on paper, in mm or inches (View menu, or click
   the corner), with the mouse marked; the status bar gives it too. One database unit is `print.mmPerUnit` mm on paper
   (0.254 by default: the 10 grid is 0.1 inch, and zoom 1:1 is about real size on a usual screen). The rulers read 0

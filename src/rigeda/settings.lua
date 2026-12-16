@@ -36,6 +36,8 @@ defaults = {
 	-- or "none" (the pin goes on the shape clicked). onShape: a click on a shape puts the pin on it, no graphic
 	pin = {graphic = "line", length = 20, direction = "right", size = 2, onShape = false},
 	defaults = {pathMode = "relative", componentMode = "linked"},	-- for libraries added to a project
+	-- How wires look by the names of their nets (Schematic:applyNetStyles); a project's netStyles replace these
+	netStyles = {{bus = true, width = 3, color = {0, 70, 160}}},
 }
 
 local function isArray(t)

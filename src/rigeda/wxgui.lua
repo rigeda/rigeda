@@ -788,6 +788,196 @@ local function attributes()
 	dlg:Destroy()
 end
 
+-- The project's net style rules (Schematic:applyNetStyles): a list of rules, the selected one edited on the right
+local function netStyles()
+	local prj = R.project()
+	if not prj then
+		return result(nil,"Open a project first")
+	end
+	local schM = require("rigeda.schematic")
+	local rules = {}
+	for i,r in ipairs(schM.netStyleRules(prj)) do
+		rules[i] = {match = r.match,bus = r.bus,color = r.color,width = r.width,
+			style = r.style}
+	end
+	local STYLES = {{"None"},{"Solid","CONTINUOUS"},{"Dashed","DASHED"},{"Dotted","DOTTED"},{"Dash dot","DASH_DOT"},
+		{"Dash dot dot","DASH_DOT_DOT"}}
+	local KINDS = {{"Nets and buses",nil},{"Buses only",true},{"Plain nets only",false}}
+	local function matchText(r)
+		local m = r.match
+		if type(m) == "table" then
+			return table.concat(m," ")
+		end
+		return m or ""
+	end
+	local function summary(i,r)
+		local parts = {}
+		if r.bus == true then parts[#parts + 1] = "buses" elseif r.bus == false then parts[#parts + 1] = "nets" end
+		if r.color then parts[#parts + 1] = string.format("color %d,%d,%d",r.color[1],r.color[2],r.color[3]) end
+		if r.width then parts[#parts + 1] = "width "..r.width end
+		if r.style then parts[#parts + 1] = r.style:lower() end
+		local m = matchText(r)
+		return i..". "..(m ~= "" and m or "(every name)").."  -  "..table.concat(parts,", ")
+	end
+	local dlg = wx.wxDialog(frame,wx.wxID_ANY,"Net styles of "..prj.name,wx.wxDefaultPosition,wx.wxDefaultSize,
+		wx.wxDEFAULT_DIALOG_STYLE + wx.wxRESIZE_BORDER)
+	local list = wx.wxListBox(dlg,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(320,200))
+	local addB = wx.wxButton(dlg,wx.wxID_ANY,"Add")
+	local removeB = wx.wxButton(dlg,wx.wxID_ANY,"Remove")
+	local upB = wx.wxButton(dlg,wx.wxID_ANY,"Up")
+	local downB = wx.wxButton(dlg,wx.wxID_ANY,"Down")
+	local names = wx.wxTextCtrl(dlg,wx.wxID_ANY,"")
+	local kindLabels,styleLabels = {},{}
+	for i,k in ipairs(KINDS) do kindLabels[i] = k[1] end
+	for i,s in ipairs(STYLES) do styleLabels[i] = s[1] end
+	local kind = wx.wxChoice(dlg,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,kindLabels)
+	local colorOn = wx.wxCheckBox(dlg,wx.wxID_ANY,"Color")
+	local colorB = wx.wxButton(dlg,wx.wxID_ANY,"Choose...")
+	local width = wx.wxSpinCtrl(dlg,wx.wxID_ANY,"0",wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxSP_ARROW_KEYS,0,20,0)
+	local style = wx.wxChoice(dlg,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,styleLabels)
+	-- (editing a rule unticks it: the edited rules become the project's)
+	local defaultB = wx.wxCheckBox(dlg,wx.wxID_ANY,"Use the application's rules instead (config netStyles)")
+	defaultB:SetValue(prj.netStyles == nil)
+	local current		-- the index of the rule being edited
+	local loading		-- true while the fields are being filled (their events change nothing)
+	local function refreshList()
+		list:Clear()
+		for i,r in ipairs(rules) do
+			list:Append(summary(i,r))
+		end
+		if current then
+			list:SetSelection(current-1)
+		end
+	end
+	local function load()
+		loading = true
+		local r = current and rules[current]
+		for _,w in ipairs{names,kind,colorOn,colorB,width,style,removeB,upB,downB} do
+			w:Enable(r ~= nil)
+		end
+		names:SetValue(r and matchText(r) or "")
+		kind:SetSelection(r and (r.bus == true and 1 or r.bus == false and 2 or 0) or 0)
+		colorOn:SetValue(r and r.color ~= nil or false)
+		colorB:SetBackgroundColour(r and r.color and wx.wxColour(r.color[1],r.color[2],r.color[3]) or wx.wxNullColour)
+		width:SetValue(r and r.width or 0)
+		local si = 0
+		for i,s in ipairs(STYLES) do
+			if r and s[2] == r.style then si = i - 1 end
+		end
+		style:SetSelection(si)
+		loading = false
+	end
+	local function store()
+		local r = current and rules[current]
+		if loading or not r then return end
+		defaultB:SetValue(false)
+		local m = {}
+		for g in names:GetValue():gmatch("%S+") do m[#m + 1] = g end
+		r.match = #m == 1 and m[1] or (#m > 1 and m or nil)
+		r.bus = KINDS[kind:GetSelection()+1][2]
+		if not colorOn:GetValue() then r.color = nil end
+		r.width = width:GetValue() > 0 and width:GetValue() or nil
+		r.style = STYLES[style:GetSelection()+1][2]
+		list:SetString(current-1,summary(current,r))
+	end
+	local function select(i)
+		current = i
+		refreshList()
+		load()
+	end
+	list:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED,function()
+		local i = list:GetSelection()
+		current = i >= 0 and i + 1 or nil
+		load()
+	end)
+	names:Connect(wx.wxEVT_COMMAND_TEXT_UPDATED,store)
+	kind:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,store)
+	style:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,store)
+	width:Connect(wx.wxEVT_COMMAND_SPINCTRL_UPDATED,store)
+	colorOn:Connect(wx.wxEVT_COMMAND_CHECKBOX_CLICKED,store)
+	colorB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
+		local r = current and rules[current]
+		if not r then return end
+		local cd = wx.wxColourDialog(dlg)
+		if cd:ShowModal() == wx.wxID_OK then
+			local c = cd:GetColourData():GetColour()
+			r.color = {c:Red(),c:Green(),c:Blue()}
+			colorOn:SetValue(true)
+			colorB:SetBackgroundColour(c)
+			defaultB:SetValue(false)
+			list:SetString(current-1,summary(current,r))
+		end
+		cd:Destroy()
+	end)
+	addB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
+		rules[#rules + 1] = {match = "*",width = 2}
+		defaultB:SetValue(false)
+		select(#rules)
+	end)
+	removeB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
+		if not current then return end
+		table.remove(rules,current)
+		defaultB:SetValue(false)
+		select(#rules > 0 and math.min(current,#rules) or nil)
+	end)
+	local function move(d)
+		local j = current and current + d
+		if not j or j < 1 or j > #rules then return end
+		rules[current],rules[j] = rules[j],rules[current]
+		defaultB:SetValue(false)
+		select(j)
+	end
+	upB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function() move(-1) end)
+	downB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function() move(1) end)
+
+	local buttons = wx.wxBoxSizer(wx.wxVERTICAL)
+	for _,b in ipairs{addB,removeB,upB,downB} do
+		buttons:Add(b,0,wx.wxEXPAND + wx.wxBOTTOM,4)
+	end
+	local top = wx.wxBoxSizer(wx.wxHORIZONTAL)
+	top:Add(list,1,wx.wxEXPAND)
+	top:Add(buttons,0,wx.wxLEFT,8)
+	local grid = wx.wxFlexGridSizer(0,2,4,8)
+	grid:AddGrowableCol(1)
+	local colorRow = wx.wxBoxSizer(wx.wxHORIZONTAL)
+	colorRow:Add(colorOn,0,wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT,8)
+	colorRow:Add(colorB,0)
+	for _,row in ipairs{{"Names",names},{"Applies to",kind},{"",colorRow},{"Line width (0: none)",width},
+			{"Line style",style}} do
+		grid:Add(wx.wxStaticText(dlg,wx.wxID_ANY,row[1]),0,wx.wxALIGN_CENTER_VERTICAL)
+		grid:Add(row[2],0,wx.wxEXPAND)
+	end
+	local s = wx.wxBoxSizer(wx.wxVERTICAL)
+	s:Add(top,1,wx.wxEXPAND + wx.wxALL,8)
+	s:Add(grid,0,wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT,8)
+	s:Add(wx.wxStaticText(dlg,wx.wxID_ANY,"Names: globs separated by spaces (* any text, ? one character; empty: "..
+		"every name).\nEach of color, width and style comes from the first rule that matches and gives it.\n"..
+		"A wire's own attributes (Edit > Attributes) come before its net style."),0,wx.wxALL,8)
+	s:Add(defaultB,0,wx.wxLEFT + wx.wxRIGHT,8)
+	s:Add(dlg:CreateButtonSizer(wx.wxOK + wx.wxCANCEL),0,wx.wxEXPAND + wx.wxALL,8)
+	dlg:SetSizerAndFit(s)
+	select(#rules > 0 and 1 or nil)
+	if dlg:ShowModal() == wx.wxID_OK then
+		local old = prj.netStyles
+		if defaultB:GetValue() then
+			prj.netStyles = nil
+		else
+			prj.netStyles = rules
+		end
+		local ok,msg = prj:save()
+		if not ok then
+			prj.netStyles = old
+			result(nil,"Could not save the project: "..tostring(msg))
+		end
+		local sch = R.schematic()
+		if sch and sch.kind ~= "drawing" then
+			sch:applyNetStyles()
+			cnvobj:refresh()
+		end
+	end
+	dlg:Destroy()
+end
+
 local function setJunctions(shape,size)
 	R.config.junction = {shape = shape,size = size}
 	R.applyColors(cnvobj)
@@ -926,6 +1116,7 @@ local function buildMenus()
 	addMenuItem(view,"Junctions: &dots",function() setJunctions("ELLIPSE",3) end)
 	addMenuItem(view,"Junctions: s&quares",function() setJunctions("RECT",3) end)
 	addMenuItem(view,"Junctions: &none",function() setJunctions("ELLIPSE",0) end)
+	addMenuItem(view,"Net s&tyles...",netStyles)
 	view:AppendSeparator()
 	addMenuItem(view,"&Rulers",function() showRulers() end)
 	addMenuItem(view,"Ruler unit: &mm",function() setRulerUnit("mm") end)

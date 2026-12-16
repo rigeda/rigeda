@@ -703,6 +703,9 @@ function open(rep,cnvobj,project,read)
 	-- Undo starts now: what follows (updating linked instances) is part of opening
 	sch.undo = undoM.new(cnvobj,function()
 		sch.dirty = true
+		if R.schematic() == sch then
+			sch:applyNetStyles()
+		end
 		R.events.emit("schematicChanged",sch)
 	end)
 	sch.updated = {}
@@ -2321,6 +2324,114 @@ function Schematic:nets()
 	-- Plugins can name the nets labels do not name (a ground symbol), or add properties
 	R.events.emit("netsComputed",self,nets,buses)
 	return nets,buses
+end
+
+-- Net styles (doc/Plan.md 19): how wires look, from the names of their nets. The rules are the project's
+-- (project.lua netStyles) or else the configuration's (config.netStyles), an array of
+--   {match = <glob or array of globs>, bus = <true: buses only, false: plain nets only>, color = {r,g,b},
+--    width = <line width>, style = "CONTINUOUS" | "DASHED" | "DOTTED" | "DASH_DOT" | "DASH_DOT_DOT"}
+-- A rule applies to a net or a bus when one of its globs (* any text, ? one character; no match: every name) matches
+-- one of its names (a net's: its signals and its name; a bus's: its names) and bus allows it. Each attribute comes
+-- from the first rule that applies and gives it. The styles are only display (lua-gl setStyle): a wire's own
+-- attributes (Edit > Attributes) come first.
+
+-- The net style rules for a project (default: the current one)
+function netStyleRules(prj)
+	prj = prj or R.project()
+	return (prj and prj.netStyles) or R.config.netStyles or {}
+end
+
+local globCache = {}
+local function globPattern(g)
+	if not globCache[g] then
+		globCache[g] = "^"..g:gsub("[%^%$%(%)%%%.%[%]%+%-]","%%%0"):gsub("%*",".*"):gsub("%?",".").."$"
+	end
+	return globCache[g]
+end
+
+local STYLES = {CONTINUOUS = true,DASHED = true,DOTTED = true,DASH_DOT = true,DASH_DOT_DOT = true}
+
+-- The attributes the rules give a net or bus with names (bus: true for a bus), or nil. cache: key -> attributes
+local function styleFor(rules,names,bus,cache)
+	local hit = {}
+	for i,r in ipairs(rules) do
+		if type(r) == "table" and (r.bus == nil or (r.bus and true or false) == bus) then
+			local globs = r.match
+			if type(globs) == "string" then
+				globs = {globs}
+			end
+			local ok = globs == nil
+			for _,g in ipairs(globs or {}) do
+				for _,n in ipairs(names) do
+					if type(g) == "string" and n:match(globPattern(g)) then
+						ok = true
+						break
+					end
+				end
+				if ok then break end
+			end
+			if ok then
+				hit[#hit + 1] = i
+			end
+		end
+	end
+	if #hit == 0 then
+		return nil
+	end
+	local key = table.concat(hit,",")
+	if cache[key] == nil then
+		local a = {}
+		for _,i in ipairs(hit) do
+			local r = rules[i]
+			if a.color == nil and type(r.color) == "table" and #r.color == 3 then
+				a.color = r.color
+			end
+			if a.width == nil and tonumber(r.width) and tonumber(r.width) > 0 then
+				a.width = tonumber(r.width)
+			end
+			if a.style == nil and type(r.style) == "string" and STYLES[r.style:upper()] then
+				a.style = r.style:upper()
+			end
+		end
+		cache[key] = next(a) and a or false
+	end
+	return cache[key] or nil
+end
+
+-- Give the wires of the schematic the looks of the net style rules (nets, buses: from Schematic:nets() when not
+-- given). The canvas is refreshed by the caller
+function Schematic:applyNetStyles(nets,buses)
+	local cnvobj = self.cnvobj
+	cnvobj:clearStyles()
+	local rules = netStyleRules(self.project)
+	if #rules == 0 then
+		return
+	end
+	if not nets then
+		nets,buses = self:nets()
+	end
+	local cache = {}
+	local function apply(item,names,bus)
+		local a = styleFor(rules,names,bus,cache)
+		if a then
+			for _,s in ipairs(item.segments or {}) do
+				cnvobj:setStyle(s,a)
+			end
+		end
+	end
+	for _,n in ipairs(nets) do
+		local names = {}
+		for _,l in ipairs(n.labels) do
+			names[#names + 1] = l
+		end
+		if n.properties.name and not tu.inArray(names,n.properties.name) then
+			names[#names + 1] = tostring(n.properties.name)
+		end
+		apply(n,names,false)
+	end
+	for _,b in ipairs(buses or {}) do
+		apply(b,b.names,true)
+	end
 end
 
 -- Write the schematic file. Returns true or nil,msg. sch.modified becomes now, then "saving"(sch) is sent (so a
