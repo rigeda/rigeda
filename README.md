@@ -116,6 +116,11 @@ drawing tools. Put pins with the pin tool (Draw > Pins): click on a line end, th
 with `$(ref)` or `$(NAME)` shows the reference or a property. Save. For a block of the project: put its ports (P) in its schematic, save, then right click the component in
 the project manager, Make a symbol for the schematic: a box with a pin for each port, which you can change.
 
+To edit a library itself, right click it in the project manager > Edit the library as a project (or open its folder
+with Open project): a library folder opens as a project whose own library is the library. Its project.lua is written
+only if you add a library to it. The basic and sheets libraries are made by `tools/makebasic.lua` and
+`tools/makesheets.lua`: running those again overwrites hand edits.
+
 ## Editing
 
 Double click a component in the project manager: it follows the mouse until you click. On the canvas:

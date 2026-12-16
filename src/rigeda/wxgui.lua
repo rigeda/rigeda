@@ -781,7 +781,7 @@ local function buildMenus()
 	menuBar:Append(drawMenu,"&Draw")
 	menus["&Draw"] = drawMenu
 	addMenuItem(drawMenu,"&Select   (Esc)",function() editor.setMode("select") syncModes() end)
-	addMenuItem(drawMenu,"&Wire   (W)",function() editor.key("wire") canvasFocus() syncModes() end)
+	addMenuItem(drawMenu,"&Wire (connector)   (W)",function() editor.key("wire") canvasFocus() syncModes() end)
 	addMenuItem(drawMenu,"Net &label...   (L)",function() addLabel("label") end)
 	addMenuItem(drawMenu,"Schematic &port...   (P)",function() addLabel("port") end)
 	drawMenu:AppendSeparator()
@@ -851,7 +851,7 @@ local function buildToolbar()
 	toolButton("wxART_LIST_VIEW","Attributes of the selected items: color, line, fill, text size (Ctrl+E)",attributes)
 	separator()
 	modeButton("select","Select (Esc)","select",nil,function() editor.setMode("select") end)
-	modeButton("connector","Wire (W)","wire",nil,function() editor.key("wire") end)
+	modeButton("wire","Draw a wire (connector) (W)","wire",nil,function() editor.key("wire") end)
 	local choices = {"manual","orthogonal","guided","auto"}
 	local routerChoice = wx.wxChoice(toolPanel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,
 		{"Manual","Manual orthogonal","Guided orthogonal","Auto router"})

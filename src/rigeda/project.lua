@@ -5,7 +5,8 @@
 --   <library>/library.lua                 (optional) the library's code: what the library means (see below)
 --   <library>/<component>/component.lua   {representations = {{name=, file=, abstracts=}, ...}, default=, ...}
 --   <library>/<component>/*.dia           drawings (lua-gl save strings); *.sch schematics (see schematic.lua)
--- The project folder is itself a library (named after the project), always linked.
+-- The project folder is itself a library (named after the project), always linked. A library folder without a
+-- project.lua opens as a project as well, to edit the library (openProject).
 -- A component.lua without a representations list gets one representation per .dia and .sch file, named after the
 -- file without its extension.
 -- component.lua, project.lua and schematics are data: they run without globals.
@@ -442,10 +443,30 @@ function newProject(folder,name)
 	return openProject(folder)
 end
 
--- Open the project in folder. Returns the project or nil,msg
+-- A library folder: it has a library.lua or a component (a folder with a component.lua)
+local function isLibraryFolder(folder)
+	if files.isFile(files.join(folder,"library.lua")) then
+		return true
+	end
+	for _,d in ipairs(files.list(folder,"directory")) do
+		if files.isFile(files.join(folder,d,"component.lua")) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Open the project in folder. Returns the project or nil,msg.
+-- A library folder without a project.lua opens as a project too (to edit the library): its name is the folder's, it
+-- has no other libraries, and project.lua is written only when the project is saved (a library is added to it)
 function openProject(folder)
 	folder = files.abs(folder)
-	local t,msg = data.load(files.join(folder,PROJECTFILE))
+	local t,msg
+	if not files.isFile(files.join(folder,PROJECTFILE)) and files.isDir(folder) and isLibraryFolder(folder) then
+		t = {name = files.name(folder),libraries = {}}
+	else
+		t,msg = data.load(files.join(folder,PROJECTFILE))
+	end
 	if not t then
 		return nil,"Not a project: "..msg
 	end

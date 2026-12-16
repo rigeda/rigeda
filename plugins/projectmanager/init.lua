@@ -1,6 +1,7 @@
 -- Project manager plugin: a window of its own with the project and its libraries.
 --
---  * New and open projects; the project's components (its schematics and blocks) and their representations: open a
+--  * New and open projects (a library folder opens as a project too: right click a library > Edit the library as a
+--    project); the project's components (its schematics and blocks) and their representations: open a
 --    schematic, or open a drawing (a symbol) to edit it with the drawing tools of the main window.
 --  * The libraries of the project, with how they are kept (linked or embedded, relative or absolute path): add,
 --    change, remove. The libraries of the settings that the project does not have yet are offered: placing from one
@@ -639,8 +640,17 @@ local function buildWindow()
 	end
 	local function openProject()
 		if not wxgui.askSave() then return end
-		local f = chooseFolder("Project folder")
+		local f = chooseFolder("Project folder (or a library folder, to edit the library)")
 		if f then result(R.openProject(f)) end
+	end
+	-- Open a library (of the project or offered) as the project, to edit its components and drawings
+	local function editLibrary(l)
+		if not wxgui.askSave() then return end
+		local q = "Open the library "..l.name.." as the project, to edit it?\n"..l.path..
+			"\n(The current project closes; open it again afterwards.)"
+		if wx.wxMessageBox(q,"Project manager",wx.wxYES_NO,frame) == wx.wxYES then
+			result(R.openProject(l.path))
+		end
 	end
 	local function addLibrary()
 		local prj = R.project()
@@ -693,6 +703,10 @@ local function buildWindow()
 		local prj = R.project()
 		if d.kind == "library" then
 			local lib = d.lib.library
+			if not (lib and lib.isProject) then
+				item("Edit the library as a project",function() editLibrary(d.lib) end)
+				menu:AppendSeparator()
+			end
 			if lib and lib.isProject then
 				item("New schematic...",newSchematic)
 				item("New component...",function() newComponent(lib.name) end)
@@ -760,7 +774,7 @@ local function buildWindow()
 	end
 
 	tool("wxART_NEW","New project",newProject)
-	tool("wxART_FILE_OPEN","Open project",openProject)
+	tool("wxART_FILE_OPEN","Open a project, or a library folder to edit the library",openProject)
 	tool("wxART_ADD_BOOKMARK","Add a library to the project",addLibrary)
 	bar:Add(wx.wxStaticLine(panel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxLI_VERTICAL),0,wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT,3)
 	tool("wxART_NEW_DIR","New schematic in the project",newSchematic)
