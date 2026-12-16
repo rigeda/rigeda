@@ -353,7 +353,7 @@ function Instance:addText(format,x,y)
 		objs[#objs + 1] = o.id
 		setObjs(self,objs)
 		if #shapes > 0 then
-			cnvobj:groupObjects({shapes[1],o})
+			cnvobj:groupObjects({o},shapes[1])	-- at the top of the instance's group tree
 		end
 		sch.dirty = true
 		R.events.emit("propertyTextsChanged",self)
@@ -1005,8 +1005,8 @@ local function fillFromLoad(sch,rec,items,parsed,nPorts,fit)
 		rec.ports[k] = {name = p.name or p.id,id = cnvobj.drawn.port[nPorts + k].id}
 	end
 	rec.fit = fit
-	if #objs > 1 and not objs[1].group then
-		cnvobj:groupObjects(objs)
+	if #objs > 1 then
+		cnvobj:groupObjects(objs)	-- the drawing's own groups become sub groups (nothing changes if it is one group)
 	end
 end
 
@@ -1154,8 +1154,27 @@ function Schematic:update(inst)
 		for i,e in ipairs(parsed.order) do
 			e.item.order = i
 		end
+		local function prune(node)
+			local out = {}
+			for _,m in ipairs(node) do
+				if m.id then
+					if not drop[m] then
+						out[#out + 1] = m
+					end
+				else
+					local sub = prune(m)
+					if #sub > 0 then
+						out[#out + 1] = sub
+					end
+				end
+			end
+			return out
+		end
 		for k,g in ipairs(parsed.group or {}) do
 			parsed.group[k] = filter(g)
+			if g.tree then
+				parsed.group[k].tree = prune(g.tree)
+			end
 			for _,o in ipairs(parsed.group[k]) do
 				o.group = parsed.group[k]
 			end
@@ -1209,11 +1228,20 @@ function Schematic:update(inst)
 			for _,id in ipairs(rec.objs) do
 				objs[#objs + 1] = cnvobj:getObjFromID(id)
 			end
+			local first = objs[1]
 			for _,o in ipairs(kept) do
 				rec.objs[#rec.objs + 1] = o.id
 				objs[#objs + 1] = o
+				-- out of what is left of the old group
+				while o.group do
+					cnvobj:ungroupObjects(o)
+				end
 			end
-			cnvobj:groupObjects(objs)
+			if first and first.group then
+				cnvobj:groupObjects(kept,first)		-- at the top of the instance's group tree
+			else
+				cnvobj:groupObjects(objs)
+			end
 		end
 		local new = {objs = rec.objs,conns = rec.conns,portIds = rec.ports,fit = fit,hash = hash(str)}
 		setFields(new)
@@ -1606,6 +1634,16 @@ local function portTextPlace(port)
 	return port.x+4,port.y+4
 end
 
+-- Group the object o with member: o joins the group node member is in, or a new group of the two
+local function joinGroupOf(c,o,member)
+	if member.group then
+		local path = c:getGroupPath(member)
+		c:groupObjects({o},path[#path-1])
+	else
+		c:groupObjects({member,o})
+	end
+end
+
 -- Put the name text of port (grouped with its graphic). Returns the text
 local function addPortText(self,port)
 	local c = self.cnvobj
@@ -1615,7 +1653,7 @@ local function addPortText(self,port)
 	local t = c:drawObj("TEXT",{{x = tx,y = ty}},{text = port.name,portName = true})
 	c.grid.snapGrid = snap
 	if t and port.obj then
-		c:groupObjects({port.obj,t})
+		joinGroupOf(c,t,port.obj)
 	end
 	return t
 end
@@ -1764,7 +1802,7 @@ function Schematic:changePortGraphic(port,spec)
 		end
 		if text then
 			-- the name text stays (also when it was the carrier: an old port label) and joins the new graphic
-			c:groupObjects({g,text})
+			joinGroupOf(c,g,text)
 		elseif not hidden then
 			addPortText(self,np)
 		end

@@ -19,8 +19,11 @@
 --                                   clicked); a name ending in a number counts up. R turns the pin line
 --   editor.pinSettings()            the pin graphic settings, with their defaults; editor.turnPin() turns the line
 --   editor.router                   the wire router: "manual" (default), "orthogonal", "guided" or "auto"
---   editor.selection                the selected items: {kind="instance", inst=} | {kind="text", obj=, inst=} |
---                                   {kind="label", obj=} | {kind="wire", conn=, seg=<index>} |
+--   editor.selection                the selected items: {kind="instance", inst=} | {kind="text", obj=, inst=} (a
+--                                   property text) | {kind="part", obj=, inst=} (another shape of an instance) |
+--                                   {kind="group", node=, inst=} (a node of a group tree: a sub group of an instance,
+--                                   or a group of shapes of no instance) | {kind="label", obj=} |
+--                                   {kind="wire", conn=, seg=<index>} |
 --                                   {kind="object", obj=} (a shape of no instance: drawings, notes on a schematic)
 --   editor.startMove(kind)          the move ("move": wires stay, connections break) or drag ("drag": wires follow)
 --                                   tool: the selection, or each item clicked, follows the mouse until a click
@@ -28,8 +31,10 @@
 --   editor.busy()                   true while an operation or a mode other than select is on
 --   editor.showContextMenu          set by the GUI: function(inst, items) to show the right click menu of an instance
 --
--- Mouse in select mode: a click selects what is under the mouse (Ctrl adds or removes); pressing on the selection and
--- moving drags it (wires stay connected; a property text or label alone moves by itself); releasing drops it.
+-- Mouse in select mode: a click selects what is under the mouse: the whole of its group (an instance is a group);
+-- clicking again on the selection selects the next part down the group tree toward the shape clicked (a sub group,
+-- then the shape), and a click on the deepest part comes back to the whole. Ctrl adds or removes. Pressing on the
+-- selection and moving drags exactly what is selected (wires stay connected); releasing drops it.
 -- During a drag or a placement, rotate and flip turn the items around the mouse.
 
 local ipairs = ipairs
@@ -79,8 +84,61 @@ local function same(a,b)
 		return a.inst == b.inst
 	elseif a.kind == "wire" then
 		return a.conn == b.conn and a.seg == b.seg
+	elseif a.kind == "group" then
+		return a.node == b.node
 	end
 	return a.obj == b.obj
+end
+
+-- The lua-gl objects of a selection item (none for a wire)
+local function itemObjects(it)
+	if it.kind == "instance" then
+		return it.inst:shapes()
+	elseif it.kind == "group" then
+		return cnv():getNodeObjects(it.node)
+	elseif it.obj then
+		return {it.obj}
+	end
+	return {}
+end
+
+-- The node of a group tree that a selection item is (an instance: the top of its group)
+local function itemNode(it)
+	if it.kind == "group" then
+		return it.node
+	elseif it.kind == "instance" then
+		local first = it.inst:shapes()[1]
+		return first and cnv():getGroupPath(first)[1]
+	end
+	return it.obj
+end
+
+local function isLabel(o)
+	return o.shape == "TEXT" and type(o.data) == "table" and (o.data.label or o.data.hierPort) and true
+end
+
+-- The selection item of a node of a group tree (or of an object of no group)
+local function itemOf(node)
+	local s,c = sch(),cnv()
+	local leaf = node.id and node or c:getNodeObjects(node)[1]
+	if not leaf then return end
+	local inst = s:instanceOfObject(leaf)
+	if inst then
+		if node == c:getGroupPath(leaf)[1] then
+			return {kind = "instance",inst = inst}
+		elseif not node.id then
+			return {kind = "group",node = node,inst = inst}
+		elseif node.shape == "TEXT" and type(node.data) == "table" and node.data.format then
+			return {kind = "text",obj = node,inst = inst}
+		end
+		return {kind = "part",obj = node,inst = inst}
+	end
+	if not node.id then
+		return {kind = "group",node = node}
+	elseif isLabel(node) then
+		return {kind = "label",obj = node}
+	end
+	return {kind = "object",obj = node}
 end
 
 local function indexOf(item)
@@ -98,17 +156,15 @@ function highlight()
 	c:clearHighlights()
 	local color = R.config.colors.selection
 	for _,s in ipairs(selection) do
-		if s.kind == "instance" then
-			for _,o in ipairs(s.inst:shapes()) do
-				c:highlight(o,color)
-			end
-		elseif s.kind == "wire" then
+		if s.kind == "wire" then
 			local seg = s.conn.segments[s.seg]
 			if seg then
 				c:highlight(seg,color)
 			end
 		else
-			c:highlight(s.obj,color)
+			for _,o in ipairs(itemObjects(s)) do
+				c:highlight(o,color)
+			end
 		end
 	end
 	c:refresh()
@@ -140,6 +196,10 @@ local function validate()
 			ok = s.inst:alive() and s.inst.schematic == sch()
 		elseif s.kind == "wire" then
 			ok = c and c:checkConn(s.conn) and s.conn.segments[s.seg] ~= nil
+		elseif s.kind == "group" then
+			-- the node must still be in its group tree
+			local leaf = c and c:getNodeObjects(s.node)[1]
+			ok = leaf and c:checkObj(leaf) and tu.inArray(c:getGroupPath(leaf),s.node) and true
 		else
 			ok = c and c:checkObj(s.obj)
 		end
@@ -151,25 +211,24 @@ local function validate()
 	changed()
 end
 
--- What is at x,y: a text (label or property text), else an instance, else a wire segment. nil if nothing
+-- What a first click at x,y selects: the top of the group tree of the shape there (texts first, blocking rectangles
+-- last): an instance, a group, a label, a shape; else an instance (inside its body), else a wire segment. The item
+-- has leaf = the shape clicked (further clicks walk down the group tree to it). nil if nothing
 function hit(x,y)
 	local s,c = sch(),cnv()
 	if not s then return end
+	local best,rank
 	for _,o in ipairs(c:getObjFromXY(x,y) or {}) do
-		if o.shape == "TEXT" and type(o.data) == "table" then
-			if o.data.label or o.data.hierPort then
-				return {kind = "label",obj = o}
-			end
-			local inst = s:instanceOfObject(o)
-			if inst then
-				return {kind = "text",obj = o,inst = inst}
-			end
+		local r = o.shape == "TEXT" and 1 or o.shape == "BLOCKINGRECT" and 3 or 2
+		if not best or r < rank then
+			best,rank = o,r
 		end
 	end
-	-- A shape of no instance (drawings, notes on a schematic)
-	for _,o in ipairs(c:getObjFromXY(x,y) or {}) do
-		if not s:instanceOfObject(o) then
-			return {kind = "object",obj = o}
+	if best then
+		local it = itemOf(c:getGroupPath(best)[1])
+		if it then
+			it.leaf = best
+			return it
 		end
 	end
 	local insts = s:instances()
@@ -219,12 +278,24 @@ function itemsInRect(x1,y1,x2,y2)
 			out[#out + 1] = {kind = "instance",inst = inst}
 		end
 	end
-	for _,o in ipairs(c:getObjinRect(x1,y1,x2,y2,true) or {}) do
+	local found = c:getObjinRect(x1,y1,x2,y2,true) or {}
+	local inRect,seen = {},{}
+	for _,o in ipairs(found) do
+		inRect[o] = true
+	end
+	for _,o in ipairs(found) do
 		if not s:instanceOfObject(o) then
-			if o.shape == "TEXT" and type(o.data) == "table" and (o.data.label or o.data.hierPort) then
-				out[#out + 1] = {kind = "label",obj = o}
-			else
-				out[#out + 1] = {kind = "object",obj = o}
+			-- the whole group when all of it is inside, else the shape
+			local node = c:getGroupPath(o)[1]
+			for _,m in ipairs(c:getNodeObjects(node)) do
+				if not inRect[m] then
+					node = o
+					break
+				end
+			end
+			if not seen[node] then
+				seen[node] = true
+				out[#out + 1] = itemOf(node)
 			end
 		end
 	end
@@ -242,26 +313,50 @@ end
 -- Operations
 
 -- The lua-gl items of the selection: objects (instance shapes, texts) and segments {conn=, seg=}
+-- (exactly the objects of the selected items: they move without the rest of their groups). onlyTexts: true when all
+-- are texts without ports (nothing to keep connected)
 local function selectionItems()
 	local objs,segs = {},{}
 	local onlyTexts = true
+	local seen = {}
 	for _,s in ipairs(selection) do
-		if s.kind == "instance" then
-			onlyTexts = false
-			for _,o in ipairs(s.inst:shapes()) do
-				objs[#objs + 1] = o
-			end
-		elseif s.kind == "wire" then
+		if s.kind == "wire" then
 			onlyTexts = false
 			segs[#segs + 1] = {conn = s.conn,seg = s.seg}
-		elseif s.kind == "object" then
-			onlyTexts = false
-			objs[#objs + 1] = s.obj
 		else
-			objs[#objs + 1] = s.obj
+			for _,o in ipairs(itemObjects(s)) do
+				if not seen[o] then
+					seen[o] = true
+					objs[#objs + 1] = o
+					if o.shape ~= "TEXT" or #(o.port or {}) > 0 then
+						onlyTexts = false
+					end
+				end
+			end
 		end
 	end
 	return objs,segs,onlyTexts and #objs > 0
+end
+
+-- Drag the items (only them: not the rest of their groups)
+local function dragItems(c,items)
+	return c:drag(items,nil,nil,nil,nil,nil,nil,true)
+end
+
+-- The selected item that holds what the hit h is on (its shape, else the same item)
+local function containing(h)
+	for _,it in ipairs(selection) do
+		if same(it,h) then
+			return it
+		end
+		if h.leaf and it.kind ~= "wire" then
+			for _,o in ipairs(itemObjects(it)) do
+				if o == h.leaf then
+					return it
+				end
+			end
+		end
+	end
 end
 
 local function luaglOp()
@@ -464,7 +559,7 @@ local function startDrag(from)
 		elseif #objs == 0 then
 			return c:dragSegment(segs)
 		end
-		return c:drag(items)
+		return dragItems(c,items)
 	end,{endOnRelease = true,items = items,beforeEnd = #follow > 0 and function() moveFollowers(follow) end or nil})
 	-- lua-gl moves from where the mouse is now: count the movement from where the button went down
 	local lop = op and luaglOp()
@@ -492,11 +587,11 @@ local function startMoveOp(kind)
 		if onlyTexts then
 			return c:move(objs,nil,nil,true)
 		elseif kind == "move" then
-			return c:move(items)
+			return c:move(items,nil,nil,true)
 		elseif #objs == 0 then
 			return c:dragSegment(segs)
 		end
-		return c:drag(items)
+		return dragItems(c,items)
 	end,{items = items,beforeEnd = #follow > 0 and function() moveFollowers(follow) end or nil})
 	return op ~= nil
 end
@@ -522,7 +617,7 @@ local function turnSelection(para)
 	local cx,cy = c:snap(math.floor((x1+x2)/2),math.floor((y1+y2)/2))
 	local items = {}
 	for _,o in ipairs(objs) do items[#items + 1] = o end
-	track(function() return c:drag(items) end,{items = items})
+	track(function() return dragItems(c,items) end,{items = items})
 	if not op then return false end
 	local lop = luaglOp()
 	turnOp(para,cx,cy)
@@ -664,10 +759,12 @@ function selectedPorts()
 	local out = {}
 	if not s then return out end
 	for _,it in ipairs(selection) do
-		if (it.kind == "object" or it.kind == "label") and it.obj then
-			for _,p in ipairs(s:portsOf(it.obj)) do
-				if not tu.inArray(out,p) then
-					out[#out + 1] = p
+		if not it.inst and it.kind ~= "wire" then
+			for _,o in ipairs(itemObjects(it)) do
+				for _,p in ipairs(s:portsOf(o)) do
+					if not tu.inArray(out,p) then
+						out[#out + 1] = p
+					end
 				end
 			end
 		end
@@ -735,6 +832,10 @@ function attributeItems()
 			out[#out + 1] = {conn = s.conn,seg = s.seg}
 		elseif s.obj then
 			out[#out + 1] = s.obj
+		elseif s.kind == "group" then
+			for _,o in ipairs(itemObjects(s)) do
+				out[#out + 1] = o
+			end
 		end
 	end
 	return out
@@ -782,6 +883,10 @@ local function copySelection()
 			sel.instances[#sel.instances + 1] = it.inst
 		elseif it.kind == "label" or it.kind == "object" then
 			sel.objects[#sel.objects + 1] = it.obj
+		elseif it.kind == "group" and not it.inst then
+			for _,o in ipairs(itemObjects(it)) do
+				sel.objects[#sel.objects + 1] = o
+			end
 		elseif it.kind == "wire" then
 			sel.segments[#sel.segments + 1] = {conn = it.conn,seg = it.seg}
 		end
@@ -876,15 +981,20 @@ function key(name)
 	elseif name == "delete" then
 		if op or #selection == 0 then return false end
 		local c = s.cnvobj
+		local parts
 		s.undo:group(function()
 			local segs = {}
 			for _,it in ipairs(selection) do
 				if it.kind == "instance" then
 					s:remove(it.inst)
-				elseif it.kind == "label" or it.kind == "object" then
-					if c:checkObj(it.obj) then
-						c:removeObj(it.obj)
+				elseif it.kind == "label" or it.kind == "object" or (it.kind == "group" and not it.inst) then
+					for _,o in ipairs(itemObjects(it)) do
+						if c:checkObj(o) then
+							c:removeObj(o)
+						end
 					end
+				elseif it.kind == "part" or it.kind == "group" then
+					parts = true
 				elseif it.kind == "text" and not indexOf({kind = "instance",inst = it.inst}) then
 					it.inst:removeText(it.obj)
 				elseif it.kind == "wire" then
@@ -895,20 +1005,49 @@ function key(name)
 				s:removeSegments(segs)
 			end
 		end)
+		if parts then
+			R.report("warning","The shapes of a component go with the component: select the whole component to delete it")
+		end
 		selection = {}
 		changed()
 		c:refresh()
 		return true
 	elseif name == "group" then
-		local objs = {}
+		-- shapes and groups of no instance: they become the members of a new group (groups nest)
+		local items = {}
 		for _,it in ipairs(selection) do
-			if it.kind == "object" then
-				objs[#objs + 1] = it.obj
+			if it.kind == "object" or (it.kind == "group" and not it.inst) then
+				items[#items + 1] = it.node or it.obj
 			end
 		end
-		if op or #objs < 2 then return false end
-		s.cnvobj:groupObjects(objs)
-		s.cnvobj:refresh()
+		if op or #items < 2 then return false end
+		local c = s.cnvobj
+		c:groupObjects(items)
+		local first = items[1].id and items[1] or c:getNodeObjects(items[1])[1]
+		select({itemOf(c:getGroupPath(first)[1])})
+		c:refresh()
+		return true
+	elseif name == "ungroup" then
+		-- the selected groups (of no instance) lose their top level
+		if op then return false end
+		local c = s.cnvobj
+		local sel = {}
+		for _,it in ipairs(selection) do
+			local first = it.kind == "group" and not it.inst and c:getNodeObjects(it.node)[1]
+			if first and c:getGroupPath(first)[1] == it.node then
+				local members = {}
+				for _,m in ipairs(it.node) do
+					members[#members + 1] = m
+				end
+				c:ungroupObjects(first)
+				for _,m in ipairs(members) do
+					sel[#sel + 1] = itemOf(m)
+				end
+			end
+		end
+		if #sel == 0 then return false end
+		select(sel)
+		c:refresh()
 		return true
 	elseif name == "copy" or name == "cut" then
 		if op or #selection == 0 then return false end
@@ -1000,7 +1139,7 @@ local function onButton(button,pressed,x,y,status)
 				return
 			end
 			local h = hit(x,y)
-			if h and (h.kind == "instance" or h.kind == "text") and showContextMenu then
+			if h and h.inst and showContextMenu then
 				local item = {kind = "instance",inst = h.inst}
 				if not indexOf(item) then
 					select({item})
@@ -1066,7 +1205,7 @@ local function onButton(button,pressed,x,y,status)
 		if pressed == 1 then
 			local h = hit(x,y)
 			if h then
-				if not indexOf(h) then
+				if not containing(h) then
 					select({h})
 				end
 				startMoveOp(mode)
@@ -1076,6 +1215,7 @@ local function onButton(button,pressed,x,y,status)
 	end
 	if pressed == 1 then
 		local h = hit(x,y)
+		local cycle
 		if status.ctrl then
 			if h then
 				local i = indexOf(h)
@@ -1088,13 +1228,24 @@ local function onButton(button,pressed,x,y,status)
 			end
 		elseif not h then
 			clearSelection()
-		elseif not indexOf(h) then
-			select({h})
+		else
+			-- on the selection: a drag moves it, a click (released without moving) goes down the group tree
+			cycle = containing(h)
+			if not cycle then
+				select({h})
+			end
 		end
 		-- On an item a press starts a drag (on moving); on empty space it starts a selection rectangle (Ctrl adds to
 		-- the selection)
-		press = {x = x,y = y,band = not h,add = status.ctrl and true or false}
+		press = {x = x,y = y,band = not h,add = status.ctrl and true or false,hit = h,cycle = cycle}
 	else
+		if press and press.cycle and press.hit.leaf then
+			local node = itemNode(press.cycle)
+			local it = node and itemOf(c:nextGroupNode(node,press.hit.leaf))
+			if it then
+				select({it})
+			end
+		end
 		if press and press.band and c.rubberBand then
 			local rb = c.rubberBand
 			c.rubberBand = nil

@@ -139,7 +139,7 @@ end
 local function current()
 	local editor = require("rigeda.editor")
 	for _,s in ipairs(editor.selection) do
-		if (s.kind == "instance" or s.kind == "text") and s.inst:alive() then
+		if s.inst and s.inst:alive() then
 			return s.inst
 		end
 	end

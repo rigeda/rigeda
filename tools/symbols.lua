@@ -14,6 +14,7 @@
 --   texts = {{x,y,format}, ...},             property texts (data.format)
 --   labels = {{x,y,text}, ...},              fixed texts
 -- }
+-- The graphics (all but the property texts) are grouped, and that group with the property texts.
 
 local M = {}
 
@@ -62,6 +63,22 @@ function M.canvas(spec)
 	end
 	for _,t in ipairs(spec.labels or {}) do
 		add(c:drawObj("TEXT",{{x = t[1],y = t[2]}},{text = t[3]}))
+	end
+	-- The groups: the graphics (shapes, pins, blocking rectangles, fixed texts) in a group, which is grouped with the
+	-- property texts: a click selects the whole, the next one the graphics or the property text clicked
+	local graphics,texts = {},{}
+	for _,o in ipairs(c.drawn.obj) do
+		if o.shape == "TEXT" and o.data and o.data.format then
+			texts[#texts + 1] = o
+		else
+			graphics[#graphics + 1] = o
+		end
+	end
+	if #graphics > 1 then
+		c:groupObjects(graphics)
+	end
+	if #graphics > 0 and #texts > 0 then
+		c:groupObjects({graphics[1],table.unpack(texts)})
 	end
 	return c
 end

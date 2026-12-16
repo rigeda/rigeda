@@ -856,6 +856,7 @@ local function buildMenus()
 	addMenuItem(edit,"Flip &horizontally   (H)",function() editor.key("flipH") end)
 	addMenuItem(edit,"Flip &vertically   (V)",function() editor.key("flipV") end)
 	addMenuItem(edit,"&Group shapes   (Ctrl+G)",function() editor.key("group") end)
+	addMenuItem(edit,"&Ungroup   (Ctrl+Shift+G)",function() editor.key("ungroup") end)
 	addMenuItem(edit,"&Attributes...   (Ctrl+E)",attributes)
 	edit:AppendSeparator()
 	addMenuItem(edit,"Pin: show or hide the &name",function() result(editor.showPinNames()) end)
@@ -1068,6 +1069,9 @@ function build()
 				return
 			end
 			name = CTRLKEYS[k]
+			if name == "group" and event:ShiftDown() then
+				name = "ungroup"
+			end
 		elseif k == string.byte("R") and event:ShiftDown() then
 			name = "rotateBack"
 		elseif k == string.byte("L") then

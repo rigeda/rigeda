@@ -648,7 +648,9 @@ test("editor mouse",function()
 	local tx,ty = t.x[1],t.y[1]
 	click(700,500)
 	click(tx+2,ty+2)
-	eq(editor.selection[1] and editor.selection[1].kind,"text","property text selected")
+	eq(editor.selection[1] and editor.selection[1].kind,"instance","a first click on the text selects the instance")
+	click(tx+2,ty+2)
+	eq(editor.selection[1] and editor.selection[1].kind,"text","the second one the property text")
 	press(tx+2,ty+2)
 	moveTo(tx+12,ty+2)
 	moveTo(tx+42,ty+22)
@@ -2201,6 +2203,108 @@ test("selection rectangle",function()
 	moveTo(100,-40)
 	release(100,-40)
 	eq(c.rubberBand,nil,"no rectangle when dragging")
+	sch.dirty = false
+end)
+
+test("clicks walk down the group tree",function()
+	local sch = freshSchematic("tree")
+	editor.detach()
+	editor.attach()
+	local c = sch.cnvobj
+	local r = assert(sch:place("std","R",nil,100,0))
+	-- the library symbol: {graphics group, property texts}
+	local any = r:shapes()[1]
+	local top = c:getGroupPath(any)[1]
+	local graphics
+	for _,m in ipairs(top) do
+		if not m.id then graphics = m end
+	end
+	check(graphics,"the instance's group has the graphics as a sub group")
+	local t = r:propertyTexts()[1]
+	local line
+	for _,o in ipairs(c:getNodeObjects(graphics)) do
+		if o.shape == "LINE" and not line then line = o end
+	end
+	local tx,ty = t.x[1]+2,t.y[1]+2
+	local lx,ly = math.floor((line.x[1]+line.x[2])/2),math.floor((line.y[1]+line.y[2])/2)
+	local function sel() return editor.selection[1] or {} end
+	-- on the text: whole, text, whole
+	click(tx,ty)
+	eq(sel().kind,"instance","first click: the whole component")
+	click(tx,ty)
+	eq(sel().kind,"text","second click on the text: the text")
+	eq(sel().obj,t,"that text")
+	click(tx,ty)
+	eq(sel().kind,"instance","third click on the text: the whole again")
+	-- on the graphics: the graphics group, then the shape, then the whole
+	click(lx,ly)
+	eq(sel().kind,"group","second click on a shape: the graphics group")
+	eq(sel().node,graphics,"that group")
+	click(lx,ly)
+	eq(sel().kind,"part","third click: the shape")
+	eq(sel().obj,line,"that shape")
+	click(lx,ly)
+	eq(sel().kind,"instance","fourth click: the whole")
+	-- a click on the graphics after the text: the whole
+	click(tx,ty)
+	eq(sel().kind,"text","the text again")
+	click(lx,ly)
+	eq(sel().kind,"instance","from the text to the graphics: the whole")
+	-- drag the graphics group: the texts stay
+	click(lx,ly)
+	eq(sel().kind,"group","graphics selected")
+	local t0 = t.x[1]..","..t.y[1]
+	local l0 = line.x[1]
+	press(lx,ly)
+	moveTo(lx+20,ly)
+	moveTo(lx+40,ly)
+	release(lx+40,ly)
+	eq(line.x[1]-l0,40,"the graphics moved")
+	eq(t.x[1]..","..t.y[1],t0,"the texts stayed")
+	sch:undoLast()
+	eq(line.x[1],l0,"undone")
+	-- a new property text joins the top of the tree
+	local nt = assert(r:addText("$(VALUE)",300,300))
+	eq(#c:getGroupPath(nt),2,"a new property text is at the top level")
+	-- right click on a part still gives the component's menu
+	local shown
+	editor.showContextMenu = function(inst) shown = inst end
+	rclick(lx,ly)
+	eq(shown,r,"context menu of the component")
+	editor.showContextMenu = nil
+	-- deleting a part alone is refused
+	click(700,500)
+	click(lx,ly)
+	click(lx,ly)
+	click(lx,ly)
+	eq(sel().kind,"part","a shape of the component")
+	editor.key("delete")
+	check(c:checkObj(line),"the shape of a component is not deleted alone")
+	-- shapes of no instance: group, nest, click down, ungroup
+	click(700,500)
+	local a = c:drawObj("LINE",{{x = 500,y = 0},{x = 560,y = 0}})
+	local b = c:drawObj("LINE",{{x = 500,y = 40},{x = 560,y = 40}})
+	local n = c:drawObj("TEXT",{{x = 500,y = 80}},{text = "note"})
+	editor.select({{kind = "object",obj = a},{kind = "object",obj = b}})
+	check(editor.key("group"),"group two lines")
+	eq(sel().kind,"group","the new group is selected")
+	editor.select({sel(),{kind = "object",obj = n}})
+	check(editor.key("group"),"group the group with a text")
+	local root = c:getGroupPath(a)[1]
+	eq(#root,2,"two members: the lines' group and the text")
+	click(700,500)
+	click(530,0)
+	eq(sel().node,root,"first click: the whole")
+	click(530,0)
+	eq(sel().kind,"group","second click: the lines")
+	click(530,0)
+	eq(sel().obj,a,"third click: the line")
+	click(700,500)
+	click(530,0)
+	check(editor.key("ungroup"),"ungroup")
+	eq(#editor.selection,2,"the members are selected")
+	eq(n.group,nil,"the text has no group")
+	check(a.group and a.group == b.group,"the lines are still a group")
 	sch.dirty = false
 end)
 

@@ -111,6 +111,15 @@ function bounds(items)
 			end
 		elseif it.obj then
 			obj(it.obj)
+		elseif it.node then
+			local function walk(n)
+				if n.id then
+					obj(n)
+				else
+					for _,m in ipairs(n) do walk(m) end
+				end
+			end
+			walk(it.node)
 		elseif it.conn then
 			for _,s in ipairs(it.conn.segments) do
 				add(s.start_x,s.start_y)

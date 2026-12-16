@@ -141,14 +141,15 @@ Double click a component in the project manager: it follows the mouse until you 
 
 | Mouse / key | |
 |---|---|
-| click, Ctrl+click | select, add to or remove from the selection |
-| press and move | on an item: drag the selection (wires follow); a property text or label alone moves by itself |
+| click, Ctrl+click | select (the whole group: a component is a group), add to or remove from the selection |
+| click again on the selection | the next part down the group tree toward what is clicked: in a library component first its graphics group or the property text, then a shape of the graphics; a click on the deepest part selects the whole again |
+| press and move | on an item: drag the selection, exactly what is selected (wires follow) |
 | press and move on empty space | selection rectangle: what is fully inside is selected (Ctrl adds to the selection) |
 | right click | the menu of a component (Descend into a block, Delete, Update from library, plugin items) |
 | R, Shift+R, H, V | rotate, rotate back, flip (in place, or while placing or dragging) |
-| Del | delete the selection (a selected property text alone: stop showing it) |
+| Del | delete the selection (a selected property text alone: stop showing it; other parts of a component go only with it) |
 | Ctrl+C, Ctrl+X, Ctrl+V | copy, cut, paste (the paste follows the mouse until a click; also into another schematic) |
-| Ctrl+G | group the selected shapes |
+| Ctrl+G, Ctrl+Shift+G | group the selected shapes and groups (groups nest), ungroup (one level) |
 | Ctrl+E | attributes of the selection |
 | W | wire mode: click to start, click to bend, click on a port or wire (or right click) to end |
 | M, D | move, drag tool: the selection (or each item clicked) follows the mouse until a click; move leaves the wires, drag takes them along |
