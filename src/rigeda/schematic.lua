@@ -850,6 +850,18 @@ function openDrawing(rep,cnvobj,project)
 			if not ok then
 				return nil,"Cannot load "..rep.file..": "..tostring(msg)
 			end
+			-- Rectangles with no width or height (drawing one is refused now): shown as lines, to delete or redraw
+			local flat = {}
+			for _,o in ipairs(cnvobj.drawn.obj) do
+				if o.shape:find("RECT") and (o.x[1] == o.x[2] or o.y[1] == o.y[2]) then
+					flat[#flat + 1] = (o.shape == "BLOCKINGRECT" and "blocking rectangle at " or "rectangle at ")..
+						o.x[1]..","..o.y[1].." - "..o.x[2]..","..o.y[2]
+				end
+			end
+			if #flat > 0 then
+				sch.warnings[#sch.warnings + 1] = "Rectangles with no width or height (shown as lines; delete or redraw "..
+					"them): "..table.concat(flat,"; ")
+			end
 		end
 	end
 	sch.undo = undoM.new(cnvobj,function()

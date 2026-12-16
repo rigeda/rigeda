@@ -809,7 +809,14 @@ local function onButton(button,pressed,x,y,status)
 	elseif mode == "draw" then
 		if pressed == 1 and drawShape then
 			local shape = drawShape
-			track(function() return c:drawObj(shape) end)
+			local before = #c.drawn.obj
+			track(function() return c:drawObj(shape) end,{onEnd = function()
+				-- lua-gl drops a shape with no size (a rectangle needs a width and a height)
+				if #c.drawn.obj == before then
+					R.report("warning",(shape:find("RECT") and "A rectangle needs a width and a height" or
+						"The shape has no size").."; nothing was drawn")
+				end
+			end})
 		end
 		return
 	elseif mode == "text" then

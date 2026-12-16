@@ -1848,5 +1848,30 @@ test("bad junctions are repaired",function()
 	eq(table.concat(j," "),"100,50","the T has its junction")
 end)
 
+test("rectangles with no width or height",function()
+	local prj = assert(rigeda.openProject(PRJ))
+	local own = prj:ownLibrary()
+	if own:component("flat") then files.removeTree(files.join(own.folder,"flat")) own:refresh() end
+	local c = assert(own:newComponent("flat",{prefix = "X"}))
+	local doc = assert(rigeda.openSchematic(c:defaultRepresentation()))
+	local dc = doc.cnvobj
+	check(not dc:drawObj("BLOCKINGRECT",{{x = 0,y = 20},{x = 40,y = 20}}),"no zero height blocking rectangle")
+	check(not dc:drawObj("RECT",{{x = 10,y = 0},{x = 10,y = 40}}),"no zero width rectangle")
+	assert(dc:drawObj("BLOCKINGRECT",{{x = 0,y = 0},{x = 40,y = 40}}))
+	assert(doc:save())
+	-- an old file can have one: flatten it in the file
+	local file = c:defaultRepresentation().file
+	local d = tu.s2tr(files.readFile(file))
+	d.obj[1].y[2] = d.obj[1].y[1]
+	assert(files.writeFile(file,tu.t2sr(d)))
+	doc = assert(rigeda.openSchematic(c:defaultRepresentation()))
+	check(table.concat(doc.warnings,";"):find("no width or height",1,true),"reported on opening")
+	local o = doc.cnvobj.drawn.obj[1]
+	local hit = doc.cnvobj:getObjFromXY(20,o.y[1])
+	check(hit and hit[1] == o,"can be clicked (a line)")
+	doc.cnvobj:removeObj(o)
+	eq(#doc.cnvobj.drawn.obj,0,"and deleted")
+end)
+
 print(string.format("\n%d passed, %d failed",passed,failed))
 os.exit(failed == 0 and 0 or 1)
