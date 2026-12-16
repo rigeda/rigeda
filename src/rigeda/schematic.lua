@@ -44,6 +44,7 @@ local os = os
 
 local files = require("rigeda.files")
 local data = require("rigeda.data")
+local netnames = require("rigeda.netnames")
 local undoM = require("rigeda.undo")
 local tu = require("tableUtils")
 local LGLC = require("lua-gl.constants")
@@ -1854,11 +1855,23 @@ function Schematic:renameLabel(obj,name)
 	self.undo:func(back)
 end
 
--- The nets: the ports joined by wires (connectors), by touching and by labels of the same name (the ports of the
--- schematic, named ports of no instance, name their nets and join as labels do). Each net:
+-- The nets: the ports joined by wires (connectors), by touching and by names (doc/Plan.md 19). Names come from labels
+-- and from the ports of the schematic (named ports of no instance); a name may be a bus (rigeda.netnames).
+-- Each connector is cut into stretches, its branches between junctions (points where 3 or more segment ends meet).
+-- A label names the stretches its anchor is on, a port of the schematic those it is on. A stretch without a name
+-- takes the names around its unnamed region (the unnamed stretches joined at junctions), less the names inside a
+-- wider one of them: a bus and its own members around a region make it the bus. Stretches meeting at a junction join
+-- unless their names have different widths (a bus and its tap). Equal names join wherever they are (D[3] is D3).
+-- A group whose names are all buses of the same width is a bus; its signals (by position, across its names) are nets.
+-- Every other group is a net; one whose names have different widths has mixed = true (for the plugins to report).
+-- Returns nets, buses. Each net:
 -- {number=, properties={name=}, ports=<Port>, otherPorts=<lua-gl ports of no instance>, wires=<connectors>,
---  labels=<label names>, hierPorts=<names of the schematic's ports on it>, names=<all its label names, when several>}.
--- Unconnected ports are nets of their own. Sends netsComputed(sch, nets) before returning them.
+--  segments=<the wire segments>, labels=<its names: the signals of its labels and its buses' signals>,
+--  hierPorts=<names of the schematic's ports on it>, names=<all its names, when several>, mixed=,
+--  buses=<{bus=, index=}: the buses it is a signal of>}.
+-- Each bus: {name=, names=<its names>, signals=<the signals of name>, nets=<the net of each signal>, ports=,
+--  otherPorts=, wires=, segments=, hierPorts=} (ports, segments, ... as for nets).
+-- Unconnected ports are nets of their own. Sends netsComputed(sch, nets, buses) before returning them.
 function Schematic:nets()
 	local cnvobj = self.cnvobj
 	local drawn = cnvobj.drawn
@@ -1876,92 +1889,424 @@ function Schematic:nets()
 			parent[b] = a
 		end
 	end
+	local function onSegment(s,x,y)
+		local x1,y1,x2,y2 = s.start_x,s.start_y,s.end_x,s.end_y
+		if (x2-x1)*(y-y1) ~= (y2-y1)*(x-x1) then
+			return false
+		end
+		return x >= math.min(x1,x2) and x <= math.max(x1,x2) and y >= math.min(y1,y2) and y <= math.max(y1,y2)
+	end
+
+	-- Stretches
+	local stretches = {}	-- all of them, in connector order
+	local stretchesOf = {}	-- conn -> its stretches
+	local junctionsOf = {}	-- conn -> array of {stretches meeting at a junction}
+	for _,c in ipairs(drawn.conn) do
+		local segs = c.segments
+		local ends,keys = {},{}		-- "x,y" -> segment indices ending there; the keys in order
+		for i,s in ipairs(segs) do
+			for _,k in ipairs({s.start_x..","..s.start_y,s.end_x..","..s.end_y}) do
+				if not ends[k] then
+					ends[k] = {}
+					keys[#keys + 1] = k
+				end
+				ends[k][#ends[k] + 1] = i
+			end
+		end
+		local sp = {}
+		for i = 1,#segs do
+			sp[i] = i
+		end
+		local function sfind(i)
+			while sp[i] ~= i do
+				sp[i] = sp[sp[i]]
+				i = sp[i]
+			end
+			return i
+		end
+		for _,k in ipairs(keys) do
+			local list = ends[k]
+			if #list == 2 then
+				local a,b = sfind(list[1]),sfind(list[2])
+				if a ~= b then
+					sp[b] = a
+				end
+			end
+		end
+		local mine,byRoot,of = {},{},{}
+		for i = 1,#segs do
+			local r = sfind(i)
+			if not byRoot[r] then
+				byRoot[r] = {conn = c,segs = {},names = {}}
+				mine[#mine + 1] = byRoot[r]
+			end
+			byRoot[r].segs[#byRoot[r].segs + 1] = segs[i]
+			of[i] = byRoot[r]
+		end
+		if #segs == 0 then	-- a connector joining two ports on top of each other
+			mine[1] = {conn = c,segs = {},names = {}}
+		end
+		local juncs = {}
+		for _,k in ipairs(keys) do
+			local list = ends[k]
+			if #list > 2 then
+				local at = {}
+				for _,i in ipairs(list) do
+					if not tu.inArray(at,of[i]) then
+						at[#at + 1] = of[i]
+					end
+				end
+				juncs[#juncs + 1] = at
+			end
+		end
+		for _,st in ipairs(mine) do
+			stretches[#stretches + 1] = st
+			parent[st] = st
+		end
+		stretchesOf[c] = mine
+		junctionsOf[c] = juncs
+	end
+	-- The stretches a point is on
+	local function stretchesAt(x,y,conns)
+		local out = {}
+		for _,c in ipairs(conns or drawn.conn) do
+			for _,st in ipairs(stretchesOf[c] or {}) do
+				if #st.segs == 0 then
+					local p = c.port[1]
+					if p and p.x == x and p.y == y then
+						out[#out + 1] = st
+					end
+				else
+					for _,s in ipairs(st.segs) do
+						if onSegment(s,x,y) then
+							out[#out + 1] = st
+							break
+						end
+					end
+				end
+			end
+		end
+		return out
+	end
+
+	-- Ports join the stretches they are on
 	for _,p in ipairs(drawn.port) do
 		parent[p] = p
 	end
 	for _,c in ipairs(drawn.conn) do
-		parent[c] = c
-	end
-	for _,c in ipairs(drawn.conn) do
 		for _,p in ipairs(c.port) do
 			if parent[p] then
-				union(c,p)
+				local on = stretchesAt(p.x,p.y,{c})
+				if #on == 0 then
+					on = {stretchesOf[c][1]}
+				end
+				for _,st in ipairs(on) do
+					union(st,p)
+				end
 			end
 		end
 	end
-	-- Labels: attach to the wires and ports at their anchor, then join the same names
+	-- Labels join the stretches and ports at their anchor and name those stretches; the ports of the schematic name
+	-- the stretches they are on
 	local labels = self:labels()
-	local byName = {}
 	for _,l in ipairs(labels) do
 		parent[l] = l
-		local conns = cnvobj:getConnFromXY(l.x,l.y,0)
-		for _,c in ipairs(conns or {}) do
-			union(c,l)
+		for _,st in ipairs(stretchesAt(l.x,l.y)) do
+			union(st,l)
+			if not tu.inArray(st.names,l.name) then
+				st.names[#st.names + 1] = l.name
+			end
 		end
 		for _,p in ipairs(cnvobj:getPortFromXY(l.x,l.y) or {}) do
 			if p.x == l.x and p.y == l.y then
 				union(p,l)
 			end
 		end
-		if byName[l.name] then
-			union(byName[l.name],l)
-		else
-			byName[l.name] = l
+	end
+	local own = self:ports()
+	for _,e in ipairs(own) do
+		for _,c in ipairs(e.port.conn or {}) do
+			for _,st in ipairs(stretchesAt(e.port.x,e.port.y,{c})) do
+				if not tu.inArray(st.names,e.name) then
+					st.names[#st.names + 1] = e.name
+				end
+			end
 		end
 	end
-	-- The instance port of each lua-gl port id
+
+	-- Names: widths, keys (equal signal lists join), the common width of a set (nil when mixed or empty)
+	local widthCache = {}
+	local function width(name)
+		if not widthCache[name] then
+			widthCache[name] = netnames.width(name)
+		end
+		return widthCache[name]
+	end
+	local function key(name)
+		return table.concat(netnames.signals(name),"\0")
+	end
+	local function commonWidth(names)
+		local w
+		for _,n in ipairs(names) do
+			if w and width(n) ~= w then
+				return nil
+			end
+			w = width(n)
+		end
+		return w
+	end
+	-- The names of an unnamed region: those around it less the ones inside a wider one of them
+	local function resolve(around)
+		local out = {}
+		for _,n in ipairs(around) do
+			local inside
+			for _,m in ipairs(around) do
+				if width(m) > width(n) and netnames.contains(m,n) then
+					inside = true
+					break
+				end
+			end
+			if not inside then
+				out[#out + 1] = n
+			end
+		end
+		return out
+	end
+	-- Join the stretches of each connector at its junctions
+	for _,c in ipairs(drawn.conn) do
+		local mine = stretchesOf[c]
+		local nb = {}
+		for _,at in ipairs(junctionsOf[c]) do
+			for _,a in ipairs(at) do
+				nb[a] = nb[a] or {}
+				for _,b in ipairs(at) do
+					if a ~= b and not tu.inArray(nb[a],b) then
+						nb[a][#nb[a] + 1] = b
+					end
+				end
+			end
+		end
+		local eff,seen = {},{}
+		for _,st in ipairs(mine) do
+			if #st.names > 0 then
+				eff[st] = st.names
+			end
+		end
+		for _,st in ipairs(mine) do
+			if not eff[st] and not seen[st] then
+				local region,around,stack = {},{},{st}
+				seen[st] = true
+				while #stack > 0 do
+					local s = table.remove(stack)
+					region[#region + 1] = s
+					for _,n in ipairs(nb[s] or {}) do
+						if #n.names > 0 then
+							for _,name in ipairs(n.names) do
+								if not tu.inArray(around,name) then
+									around[#around + 1] = name
+								end
+							end
+						elseif not seen[n] then
+							seen[n] = true
+							stack[#stack + 1] = n
+						end
+					end
+				end
+				local names = resolve(around)
+				for _,s in ipairs(region) do
+					eff[s] = names
+				end
+			end
+		end
+		for _,at in ipairs(junctionsOf[c]) do
+			for i = 2,#at do
+				for j = 1,i-1 do
+					local wa,wb = commonWidth(eff[at[i]]),commonWidth(eff[at[j]])
+					if not (wa and wb and wa ~= wb) then
+						union(at[i],at[j])
+					end
+				end
+			end
+		end
+	end
+	-- Equal names join
+	local byName = {}
+	local function nameJoins(name,x)
+		local k = key(name)
+		if byName[k] then
+			union(byName[k],x)
+		else
+			byName[k] = x
+		end
+	end
+	for _,l in ipairs(labels) do
+		nameJoins(l.name,l)
+	end
+	for _,e in ipairs(own) do
+		nameJoins(e.name,e.port)
+	end
+
+	-- The names of each group, and which groups are buses
+	local groupNames = {}	-- root -> array of names
+	local function addName(x,name)
+		local r = find(x)
+		groupNames[r] = groupNames[r] or {}
+		if not tu.inArray(groupNames[r],name) then
+			groupNames[r][#groupNames[r] + 1] = name
+		end
+	end
+	for _,l in ipairs(labels) do
+		addName(l,l.name)
+	end
+	for _,e in ipairs(own) do
+		addName(e.port,e.name)
+	end
+	local isBus = {}		-- root -> true
+	for r,names in pairs(groupNames) do
+		table.sort(names)
+		local w = commonWidth(names)
+		if w and w > 1 then
+			isBus[r] = true
+		end
+	end
+
+	-- Signals: the groups that are not buses, joined by the signals buses alias (D[7:0] with A[7:0]: D3 is A3)
+	local parent2 = {}
+	local function find2(x)
+		if not parent2[x] then
+			parent2[x] = x
+		end
+		while parent2[x] ~= x do
+			parent2[x] = parent2[parent2[x]]
+			x = parent2[x]
+		end
+		return x
+	end
+	local function union2(a,b)
+		a,b = find2(a),find2(b)
+		if a ~= b then
+			parent2[b] = a
+		end
+	end
+	local sigEl = {}	-- signal -> the group of no bus named by it, or a table standing for it
+	local function signalOf(s)
+		if not sigEl[s] then
+			sigEl[s] = {signal = s}
+		end
+		return sigEl[s]
+	end
+	for r,names in pairs(groupNames) do
+		if not isBus[r] then
+			for _,n in ipairs(names) do
+				local s = netnames.signal(n)
+				if s or width(n) == 1 then
+					union2(r,signalOf(s or n))
+				end
+			end
+		end
+	end
+	local busRoots = {}
+	for r in pairs(isBus) do
+		busRoots[#busRoots + 1] = r
+	end
+	for _,r in ipairs(busRoots) do
+		local names = groupNames[r]
+		local first = netnames.signals(names[1])
+		for k = 2,#names do
+			for i,s in ipairs(netnames.signals(names[k])) do
+				union2(signalOf(first[i]),signalOf(s))
+			end
+		end
+	end
+
+	-- Nets and buses, in the order of the ports, the stretches and the labels
+	local nets,netOf,buses,busOf = {},{},{},{}
+	local function netFor2(r2)
+		if not netOf[r2] then
+			netOf[r2] = newNet(self,#nets + 1)
+			netOf[r2].segments = {}
+			netOf[r2].buses = {}
+			nets[#nets + 1] = netOf[r2]
+		end
+		return netOf[r2]
+	end
+	local function busFor(r)
+		if not busOf[r] then
+			local names = groupNames[r]
+			local b = {kind = "bus",name = names[1],names = names,signals = netnames.signals(names[1]),nets = {},
+				ports = {},otherPorts = {},wires = {},segments = {},hierPorts = {}}
+			busOf[r] = b
+			buses[#buses + 1] = b
+		end
+		return busOf[r]
+	end
+	local function itemFor(x)
+		local r = find(x)
+		if isBus[r] then
+			return busFor(r)
+		end
+		return netFor2(find2(r))
+	end
+	local function addNew(list,v)
+		if not tu.inArray(list,v) then
+			list[#list + 1] = v
+		end
+	end
 	local portOf = {}
 	for _,inst in ipairs(self:instances()) do
 		for _,p in ipairs(inst:ports()) do
 			portOf[p.id] = p
 		end
 	end
-	-- The ports of the schematic (named ports of no instance) name their nets as labels do, and the same names join
-	local own = self:ports()
-	for _,e in ipairs(own) do
-		if byName[e.name] then
-			union(byName[e.name],e.port)
-		else
-			byName[e.name] = e.port
-		end
-	end
-	local nets,netOf = {},{}
-	local function netFor(x)
-		local r = find(x)
-		if not netOf[r] then
-			netOf[r] = newNet(self,#nets + 1)
-			nets[#nets + 1] = netOf[r]
-		end
-		return netOf[r]
-	end
 	for _,p in ipairs(drawn.port) do
-		local n = netFor(p)
+		local n = itemFor(p)
 		if portOf[p.id] then
 			n.ports[#n.ports + 1] = portOf[p.id]
 		else
 			n.otherPorts[#n.otherPorts + 1] = p
 		end
 	end
-	for _,c in ipairs(drawn.conn) do
-		local n = netFor(c)
-		n.wires[#n.wires + 1] = c
+	for _,st in ipairs(stretches) do
+		local n = itemFor(st)
+		addNew(n.wires,st.conn)
+		for _,s in ipairs(st.segs) do
+			n.segments[#n.segments + 1] = s
+		end
 	end
 	for _,l in ipairs(labels) do
-		local n = netFor(l)
-		if not tu.inArray(n.labels,l.name) then
-			n.labels[#n.labels + 1] = l.name
-		end
-		if l.port and not tu.inArray(n.hierPorts,l.name) then
-			n.hierPorts[#n.hierPorts + 1] = l.name
+		local n = itemFor(l)
+		if l.port then
+			addNew(n.hierPorts,l.name)
 		end
 	end
 	for _,e in ipairs(own) do
-		local n = netFor(e.port)
-		if not tu.inArray(n.labels,e.name) then
-			n.labels[#n.labels + 1] = e.name
+		addNew(itemFor(e.port).hierPorts,e.name)
+	end
+	-- The names of the nets: the signals of their groups' names (a malformed name as written) and of their buses
+	for r,names in pairs(groupNames) do
+		if not isBus[r] then
+			local n = netFor2(find2(r))
+			for _,name in ipairs(names) do
+				addNew(n.labels,netnames.signal(name) or name)
+			end
+			if not commonWidth(names) then
+				n.mixed = true
+			end
 		end
-		if not tu.inArray(n.hierPorts,e.name) then
-			n.hierPorts[#n.hierPorts + 1] = e.name
+	end
+	table.sort(buses,function(a,b) return a.name < b.name end)
+	for _,b in ipairs(buses) do
+		for i,s in ipairs(b.signals) do
+			local n = netFor2(find2(signalOf(s)))
+			b.nets[i] = n
+			n.buses[#n.buses + 1] = {bus = b,index = i}
+			addNew(n.labels,s)
+			for k = 2,#b.names do
+				local other = netnames.signals(b.names[k])[i]
+				if other then
+					addNew(n.labels,other)
+				end
+			end
 		end
 	end
 	for _,n in ipairs(nets) do
@@ -1974,8 +2319,8 @@ function Schematic:nets()
 		end
 	end
 	-- Plugins can name the nets labels do not name (a ground symbol), or add properties
-	R.events.emit("netsComputed",self,nets)
-	return nets
+	R.events.emit("netsComputed",self,nets,buses)
+	return nets,buses
 end
 
 -- Write the schematic file. Returns true or nil,msg. sch.modified becomes now, then "saving"(sch) is sent (so a

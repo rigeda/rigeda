@@ -18,7 +18,8 @@
 -- (once, named after its component) with the schematic's ports as its pins in their order, and the instance a call
 -- of it with the nets at the block's ports of the same names.
 -- Checks (reported, the netlist is still made): references without a number or repeated, instances without
--- guidance, values a template needs that are missing, unconnected pins, block ports the symbol lacks.
+-- guidance, values a template needs that are missing, unconnected pins, block ports the symbol lacks, nets with
+-- several names (written under the first), names of different widths on one net, pins on a bus.
 -- An instance without ports and without guidance (a sheet frame) is left out quietly.
 --
 -- Modes: P.modes[name] = {ext=, header(title), footer(), comment(text), netName(name), subcktBegin(name, ports),
@@ -194,13 +195,25 @@ function P.netlist(target,modeName)
 	-- blocks are read later, on the same canvas
 	local function schematicLines(sch,where)
 		local netOf,count = {},{}
-		for _,n in ipairs(sch:nets()) do
+		local schNets,buses = sch:nets()
+		for _,n in ipairs(schNets) do
+			if n.mixed then
+				problem(where..": names of different widths on one net: "..table.concat(n.names or n.labels,", "))
+			elseif n.names then
+				problem(where..": a net has several names: "..table.concat(n.names,", ").."; written as "..n:name())
+			end
 			local nm = mode.netName(n:name())
 			for _,p in ipairs(n.ports) do
 				netOf[p.id] = nm
 			end
 			-- a port of the schematic connects the net outside (a block's pin)
 			count[nm] = (count[nm] or 0) + #n.ports + #n.hierPorts
+		end
+		for _,b in ipairs(buses or {}) do
+			for _,p in ipairs(b.ports) do
+				problem(where..": "..p:fullName().." is on the bus "..b.name.." ("..#b.signals..
+					" signals): a label on its wire must pick one")
+			end
 		end
 		local insts = sch:instances()
 		table.sort(insts,function(a,b)

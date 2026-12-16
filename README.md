@@ -45,6 +45,10 @@ plugins' pages (Properties). It has:
 * **Edit > Attributes** (Ctrl+E): color, line width and style, fill and text size of the selected shapes, texts,
   labels and wires.
 * Net labels move with the wire or port they sit on when it is dragged.
+* **Buses** are names: a label `D[7:0]` (the signals D7 ... D0; `D[3]` is `D3`) or `{CLK, RST, D[3:0]}` makes its
+  wire a bus. A wire drawn to a bus is a tap: a label on it (`D3`) picks the signal; without a label it carries the
+  whole bus. Names join wherever they are. The netlister reports pins on a bus, nets with several names (written
+  under the first) and names of different widths on one wire.
 * **Rulers** along the top and left of the canvas show the position on paper, in mm or inches (View menu, or click
   the corner), with the mouse marked; the status bar gives it too. One database unit is `print.mmPerUnit` mm on paper
   (0.254 by default: the 10 grid is 0.1 inch, and zoom 1:1 is about real size on a usual screen). The rulers read 0
