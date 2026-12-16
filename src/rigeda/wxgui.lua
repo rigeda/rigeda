@@ -184,21 +184,16 @@ local function setPortsVisible(on)
 	cnvobj:refresh()
 end
 
--- The pin graphic dialog. Without selected: the graphic new pins come with (rigeda.config.pin, kept in the user
--- file). With selected: the graphic the selected pins get now (Edit > Pin: change the graphic), the setting stays
-local function pinGraphic(selected)
-	if selected and #editor.selectedPorts() == 0 then
-		return result(nil,"Select a pin (its graphic or its name) first")
-	end
+-- The pin graphic dialog: the graphic new pins come with (rigeda.config.pin, kept in the user file). The selected
+-- pins, if there are any, get it too (their names, name texts and wires stay)
+local function pinGraphic()
+	local selected = #editor.selectedPorts() > 0
 	local p = editor.pinSettings()
-	local dlg = wx.wxDialog(frame,wx.wxID_ANY,selected and "Graphic of the selected pins" or "Pin graphic")
+	local dlg = wx.wxDialog(frame,wx.wxID_ANY,"Pin graphic")
 	local sizer = wx.wxBoxSizer(wx.wxVERTICAL)
 	local grid = wx.wxFlexGridSizer(0,2,4,8)
 	local GRAPHICS = {"line","square","box","dot","circle","none"}
 	local GNAMES = {"Pin line","Filled square","Square","Dot","Circle","None (put pins on shapes)"}
-	if selected then
-		GRAPHICS[#GRAPHICS],GNAMES[#GNAMES] = nil,nil	-- a pin needs a shape
-	end
 	local DIRS = {"right","left","up","down"}
 	local function label(t) grid:Add(wx.wxStaticText(dlg,wx.wxID_ANY,t),0,wx.wxALIGN_CENTER_VERTICAL) end
 	local function indexOf(list,v) for i,x in ipairs(list) do if x == v then return i-1 end end return 0 end
@@ -219,20 +214,15 @@ local function pinGraphic(selected)
 		wx.wxSP_ARROW_KEYS,1,100,p.size)
 	grid:Add(sSpin,1,wx.wxEXPAND)
 	sizer:Add(grid,0,wx.wxALL + wx.wxEXPAND,8)
-	local onShape,showName
-	if not selected then
-		onShape = wx.wxCheckBox(dlg,wx.wxID_ANY,"A click on a shape puts the pin on that shape (no graphic)")
-		onShape:SetValue(p.onShape)
-		sizer:Add(onShape,0,wx.wxLEFT + wx.wxRIGHT,8)
-		showName = wx.wxCheckBox(dlg,wx.wxID_ANY,"Show the pin name (it can be hidden per pin: Edit > Pin)")
-		showName:SetValue(p.showName)
-		sizer:Add(showName,0,wx.wxLEFT + wx.wxRIGHT + wx.wxTOP,8)
-		sizer:Add(wx.wxStaticText(dlg,wx.wxID_ANY,"R turns the pin line while putting pins. The setting is kept for "..
-			"the next pins of every drawing and schematic."),0,wx.wxALL,8)
-	else
-		sizer:Add(wx.wxStaticText(dlg,wx.wxID_ANY,"The pins keep their names, name texts and wires. The Pin graphic "..
-			"setting for new pins stays as it is."),0,wx.wxALL,8)
-	end
+	local onShape = wx.wxCheckBox(dlg,wx.wxID_ANY,"A click on a shape puts the pin on that shape (no graphic)")
+	onShape:SetValue(p.onShape)
+	sizer:Add(onShape,0,wx.wxLEFT + wx.wxRIGHT,8)
+	local showName = wx.wxCheckBox(dlg,wx.wxID_ANY,"Show the pin name (it can be hidden per pin: Edit > Pin)")
+	showName:SetValue(p.showName)
+	sizer:Add(showName,0,wx.wxLEFT + wx.wxRIGHT + wx.wxTOP,8)
+	sizer:Add(wx.wxStaticText(dlg,wx.wxID_ANY,"The next pins of every drawing and schematic come with this graphic "..
+		"(R turns the pin line while putting pins)."..(selected and "\nThe selected pins get it now too; they keep "..
+		"their names and wires." or "")),0,wx.wxALL,8)
 	sizer:Add(dlg:CreateButtonSizer(wx.wxOK + wx.wxCANCEL),0,wx.wxALL + wx.wxALIGN_RIGHT,8)
 	dlg:SetSizerAndFit(sizer)
 	if dlg:ShowModal() == wx.wxID_OK then
@@ -242,16 +232,15 @@ local function pinGraphic(selected)
 			direction = DIRS[dChoice:GetSelection() + 1],
 			size = sSpin:GetValue(),
 		}
-		if selected then
+		spec.onShape = onShape:GetValue()
+		spec.showName = showName:GetValue()
+		R.config.pin = spec
+		result(R.saveUserConfig({"pin"}))
+		if selected and spec.graphic ~= "none" then
 			result(editor.changePinGraphic(spec))
-		else
-			spec.onShape = onShape:GetValue()
-			spec.showName = showName:GetValue()
-			R.config.pin = spec
-			result(R.saveUserConfig({"pin"}))
-			if editor.mode == "pin" then
-				R.events.emit("editorMode","pin",editor.pinName and editor.pinName() or "")
-			end
+		end
+		if editor.mode == "pin" then
+			R.events.emit("editorMode","pin",editor.pinName and editor.pinName() or "")
 		end
 	end
 	dlg:Destroy()
@@ -878,7 +867,7 @@ local function buildMenus()
 		local n = wx.wxGetTextFromUser("Pin name","Rename pin",ports[1].name or "",frame)
 		if n ~= "" then result(editor.renamePin(n)) end
 	end)
-	addMenuItem(edit,"Pin: change the &graphic...",function() pinGraphic(true) end)
+	addMenuItem(edit,"Pin: change the &graphic...",function() pinGraphic() end)
 
 	local drawMenu = wx.wxMenu()
 	menuBar:Append(drawMenu,"&Draw")

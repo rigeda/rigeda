@@ -2159,5 +2159,50 @@ test("pin graphic of selected pins",function()
 	doc.dirty = false
 end)
 
+test("selection rectangle",function()
+	local sch = freshSchematic("band")
+	editor.detach()
+	editor.attach()
+	local c = sch.cnvobj
+	local r1 = assert(sch:place("std","R",nil,100,0))
+	local r2 = assert(sch:place("std","R",nil,300,0))
+	local x1,y1 = r1:port("2"):position()
+	local x2,y2 = r2:port("2"):position()
+	assert(sch:wire{x1,y1,x1,y1-60,x2,y1-60,x2,y2})
+	-- a rectangle around everything
+	press(0,-200)
+	moveTo(200,0)
+	check(c.rubberBand,"the rectangle is shown while drawing")
+	moveTo(400,200)
+	release(400,200)
+	eq(c.rubberBand,nil,"and gone after")
+	local kinds = {}
+	for _,it in ipairs(editor.selection) do kinds[it.kind] = (kinds[it.kind] or 0) + 1 end
+	eq(kinds.instance,2,"both resistors")
+	check((kinds.wire or 0) >= 3,"the wire segments")
+	-- around one resistor only (its texts may stick out)
+	press(60,-60)
+	moveTo(140,60)
+	release(140,60)
+	eq(#editor.selection,1,"one item")
+	eq(editor.selection[1].inst,r1,"the first resistor")
+	-- Ctrl adds the second
+	press(260,-60,{ctrl = true})
+	moveTo(340,60,{ctrl = true})
+	release(340,60,{ctrl = true})
+	eq(#editor.selection,2,"added with Ctrl")
+	-- a rectangle on empty space clears it
+	press(600,600)
+	moveTo(700,700)
+	release(700,700)
+	eq(#editor.selection,0,"nothing inside: nothing selected")
+	-- a press on an item still drags it
+	press(100,0)
+	moveTo(100,-40)
+	release(100,-40)
+	eq(c.rubberBand,nil,"no rectangle when dragging")
+	sch.dirty = false
+end)
+
 print(string.format("\n%d passed, %d failed",passed,failed))
 os.exit(failed == 0 and 0 or 1)

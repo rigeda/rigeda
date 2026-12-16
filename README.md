@@ -35,8 +35,8 @@ plugins' pages (Properties). It has:
 * **Ports and pins are one thing**: a named lua-gl port, put with P in symbols and schematics alike. It comes with the
   pin graphic of Draw > Pin graphic (a pin line by default, the port at its outer end; R turns it) and a text with its
   name, grouped with it. In a schematic, a port of no placed part is a port of the schematic (a pin of the symbols
-  that abstract it); it names its net like a label. Edit > Pin: show or hide the name, rename, change the graphic (to
-  a graphic chosen in a dialog; name and connections stay). Old schematics' port labels become ports when opened.
+  that abstract it); it names its net like a label. Edit > Pin: show or hide the name, rename, change the graphic (the
+  dialog sets the graphic of the next pins, and the selected pins, if any, get it too; names and wires stay). Old schematics' port labels become ports when opened.
 * **View**: zoom in, out, 1:1, to fit, grid on or off, snap on or off, grid size, blocking rectangles shown or hidden,
   junctions as dots, squares or none, the side panel, the Lua terminal.
 * **Edit > Attributes** (Ctrl+E): color, line width and style, fill and text size of the selected shapes, texts,
@@ -142,7 +142,8 @@ Double click a component in the project manager: it follows the mouse until you 
 | Mouse / key | |
 |---|---|
 | click, Ctrl+click | select, add to or remove from the selection |
-| press and move | drag the selection (wires follow); a property text or label alone moves by itself |
+| press and move | on an item: drag the selection (wires follow); a property text or label alone moves by itself |
+| press and move on empty space | selection rectangle: what is fully inside is selected (Ctrl adds to the selection) |
 | right click | the menu of a component (Descend into a block, Delete, Update from library, plugin items) |
 | R, Shift+R, H, V | rotate, rotate back, flip (in place, or while placing or dragging) |
 | Del | delete the selection (a selected property text alone: stop showing it) |

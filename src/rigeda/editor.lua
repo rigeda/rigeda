@@ -195,6 +195,49 @@ function hit(x,y)
 	end
 end
 
+-- The items fully inside the rectangle x1,y1,x2,y2: instances (all their shapes but texts inside), labels, shapes of
+-- no instance and wire segments
+function itemsInRect(x1,y1,x2,y2)
+	local s,c = sch(),cnv()
+	local out = {}
+	if not s then return out end
+	x1,x2 = math.min(x1,x2),math.max(x1,x2)
+	y1,y2 = math.min(y1,y2),math.max(y1,y2)
+	for _,inst in ipairs(s:instances()) do
+		local any,all = false,true
+		for _,o in ipairs(inst:shapes()) do
+			if o.shape ~= "TEXT" then
+				any = true
+				for k = 1,#o.x do
+					if o.x[k] < x1 or o.x[k] > x2 or o.y[k] < y1 or o.y[k] > y2 then
+						all = false
+					end
+				end
+			end
+		end
+		if any and all then
+			out[#out + 1] = {kind = "instance",inst = inst}
+		end
+	end
+	for _,o in ipairs(c:getObjinRect(x1,y1,x2,y2,true) or {}) do
+		if not s:instanceOfObject(o) then
+			if o.shape == "TEXT" and type(o.data) == "table" and (o.data.label or o.data.hierPort) then
+				out[#out + 1] = {kind = "label",obj = o}
+			else
+				out[#out + 1] = {kind = "object",obj = o}
+			end
+		end
+	end
+	local _,info = c:getConninRect(x1,y1,x2,y2,true)
+	for _,ci in ipairs(info or {}) do
+		local conn = c.drawn.conn[ci.conn]
+		for _,k in ipairs(ci.seg) do
+			out[#out + 1] = {kind = "wire",conn = conn,seg = k}
+		end
+	end
+	return out
+end
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Operations
 
@@ -1048,8 +1091,26 @@ local function onButton(button,pressed,x,y,status)
 		elseif not indexOf(h) then
 			select({h})
 		end
-		press = h and {x = x,y = y} or nil
+		-- On an item a press starts a drag (on moving); on empty space it starts a selection rectangle (Ctrl adds to
+		-- the selection)
+		press = {x = x,y = y,band = not h,add = status.ctrl and true or false}
 	else
+		if press and press.band and c.rubberBand then
+			local rb = c.rubberBand
+			c.rubberBand = nil
+			local items = itemsInRect(rb[1],rb[2],rb[3],rb[4])
+			if press.add then
+				for _,it in ipairs(items) do
+					if not indexOf(it) then
+						selection[#selection + 1] = it
+					end
+				end
+				changed()
+			else
+				select(items)
+			end
+			c:refresh()
+		end
 		press = nil
 	end
 end
@@ -1062,6 +1123,12 @@ local function onMotion(x,y,status)
 	end
 	if op or not press or mode ~= "select" then return end
 	local c = cnv()
+	if press.band then
+		-- the selection rectangle follows the mouse
+		c.rubberBand = {press.x,press.y,x,y}
+		c:refresh()
+		return
+	end
 	local d = math.max(math.abs(x-press.x),math.abs(y-press.y))
 	if d >= math.min(c.grid.grid_x,c.grid.grid_y) then
 		local from = press
@@ -1077,6 +1144,8 @@ function attach()
 	R.addCanvasHook("MOUSECLICKPOST",onButton,"rigeda editor buttons")
 	R.addCanvasHook("MOUSEMOTION",onMotion,"rigeda editor motion")
 	local function reset()
+		local c = cnv()
+		if c then c.rubberBand = nil end
 		op,press,labelSpec,skipRightRelease,drawShape,panFrom = nil,nil,nil,nil,nil,nil
 		mode = "select"
 		selection = {}
