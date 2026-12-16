@@ -1541,9 +1541,9 @@ local PINSHAPES = {square = "FILLEDRECT",box = "RECT",dot = "FILLEDELLIPSE",circ
 local DIRECTIONS = {right = {1,0},left = {-1,0},up = {0,-1},down = {0,1}}
 local TURNS = {right = "down",down = "left",left = "up",up = "right"}
 
--- The pin graphic settings (config.pin) with their defaults
-function pinSettings()
-	local p = R.config.pin or {}
+-- The pin graphic settings (config.pin, or spec when given) with their defaults
+function pinSettings(spec)
+	local p = spec or R.config.pin or {}
 	return {
 		graphic = p.graphic or "line",
 		length = tonumber(p.length) or 20,
@@ -1561,9 +1561,9 @@ function turnPin()
 	return R.config.pin.direction
 end
 
--- Draw the pin graphic of the settings for a pin at x,y. Returns the object, or nil (graphic "none")
-local function drawPinGraphic(cnvobj,x,y)
-	local p = pinSettings()
+-- Draw the pin graphic of the settings (or of spec) for a pin at x,y. Returns the object, or nil (graphic "none")
+local function drawPinGraphic(cnvobj,x,y,spec)
+	local p = pinSettings(spec)
 	local snap = cnvobj.grid.snapGrid
 	cnvobj.grid.snapGrid = false	-- sizes that are not on the grid stay as they are
 	local o
@@ -1739,17 +1739,18 @@ function Schematic:renamePort(port,name)
 	return true
 end
 
--- Give a port the pin graphic of the settings in place of the one it has (a pin graphic is deleted; a shape of the
--- drawing stays). Its name, name text and connections stay. One undo step. Returns the new lua-gl port
-function Schematic:changePortGraphic(port)
+-- Give a port the pin graphic of the settings (or of spec: {graphic=, length=, direction=, size=}) in place of the one
+-- it has (a pin graphic is deleted; a shape of the drawing stays). Its name, name text and connections stay. One undo
+-- step. Returns the new lua-gl port
+function Schematic:changePortGraphic(port,spec)
 	local c = self.cnvobj
 	local name,hidden,x,y,old = port.name,port.nameHidden,port.x,port.y,port.obj
 	local text = self:portText(port)
 	local np,msg
 	self.undo:group(function()
-		local g = drawPinGraphic(c,x,y)
+		local g = drawPinGraphic(c,x,y,spec)
 		if not g then
-			msg = "The pin graphic of the settings is none"
+			msg = "The pin graphic is none: a port needs a shape"
 			return
 		end
 		c:removePort(port)

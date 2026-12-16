@@ -2077,5 +2077,87 @@ test("library blocking rectangles keep wires off the parts",function()
 	sch.dirty = false
 end)
 
+test("move and drag tools",function()
+	local sch = freshSchematic("movedrag")
+	editor.detach()
+	editor.attach()
+	local c = sch.cnvobj
+	local r = assert(sch:place("std","R",nil,100,0))
+	local px,py = r:port("1"):position()
+	assert(sch:wire{px,py,px,py+60})
+	local wire = c.drawn.conn[1]
+	check(#wire.port > 0,"the wire is on the pin")
+	-- drag: the wire follows
+	editor.select({{kind = "instance",inst = r}})
+	moveTo(100,0)	-- the selection follows the mouse from where it is
+	assert(editor.startMove("drag"))
+	check(editor.busy(),"dragging")
+	moveTo(150,0)
+	click(150,0)
+	eq(editor.mode,"drag","the tool stays on")
+	local nx,ny = r:port("1"):position()
+	eq(nx,px+50,"dragged")
+	local onPin
+	for _,cn in ipairs(c.drawn.conn) do
+		for _,sg in ipairs(cn.segments) do
+			if (sg.start_x == nx and sg.start_y == ny) or (sg.end_x == nx and sg.end_y == ny) then onPin = true end
+		end
+	end
+	check(onPin,"the wire followed the pin")
+	editor.key("escape")
+	sch:undoLast()
+	eq(select(1,r:port("1"):position()),px,"drag undone")
+	-- move: the wire stays where it was, the pin leaves it
+	editor.key("escape")
+	assert(editor.startMove("move"))
+	click(100,0)	-- the tool picks the resistor (nothing was selected)
+	check(editor.busy(),"moving")
+	moveTo(100,-100)
+	click(100,-100)
+	local mx,my = r:port("1"):position()
+	eq(my,py-100,"moved")
+	local stays,still
+	for _,cn in ipairs(c.drawn.conn) do
+		for _,sg in ipairs(cn.segments) do
+			if (sg.start_x == px and sg.start_y == py) or (sg.end_x == px and sg.end_y == py) then stays = true end
+			if (sg.start_x == mx and sg.start_y == my) or (sg.end_x == mx and sg.end_y == my) then still = true end
+		end
+	end
+	check(stays and not still,"the wire stayed where it was")
+	eq(#r:port("1"):net().ports,1,"the pin is no longer on the wire")
+	editor.key("escape")
+	-- a property text alone, with the move tool
+	local t = r:propertyTexts()[1]
+	local ty = t.y[1]
+	editor.select({{kind = "text",obj = t,inst = r}})
+	assert(editor.startMove("move"))
+	moveTo(300,300)
+	click(300,300)
+	check(t.y[1] ~= ty,"the text moved")
+	eq(select(2,r:port("1"):position()),my,"the rest stayed")
+	editor.key("escape")
+	sch.dirty = false
+end)
+
+test("pin graphic of selected pins",function()
+	local prj = rigeda.project() or assert(rigeda.openProject(PRJ))
+	local own = prj:ownLibrary()
+	if own:component("pgsym") then files.removeTree(files.join(own.folder,"pgsym")) own:refresh() end
+	local c = assert(own:newComponent("pgsym",{prefix = "X"}))
+	local doc = assert(rigeda.openSchematic(c:defaultRepresentation()))
+	editor.detach()
+	editor.attach()
+	local pinConfig = rigeda.config.pin
+	rigeda.config.pin = {graphic = "line",length = 20,direction = "right"}
+	local p = assert(doc:addPort("1",0,0))
+	editor.select({{kind = "object",obj = p.obj}})
+	eq(#editor.selectedPorts(),1,"the pin of its line")
+	eq(editor.changePinGraphic({graphic = "square",size = 4}),1,"changed")
+	eq(doc.cnvobj.drawn.port[1].obj.shape,"FILLEDRECT","a square now")
+	eq(editor.pinSettings().graphic,"line","the setting stays")
+	rigeda.config.pin = pinConfig
+	doc.dirty = false
+end)
+
 print(string.format("\n%d passed, %d failed",passed,failed))
 os.exit(failed == 0 and 0 or 1)

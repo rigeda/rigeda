@@ -22,7 +22,9 @@
 --   editor.selection                the selected items: {kind="instance", inst=} | {kind="text", obj=, inst=} |
 --                                   {kind="label", obj=} | {kind="wire", conn=, seg=<index>} |
 --                                   {kind="object", obj=} (a shape of no instance: drawings, notes on a schematic)
---   editor.mode                     "select", "wire", "label", "draw", "text", "pin"
+--   editor.startMove(kind)          the move ("move": wires stay, connections break) or drag ("drag": wires follow)
+--                                   tool: the selection, or each item clicked, follows the mouse until a click
+--   editor.mode                     "select", "wire", "label", "draw", "text", "pin", "move", "drag"
 --   editor.busy()                   true while an operation or a mode other than select is on
 --   editor.showContextMenu          set by the GUI: function(inst, items) to show the right click menu of an instance
 --
@@ -430,6 +432,32 @@ local function startDrag(from)
 	end
 end
 
+-- The move and drag tools (as in the lua-gl Demo): the selection follows the mouse until a click puts it down. "move"
+-- leaves the wires where they are (their connections to the moved items break), "drag" keeps them connected (they are
+-- routed again). Texts alone (property texts, labels) move by themselves either way
+local function startMoveOp(kind)
+	local c = cnv()
+	local objs,segs,onlyTexts = selectionItems()
+	if #objs == 0 and #segs == 0 then
+		return nil,"Nothing selected"
+	end
+	local items = {}
+	for _,o in ipairs(objs) do items[#items + 1] = o end
+	for _,sg in ipairs(segs) do items[#items + 1] = sg end
+	local follow = (kind == "drag" and not onlyTexts) and followers(objs,segs) or {}
+	track(function()
+		if onlyTexts then
+			return c:move(objs,nil,nil,true)
+		elseif kind == "move" then
+			return c:move(items)
+		elseif #objs == 0 then
+			return c:dragSegment(segs)
+		end
+		return c:drag(items)
+	end,{items = items,beforeEnd = #follow > 0 and function() moveFollowers(follow) end or nil})
+	return op ~= nil
+end
+
 -- Turn the selection in place: drag it with a rotation and drop it at once, so that the wires follow the ports
 local function turnSelection(para)
 	local c = cnv()
@@ -570,6 +598,22 @@ local function putPin(s,x,y)
 	R.events.emit("editorMode","pin",labelSpec.name)
 end
 
+-- The move or drag tool (kind "move" or "drag"): with a selection it follows the mouse at once; then each click picks
+-- an item to move. Esc stops. Returns true or nil,msg
+function startMove(kind)
+	local s = sch()
+	if not s then
+		return nil,"Open a document first"
+	end
+	kind = kind == "drag" and "drag" or "move"
+	local had = #selection > 0
+	setMode(kind)
+	if had then
+		return startMoveOp(kind)
+	end
+	return true
+end
+
 -- The ports (pins) of the selection: those its shapes carry and those whose name texts are selected (not the pins of
 -- instances: they belong to their symbols)
 function selectedPorts()
@@ -611,15 +655,16 @@ function showPinNames(on)
 	return n
 end
 
--- Give the selected ports the pin graphic of the settings. Returns the number changed or nil,msg
-function changePinGraphic()
+-- Give the selected ports the pin graphic of the settings (or of spec, see Schematic:changePortGraphic). Returns the
+-- number changed or nil,msg
+function changePinGraphic(spec)
 	local s,ports = sch(),selectedPorts()
 	if #ports == 0 then
 		return nil,"Select a pin (its graphic or its name) first"
 	end
 	local n = 0
 	for _,p in ipairs(ports) do
-		local np,msg = s:changePortGraphic(p)
+		local np,msg = s:changePortGraphic(p,spec)
 		if np then
 			n = n + 1
 		else
@@ -969,6 +1014,19 @@ local function onButton(button,pressed,x,y,status)
 			setMode("select")
 			if o then
 				select({{kind = "label",obj = o}})
+			end
+		end
+		return
+	end
+	if mode == "move" or mode == "drag" then
+		-- the tool picks what is clicked and it follows the mouse
+		if pressed == 1 then
+			local h = hit(x,y)
+			if h then
+				if not indexOf(h) then
+					select({h})
+				end
+				startMoveOp(mode)
 			end
 		end
 		return

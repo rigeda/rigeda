@@ -28,14 +28,15 @@ writes its plugin list there, and the libraries you trust are added to its `trus
 The main window holds the open document, a schematic or a drawing (a component's symbol), and a side panel with the
 plugins' pages (Properties). It has:
 
-* **Toolbar and Draw menu**: select, wire (with the router: manual, manual orthogonal, guided orthogonal, auto), net
+* **Toolbar and Draw menu**: select, move (M: the items follow the mouse, their wires stay and disconnect), drag
+  (D: the wires follow), wire (with the router: manual, manual orthogonal, guided orthogonal, auto), net
   label, port (pin), line, rectangle, filled rectangle, ellipse, filled ellipse, arc, sector, blocking rectangle,
   text. A tool stays on until Esc.
 * **Ports and pins are one thing**: a named lua-gl port, put with P in symbols and schematics alike. It comes with the
   pin graphic of Draw > Pin graphic (a pin line by default, the port at its outer end; R turns it) and a text with its
   name, grouped with it. In a schematic, a port of no placed part is a port of the schematic (a pin of the symbols
   that abstract it); it names its net like a label. Edit > Pin: show or hide the name, rename, change the graphic (to
-  the current setting; name and connections stay). Old schematics' port labels become ports when opened.
+  a graphic chosen in a dialog; name and connections stay). Old schematics' port labels become ports when opened.
 * **View**: zoom in, out, 1:1, to fit, grid on or off, snap on or off, grid size, blocking rectangles shown or hidden,
   junctions as dots, squares or none, the side panel, the Lua terminal.
 * **Edit > Attributes** (Ctrl+E): color, line width and style, fill and text size of the selected shapes, texts,
@@ -149,6 +150,7 @@ Double click a component in the project manager: it follows the mouse until you 
 | Ctrl+G | group the selected shapes |
 | Ctrl+E | attributes of the selection |
 | W | wire mode: click to start, click to bend, click on a port or wire (or right click) to end |
+| M, D | move, drag tool: the selection (or each item clicked) follows the mouse until a click; move leaves the wires, drag takes them along |
 | L, P, T | put a net label, a port (pin) or a text at the next click (in the port tool R turns the pin line) |
 | Esc | abort the operation, leave the tool, clear the selection |
 | Ctrl+Z, Ctrl+Y | undo, redo |

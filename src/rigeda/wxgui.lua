@@ -184,14 +184,21 @@ local function setPortsVisible(on)
 	cnvobj:refresh()
 end
 
--- The graphic new pins come with (rigeda.config.pin, kept in the user file)
-local function pinGraphic()
+-- The pin graphic dialog. Without selected: the graphic new pins come with (rigeda.config.pin, kept in the user
+-- file). With selected: the graphic the selected pins get now (Edit > Pin: change the graphic), the setting stays
+local function pinGraphic(selected)
+	if selected and #editor.selectedPorts() == 0 then
+		return result(nil,"Select a pin (its graphic or its name) first")
+	end
 	local p = editor.pinSettings()
-	local dlg = wx.wxDialog(frame,wx.wxID_ANY,"Pin graphic")
+	local dlg = wx.wxDialog(frame,wx.wxID_ANY,selected and "Graphic of the selected pins" or "Pin graphic")
 	local sizer = wx.wxBoxSizer(wx.wxVERTICAL)
 	local grid = wx.wxFlexGridSizer(0,2,4,8)
 	local GRAPHICS = {"line","square","box","dot","circle","none"}
 	local GNAMES = {"Pin line","Filled square","Square","Dot","Circle","None (put pins on shapes)"}
+	if selected then
+		GRAPHICS[#GRAPHICS],GNAMES[#GNAMES] = nil,nil	-- a pin needs a shape
+	end
 	local DIRS = {"right","left","up","down"}
 	local function label(t) grid:Add(wx.wxStaticText(dlg,wx.wxID_ANY,t),0,wx.wxALIGN_CENTER_VERTICAL) end
 	local function indexOf(list,v) for i,x in ipairs(list) do if x == v then return i-1 end end return 0 end
@@ -212,24 +219,39 @@ local function pinGraphic()
 		wx.wxSP_ARROW_KEYS,1,100,p.size)
 	grid:Add(sSpin,1,wx.wxEXPAND)
 	sizer:Add(grid,0,wx.wxALL + wx.wxEXPAND,8)
-	local onShape = wx.wxCheckBox(dlg,wx.wxID_ANY,"A click on a shape puts the pin on that shape (no graphic)")
-	onShape:SetValue(p.onShape)
-	sizer:Add(onShape,0,wx.wxLEFT + wx.wxRIGHT,8)
-	sizer:Add(wx.wxStaticText(dlg,wx.wxID_ANY,"R turns the pin line while putting pins. The setting is kept for the "..
-		"next pins of every drawing."),0,wx.wxALL,8)
+	local onShape,showName
+	if not selected then
+		onShape = wx.wxCheckBox(dlg,wx.wxID_ANY,"A click on a shape puts the pin on that shape (no graphic)")
+		onShape:SetValue(p.onShape)
+		sizer:Add(onShape,0,wx.wxLEFT + wx.wxRIGHT,8)
+		showName = wx.wxCheckBox(dlg,wx.wxID_ANY,"Show the pin name (it can be hidden per pin: Edit > Pin)")
+		showName:SetValue(p.showName)
+		sizer:Add(showName,0,wx.wxLEFT + wx.wxRIGHT + wx.wxTOP,8)
+		sizer:Add(wx.wxStaticText(dlg,wx.wxID_ANY,"R turns the pin line while putting pins. The setting is kept for "..
+			"the next pins of every drawing and schematic."),0,wx.wxALL,8)
+	else
+		sizer:Add(wx.wxStaticText(dlg,wx.wxID_ANY,"The pins keep their names, name texts and wires. The Pin graphic "..
+			"setting for new pins stays as it is."),0,wx.wxALL,8)
+	end
 	sizer:Add(dlg:CreateButtonSizer(wx.wxOK + wx.wxCANCEL),0,wx.wxALL + wx.wxALIGN_RIGHT,8)
 	dlg:SetSizerAndFit(sizer)
 	if dlg:ShowModal() == wx.wxID_OK then
-		R.config.pin = {
+		local spec = {
 			graphic = GRAPHICS[gChoice:GetSelection() + 1],
 			length = lSpin:GetValue(),
 			direction = DIRS[dChoice:GetSelection() + 1],
 			size = sSpin:GetValue(),
-			onShape = onShape:GetValue(),
 		}
-		result(R.saveUserConfig({"pin"}))
-		if editor.mode == "pin" then
-			R.events.emit("editorMode","pin",editor.pinName and editor.pinName() or "")
+		if selected then
+			result(editor.changePinGraphic(spec))
+		else
+			spec.onShape = onShape:GetValue()
+			spec.showName = showName:GetValue()
+			R.config.pin = spec
+			result(R.saveUserConfig({"pin"}))
+			if editor.mode == "pin" then
+				R.events.emit("editorMode","pin",editor.pinName and editor.pinName() or "")
+			end
 		end
 	end
 	dlg:Destroy()
@@ -802,6 +824,8 @@ end
 local HELP = {
 	select = "",
 	wire = "Wire: click to start, click to bend, click on a port or wire (or right click) to end. Esc stops",
+	move = "Move: click an item, it follows the mouse (its wires stay where they are), click to put it down. Esc stops",
+	drag = "Drag: click an item, it follows the mouse with its wires, click to put it down. Esc stops",
 	label = "Click to put the label",
 	text = "Click to put the text",
 	pin = "Click to put port (pin) %s (%s). Esc stops",
@@ -837,6 +861,8 @@ local function buildMenus()
 	addMenuItem(edit,"&Paste   (Ctrl+V)",function() editor.key("paste") canvasFocus() end)
 	addMenuItem(edit,"&Delete   (Del)",function() editor.key("delete") end)
 	edit:AppendSeparator()
+	addMenuItem(edit,"&Move   (M)",function() result(editor.startMove("move")) canvasFocus() syncModes() end)
+	addMenuItem(edit,"Dra&g   (D)",function() result(editor.startMove("drag")) canvasFocus() syncModes() end)
 	addMenuItem(edit,"R&otate   (R, Shift+R back)",function() editor.key("rotate") end)
 	addMenuItem(edit,"Flip &horizontally   (H)",function() editor.key("flipH") end)
 	addMenuItem(edit,"Flip &vertically   (V)",function() editor.key("flipV") end)
@@ -852,7 +878,7 @@ local function buildMenus()
 		local n = wx.wxGetTextFromUser("Pin name","Rename pin",ports[1].name or "",frame)
 		if n ~= "" then result(editor.renamePin(n)) end
 	end)
-	addMenuItem(edit,"Pin: change the &graphic (to the Pin graphic setting)",function() result(editor.changePinGraphic()) end)
+	addMenuItem(edit,"Pin: change the &graphic...",function() pinGraphic(true) end)
 
 	local drawMenu = wx.wxMenu()
 	menuBar:Append(drawMenu,"&Draw")
@@ -929,6 +955,10 @@ local function buildToolbar()
 	toolButton("wxART_LIST_VIEW","Attributes of the selected items: color, line, fill, text size (Ctrl+E)",attributes)
 	separator()
 	modeButton("select","Select (Esc)","select",nil,function() editor.setMode("select") end)
+	modeButton("move","Move (M): the selection or the items clicked follow the mouse; their wires stay (connections "..
+		"break)","move",nil,function() result(editor.startMove("move")) end)
+	modeButton("drag","Drag (D): the selection or the items clicked follow the mouse with their wires","drag",nil,
+		function() result(editor.startMove("drag")) end)
 	modeButton("wire","Draw a wire (connector) (W)","wire",nil,function() editor.key("wire") end)
 	local choices = {"manual","orthogonal","guided","auto"}
 	local routerChoice = wx.wxChoice(toolPanel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,
@@ -1056,6 +1086,10 @@ function build()
 			return
 		elseif k == string.byte("P") then
 			addPin()
+			return
+		elseif k == string.byte("M") or k == string.byte("D") then
+			result(editor.startMove(k == string.byte("M") and "move" or "drag"))
+			syncModes()
 			return
 		elseif k == string.byte("T") then
 			addText()
