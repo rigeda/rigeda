@@ -641,15 +641,14 @@ local function printDocument()
 	cnvobj:doprint("rigeda "..docName(R.schematic()),m[1],m[2],m[3],m[4])
 end
 
--- Ask a name and let the next click put a label (kind "label") or a schematic port (kind "port")
-function addLabel(kind)
+-- Ask a name and let the next click put a net label
+function addLabel()
 	if not R.schematic() then
 		return result(nil,"Open a schematic first")
 	end
-	local name = wx.wxGetTextFromUser(kind == "port" and "Port name" or "Net name",
-		kind == "port" and "Add port" or "Add label","",frame)
+	local name = wx.wxGetTextFromUser("Net name","Add label","",frame)
 	if name ~= "" then
-		editor.startLabel(name,kind)
+		editor.startLabel(name)
 		canvasFocus()
 	end
 	syncModes()
@@ -668,11 +667,13 @@ local function addText()
 	syncModes()
 end
 
+-- Ports (pins): the same in symbols and schematics (the ports of a schematic are the pins of its symbols)
 local function addPin()
 	if not R.schematic() then
-		return result(nil,"Open a drawing first")
+		return result(nil,"Open a document first")
 	end
-	local name = wx.wxGetTextFromUser("Pin name (a number at the end counts up for the next pins)","Add pins","1",frame)
+	local name = wx.wxGetTextFromUser("Port (pin) name (a number at the end counts up for the next ones)",
+		"Add ports",R.schematic().kind == "drawing" and "1" or "",frame)
 	if name ~= "" then
 		result(editor.startPin(name))
 		canvasFocus()
@@ -803,7 +804,7 @@ local HELP = {
 	wire = "Wire: click to start, click to bend, click on a port or wire (or right click) to end. Esc stops",
 	label = "Click to put the label",
 	text = "Click to put the text",
-	pin = "Click to put pin %s (%s). Esc stops",
+	pin = "Click to put port (pin) %s (%s). Esc stops",
 	draw = "%s: click to start, click to finish (an arc takes 4 clicks). Esc stops",
 }
 
@@ -841,6 +842,17 @@ local function buildMenus()
 	addMenuItem(edit,"Flip &vertically   (V)",function() editor.key("flipV") end)
 	addMenuItem(edit,"&Group shapes   (Ctrl+G)",function() editor.key("group") end)
 	addMenuItem(edit,"&Attributes...   (Ctrl+E)",attributes)
+	edit:AppendSeparator()
+	addMenuItem(edit,"Pin: show or hide the &name",function() result(editor.showPinNames()) end)
+	addMenuItem(edit,"Pin: re&name...",function()
+		local ports = editor.selectedPorts()
+		if #ports ~= 1 then
+			return result(nil,"Select one pin (its graphic or its name) first")
+		end
+		local n = wx.wxGetTextFromUser("Pin name","Rename pin",ports[1].name or "",frame)
+		if n ~= "" then result(editor.renamePin(n)) end
+	end)
+	addMenuItem(edit,"Pin: change the &graphic (to the Pin graphic setting)",function() result(editor.changePinGraphic()) end)
 
 	local drawMenu = wx.wxMenu()
 	menuBar:Append(drawMenu,"&Draw")
@@ -848,13 +860,12 @@ local function buildMenus()
 	addMenuItem(drawMenu,"&Select   (Esc)",function() editor.setMode("select") syncModes() end)
 	addMenuItem(drawMenu,"&Wire (connector)   (W)",function() editor.key("wire") canvasFocus() syncModes() end)
 	addMenuItem(drawMenu,"Net &label...   (L)",function() addLabel("label") end)
-	addMenuItem(drawMenu,"Schematic &port...   (P)",function() addLabel("port") end)
+	addMenuItem(drawMenu,"&Port (pin)...   (P)",addPin)
 	drawMenu:AppendSeparator()
 	for _,shape in ipairs{"LINE","RECT","FILLEDRECT","ELLIPSE","FILLEDELLIPSE","ARC","FILLEDARC","BLOCKINGRECT"} do
 		addMenuItem(drawMenu,SHAPENAMES[shape],function() draw(shape) end)
 	end
 	addMenuItem(drawMenu,"&Text...   (T)",addText)
-	addMenuItem(drawMenu,"P&ins (drawings)...",addPin)
 	addMenuItem(drawMenu,"Pin &graphic...",pinGraphic)
 
 	local view = wx.wxMenu()
@@ -930,14 +941,13 @@ local function buildToolbar()
 	end)
 	toolSizer:Add(routerChoice,0,wx.wxALIGN_CENTER_VERTICAL)
 	modeButton("label","Net label (L)","label","label",function() addLabel("label") end)
-	modeButton("hierport","Schematic port (P)","label","port",function() addLabel("port") end)
+	modeButton("port","Port (pin) (P): a named port with the pin graphic, in symbols and schematics","pin",nil,addPin)
 	separator()
 	for _,s in ipairs{{"line","LINE"},{"rectangle","RECT"},{"filledrectangle","FILLEDRECT"},{"ellipse","ELLIPSE"},
 			{"filledellipse","FILLEDELLIPSE"},{"arc","ARC"},{"filledarc","FILLEDARC"},{"blockingrectangle","BLOCKINGRECT"}} do
 		modeButton(s[1],"Draw: "..SHAPENAMES[s[2]],"draw",s[2],function() draw(s[2]) end)
 	end
 	modeButton("T","Text (T)","text",nil,addText)
-	modeButton("port","Pins of a drawing (symbol)","pin",nil,addPin)
 	separator()
 	toggles.snap = toolButton("ongrid","Snap to the grid",setSnap,true)
 	toggles.grid = toolButton("grid","Show the grid",setGridVisible,true)
@@ -1039,7 +1049,7 @@ function build()
 			addLabel("label")
 			return
 		elseif k == string.byte("P") then
-			addLabel("port")
+			addPin()
 			return
 		elseif k == string.byte("T") then
 			addText()

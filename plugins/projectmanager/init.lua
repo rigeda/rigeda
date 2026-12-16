@@ -389,13 +389,13 @@ function P.symbolDrawing(ports,title)
 			local y = h/2-20*i
 			local x1 = side*w/2
 			local x2 = x1+side*20
-			local line = obj("LINE",{x1,x2},{y,y})
+			local line = obj("LINE",{x1,x2},{y,y},{pinGraphic = true})
 			drawn.port.ids = drawn.port.ids + 1
 			local port = {id = "P"..drawn.port.ids,x = x2,y = y,conn = {},obj = line,name = pname}
 			line.port[1] = port
 			drawn.port[#drawn.port + 1] = port
 			local tx = side < 0 and (x1+4) or (x1-4-#pname*7)
-			obj("TEXT",{tx},{y-4},{text = pname})
+			obj("TEXT",{tx},{y-4},{text = pname,portName = true})
 		end
 	end
 	pins(left,-1)

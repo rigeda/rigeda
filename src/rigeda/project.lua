@@ -86,14 +86,26 @@ function Representation:drawing()
 end
 
 -- The ports of the representation: {name=, x=, y=} in file order. For a drawing they are its lua-gl ports, named by
--- their name field or else their ID in the file. For a schematic they are its port labels (TEXT objects with
--- data.hierPort), in drawing order, each name once.
+-- their name field or else their ID in the file. For a schematic they are its own ports: the named lua-gl ports of no
+-- instance (and the port labels of an old file, TEXT objects with data.hierPort), each name once.
 function Representation:ports()
 	local s = self:drawing()
 	local t = s and tu.s2tr(s)
 	local out = {}
 	if self:kind() == "schematic" then
-		local seen = {}
+		local seen,instPorts = {},{}
+		local file = data.load(self.file)
+		for _,rec in ipairs(file and file.instances or {}) do
+			for _,p in ipairs(rec.ports or {}) do
+				if p.id then instPorts[p.id] = true end
+			end
+		end
+		for _,p in ipairs(t and t.port or {}) do
+			if p.name and not instPorts[p.id] and not seen[p.name] then
+				seen[p.name] = true
+				out[#out + 1] = {name = p.name,x = p.x,y = p.y}
+			end
+		end
 		for _,o in ipairs(t and t.obj or {}) do
 			if o.shape == "TEXT" and type(o.data) == "table" and o.data.hierPort and not seen[o.data.text] then
 				seen[o.data.text] = true

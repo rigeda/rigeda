@@ -23,15 +23,18 @@
 -- Schematic:paste puts a clip in a schematic (the same or another one), with new instances that send "placed" with
 -- {pasted = true}.
 --
--- Labels: a TEXT object of the schematic with data.label (a net label) or data.hierPort (a port of the schematic, seen
--- by the symbols that abstract it) and its name in data.text. Its anchor point (its first coordinate) on a wire or a
--- port gives that net the name. Labels with the same name join their nets.
+-- Labels: a TEXT object of the schematic with data.label (a net label) and its name in data.text. Its anchor point (its
+-- first coordinate) on a wire or a port gives that net the name. Labels with the same name join their nets.
+-- Ports: named lua-gl ports, as the pins of a symbol (see Ports below); those of no instance are the ports of the
+-- schematic, seen by the symbols that abstract it. (Old files had port labels, data.hierPort: opening makes them
+-- ports carried by their text.)
 
 local setmetatable = setmetatable
 local type = type
 local ipairs = ipairs
 local pairs = pairs
 local tostring = tostring
+local tonumber = tonumber
 local table = table
 local require = require
 local string = string
@@ -703,6 +706,23 @@ function open(rep,cnvobj,project,read)
 	end)
 	sch.updated = {}
 	sch.undo:without(function()
+		-- Old port labels (data.hierPort) become ports carried by their text, which shows their name
+		local converted = {}
+		for _,o in ipairs(cnvobj.drawn.obj) do
+			if o.shape == "TEXT" and type(o.data) == "table" and o.data.hierPort then
+				local p = cnvobj:addPort(o.x[1],o.y[1],o.id)
+				if p then
+					p.name = o.data.text
+					o.data.hierPort = nil
+					o.data.portName = true
+					converted[#converted + 1] = p.name
+				end
+			end
+		end
+		if #converted > 0 then
+			sch.dirty = true
+			sch.warnings[#sch.warnings + 1] = "Port labels made ports (save to keep it): "..table.concat(converted,", ")
+		end
 		for _,inst in ipairs(sch.insts) do
 			if not inst.embedded and inst.hash then
 				local r = inst:representation()
@@ -1496,15 +1516,12 @@ function Schematic:removeSegments(segList)
 	return true
 end
 
--- Add a net label (kind "label", the default) or a port of the schematic (kind "port") at x,y.
--- Returns the TEXT object
+-- Add a net label at x,y. Returns the TEXT object. (Kind "port" adds a port: Schematic:addPort, returning the port)
 function Schematic:label(name,x,y,kind)
-	local d = {text = name}
 	if kind == "port" then
-		d.hierPort = true
-	else
-		d.label = true
+		return self:addPort(name,x,y)
 	end
+	local d = {text = name,label = true}
 	local o,msg = self.cnvobj:drawObj("TEXT",{{x = x,y = y}},d)
 	if not o then
 		return nil,msg
@@ -1512,6 +1529,251 @@ function Schematic:label(name,x,y,kind)
 	self.dirty = true
 	self.cnvobj:refresh()
 	return o
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Ports (pins): named lua-gl ports, the same in drawings (the pins of a symbol) and schematics (the ports of the
+-- schematic: the named ports of no instance). A port is carried by its graphic (lua-gl gives every port one shape:
+-- port.obj): the pin graphic of the settings (config.pin), drawn with data.pinGraphic, or a shape of the drawing. Its
+-- name is shown by a TEXT with data.portName (grouped with the graphic), which can be hidden (port.nameHidden).
+
+local PINSHAPES = {square = "FILLEDRECT",box = "RECT",dot = "FILLEDELLIPSE",circle = "ELLIPSE"}
+local DIRECTIONS = {right = {1,0},left = {-1,0},up = {0,-1},down = {0,1}}
+local TURNS = {right = "down",down = "left",left = "up",up = "right"}
+
+-- The pin graphic settings (config.pin) with their defaults
+function pinSettings()
+	local p = R.config.pin or {}
+	return {
+		graphic = p.graphic or "line",
+		length = tonumber(p.length) or 20,
+		direction = DIRECTIONS[p.direction] and p.direction or "right",
+		size = tonumber(p.size) or 2,
+		onShape = p.onShape and true or false,
+		showName = p.showName ~= false,
+	}
+end
+
+-- Turn the pin line of the settings (right, down, left, up). Returns the new direction
+function turnPin()
+	R.config.pin = R.config.pin or {}
+	R.config.pin.direction = TURNS[pinSettings().direction]
+	return R.config.pin.direction
+end
+
+-- Draw the pin graphic of the settings for a pin at x,y. Returns the object, or nil (graphic "none")
+local function drawPinGraphic(cnvobj,x,y)
+	local p = pinSettings()
+	local snap = cnvobj.grid.snapGrid
+	cnvobj.grid.snapGrid = false	-- sizes that are not on the grid stay as they are
+	local o
+	if p.graphic == "line" then
+		local d = DIRECTIONS[p.direction]
+		o = cnvobj:drawObj("LINE",{{x = x,y = y},{x = x+d[1]*p.length,y = y+d[2]*p.length}},{pinGraphic = true})
+	elseif PINSHAPES[p.graphic] then
+		o = cnvobj:drawObj(PINSHAPES[p.graphic],{{x = x-p.size,y = y-p.size},{x = x+p.size,y = y+p.size}},
+			{pinGraphic = true})
+	end
+	cnvobj.grid.snapGrid = snap
+	return o
+end
+
+-- The name TEXT of a port: a TEXT with data.portName and the port's name, the nearest to the port. nil if hidden
+function Schematic:portText(port)
+	local best,bd
+	for _,o in ipairs(self.cnvobj.drawn.obj) do
+		if o.shape == "TEXT" and type(o.data) == "table" and o.data.portName and o.data.text == port.name then
+			local d = (o.x[1]-port.x)^2 + (o.y[1]-port.y)^2
+			if not bd or d < bd then
+				best,bd = o,d
+			end
+		end
+	end
+	return best
+end
+
+-- Where the name text of a port goes: above a horizontal pin line, beside a vertical one, else above right of the
+-- port (y grows upwards on the screen)
+local function portTextPlace(port)
+	local o = port.obj
+	if o and o.shape == "LINE" and #o.x == 2 then
+		if o.y[1] == o.y[2] then
+			return math.min(o.x[1],o.x[2])+2,o.y[1]+4
+		elseif o.x[1] == o.x[2] then
+			return o.x[1]+3,math.floor((o.y[1]+o.y[2])/2)
+		end
+	end
+	return port.x+4,port.y+4
+end
+
+-- Put the name text of port (grouped with its graphic). Returns the text
+local function addPortText(self,port)
+	local c = self.cnvobj
+	local tx,ty = portTextPlace(port)
+	local snap = c.grid.snapGrid
+	c.grid.snapGrid = false
+	local t = c:drawObj("TEXT",{{x = tx,y = ty}},{text = port.name,portName = true})
+	c.grid.snapGrid = snap
+	if t and port.obj then
+		c:groupObjects({port.obj,t})
+	end
+	return t
+end
+
+-- Add a port named name at x,y, carried by the shape on (opts.on) or by the pin graphic of the settings, with its
+-- name text (unless the settings hide names: pin.showName = false). One undo step. Returns the lua-gl port or nil,msg
+function Schematic:addPort(name,x,y,opts)
+	opts = opts or {}
+	if type(name) ~= "string" or name == "" then
+		return nil,"A port needs a name"
+	end
+	local c = self.cnvobj
+	local port,msg
+	self.undo:group(function()
+		local target = opts.on or drawPinGraphic(c,x,y)
+		if not target then
+			msg = "No shape to carry the port (the pin graphic is none: click on a shape)"
+			return
+		end
+		port,msg = c:addPort(x,y,target.id)
+		if not port then
+			return
+		end
+		port.name = name
+		if pinSettings().showName and not opts.noText then
+			addPortText(self,port)
+		else
+			port.nameHidden = true
+		end
+	end)
+	if not port then
+		return nil,msg or "Cannot put a port at "..x..","..y
+	end
+	self.dirty = true
+	c:refresh()
+	return port
+end
+
+-- The ports of the document itself: in a drawing all its named ports, in a schematic the named ports of no instance.
+-- {port=, name=}, in drawing order
+function Schematic:ports()
+	local own = {}
+	for _,inst in ipairs(self:instances()) do
+		for _,p in ipairs(inst.portIds) do
+			if p.id then own[p.id] = true end
+		end
+	end
+	local out = {}
+	for _,p in ipairs(self.cnvobj.drawn.port) do
+		if p.name and not own[p.id] then
+			out[#out + 1] = {port = p,name = p.name}
+		end
+	end
+	return out
+end
+
+-- The ports an object stands for: those it carries, and for a port's name text that port
+function Schematic:portsOf(obj)
+	local out = {}
+	for _,p in ipairs(obj.port or {}) do
+		out[#out + 1] = p
+	end
+	if obj.shape == "TEXT" and type(obj.data) == "table" and obj.data.portName then
+		for _,e in ipairs(self:ports()) do
+			if self:portText(e.port) == obj and not tu.inArray(out,e.port) then
+				out[#out + 1] = e.port
+			end
+		end
+	end
+	return out
+end
+
+-- Show or hide the name text of a port (like a property text). One undo step
+function Schematic:showPortName(port,on)
+	local t = self:portText(port)
+	if on and not t then
+		self.undo:group(function()
+			addPortText(self,port)
+			port.nameHidden = nil
+		end)
+	elseif not on and t then
+		if port.obj == t then
+			return nil,"The name of "..port.name.." carries the port: change its graphic first (Edit > Change pin graphic)"
+		end
+		self.undo:group(function()
+			self.cnvobj:removeObj(t)
+			port.nameHidden = true
+		end)
+	end
+	self.dirty = true
+	self.cnvobj:refresh()
+	return true
+end
+
+-- Rename a port and its name text. One undo step
+function Schematic:renamePort(port,name)
+	if type(name) ~= "string" or name == "" then
+		return nil,"A port needs a name"
+	end
+	local t = self:portText(port)
+	local old = port.name
+	if old == name then
+		return true
+	end
+	local function set(v)
+		port.name = v
+		if t then t.data.text = v end
+		self.dirty = true
+		self.cnvobj:refresh()
+	end
+	set(name)
+	local back
+	back = function()
+		set(old)
+		return function()
+			set(name)
+			return back
+		end
+	end
+	self.undo:func(back)
+	return true
+end
+
+-- Give a port the pin graphic of the settings in place of the one it has (a pin graphic is deleted; a shape of the
+-- drawing stays). Its name, name text and connections stay. One undo step. Returns the new lua-gl port
+function Schematic:changePortGraphic(port)
+	local c = self.cnvobj
+	local name,hidden,x,y,old = port.name,port.nameHidden,port.x,port.y,port.obj
+	local text = self:portText(port)
+	local np,msg
+	self.undo:group(function()
+		local g = drawPinGraphic(c,x,y)
+		if not g then
+			msg = "The pin graphic of the settings is none"
+			return
+		end
+		c:removePort(port)
+		np,msg = c:addPort(x,y,g.id)
+		if not np then
+			return
+		end
+		np.name,np.nameHidden = name,hidden
+		if old and type(old.data) == "table" and old.data.pinGraphic and #(old.port or {}) == 0 then
+			c:removeObj(old)
+		end
+		if text then
+			-- the name text stays (also when it was the carrier: an old port label) and joins the new graphic
+			c:groupObjects({g,text})
+		elseif not hidden then
+			addPortText(self,np)
+		end
+	end)
+	if not np then
+		return nil,msg
+	end
+	self.dirty = true
+	c:refresh()
+	return np
 end
 
 -- The labels and ports of the schematic: {obj=, name=, x=, y=, port=<boolean>}
@@ -1553,7 +1815,8 @@ function Schematic:renameLabel(obj,name)
 	self.undo:func(back)
 end
 
--- The nets: the ports joined by wires (connectors), by touching and by labels of the same name. Each net:
+-- The nets: the ports joined by wires (connectors), by touching and by labels of the same name (the ports of the
+-- schematic, named ports of no instance, name their nets and join as labels do). Each net:
 -- {number=, properties={name=}, ports=<Port>, otherPorts=<lua-gl ports of no instance>, wires=<connectors>,
 --  labels=<label names>, hierPorts=<names of the schematic's ports on it>, names=<all its label names, when several>}.
 -- Unconnected ports are nets of their own. Sends netsComputed(sch, nets) before returning them.
@@ -1614,6 +1877,15 @@ function Schematic:nets()
 			portOf[p.id] = p
 		end
 	end
+	-- The ports of the schematic (named ports of no instance) name their nets as labels do, and the same names join
+	local own = self:ports()
+	for _,e in ipairs(own) do
+		if byName[e.name] then
+			union(byName[e.name],e.port)
+		else
+			byName[e.name] = e.port
+		end
+	end
 	local nets,netOf = {},{}
 	local function netFor(x)
 		local r = find(x)
@@ -1642,6 +1914,15 @@ function Schematic:nets()
 		end
 		if l.port and not tu.inArray(n.hierPorts,l.name) then
 			n.hierPorts[#n.hierPorts + 1] = l.name
+		end
+	end
+	for _,e in ipairs(own) do
+		local n = netFor(e.port)
+		if not tu.inArray(n.labels,e.name) then
+			n.labels[#n.labels + 1] = e.name
+		end
+		if not tu.inArray(n.hierPorts,e.name) then
+			n.hierPorts[#n.hierPorts + 1] = e.name
 		end
 	end
 	for _,n in ipairs(nets) do

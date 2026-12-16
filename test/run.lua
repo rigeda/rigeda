@@ -1902,5 +1902,92 @@ test("rectangles with no width or height",function()
 	eq(#doc.cnvobj.drawn.obj,0,"and deleted")
 end)
 
+test("ports are pins, in schematics and symbols",function()
+	local pinConfig = rigeda.config.pin
+	rigeda.config.pin = {graphic = "line",length = 20,direction = "right"}
+	local prj = rigeda.project() or assert(rigeda.openProject(PRJ))
+	local own = prj:ownLibrary()
+	if own:component("pblk") then files.removeTree(files.join(own.folder,"pblk")) own:refresh() end
+	local c = assert(prj:newSchematic("pblk"))
+	local sch = assert(rigeda.openSchematic(c))
+	local p = assert(sch:addPort("IN",0,0))
+	eq(p.name,"IN","named")
+	eq(p.obj.shape,"LINE","carried by the pin line")
+	check(p.obj.data.pinGraphic,"marked as the pin graphic")
+	local t = sch:portText(p)
+	check(t and t.data.text == "IN","with its name text")
+	check(t.group and t.group == p.obj.group,"grouped with the graphic")
+	-- a wire to the port: its net is named by the port and is a port of the schematic
+	local r = assert(sch:place("std","R",nil,200,0))
+	local x,y = r:port("1"):position()
+	assert(sch:wire{0,0,x,y})
+	local net
+	for _,n in ipairs(sch:nets()) do
+		if tu.inArray(n.hierPorts,"IN") then net = n end
+	end
+	check(net and net.properties.name == "IN","the net is named by the port")
+	eq(#sch:ports(),1,"one port of the schematic (the resistor's pins are not)")
+	-- the name hidden and shown again, renamed, undone
+	assert(sch:showPortName(p,false))
+	eq(sch:portText(p),nil,"name hidden")
+	check(p.nameHidden,"remembered")
+	assert(sch:showPortName(p,true))
+	check(sch:portText(p),"name shown")
+	assert(sch:renamePort(p,"VIN"))
+	eq(sch:portText(p).data.text,"VIN","the text follows")
+	sch:undoLast()
+	eq(p.name,"IN","rename undone")
+	-- another graphic: a circle, name and connection kept
+	rigeda.config.pin = {graphic = "circle",size = 3}
+	local np = assert(sch:changePortGraphic(p))
+	eq(np.obj.shape,"ELLIPSE","now a circle")
+	eq(np.name,"IN","same name")
+	check(sch:portText(np),"name text kept")
+	check(#np.conn > 0,"still connected")
+	local lines = 0
+	for _,o in ipairs(sch.cnvobj.drawn.obj) do
+		if o.shape == "LINE" and type(o.data) == "table" and o.data.pinGraphic then lines = lines + 1 end
+	end
+	eq(lines,0,"the old pin line is gone")
+	assert(sch:save())
+	-- the representation lists the port (for symbols and the netlister)
+	local ports = c:representation("schematic"):ports()
+	eq(#ports,1,"one port in the file")
+	eq(ports[1].name,"IN","by name")
+	-- an old file: a port label becomes a port carried by its text
+	local file = c:representation("schematic").file
+	local ofile = assert(data.load(file))
+	local d = tu.s2tr(ofile.drawing)
+	d.obj.ids = d.obj.ids + 1
+	d.obj[#d.obj + 1] = {id = "O"..d.obj.ids,shape = "TEXT",x = {0},y = {100},data = {text = "OLD",hierPort = true},port = {},
+		order = #d.order + 1}
+	d.order[#d.order + 1] = {type = "object",item = d.obj[#d.obj]}
+	ofile.drawing = tu.t2sr(d)
+	assert(data.save(file,ofile,"rigeda schematic"))
+	local found
+	for _,e in ipairs(c:representation("schematic"):ports()) do found = found or e.name == "OLD" end
+	check(found,"read from an old file")
+	sch = assert(rigeda.openSchematic(c))
+	check(table.concat(sch.warnings,";"):find("Port labels made ports",1,true),"converted on opening")
+	local old
+	for _,e in ipairs(sch:ports()) do if e.name == "OLD" then old = e.port end end
+	check(old and old.obj.shape == "TEXT","carried by its text")
+	check(not sch:showPortName(old,false),"its name cannot be hidden while it carries the port")
+	rigeda.config.pin = {graphic = "line",length = 20,direction = "left"}
+	local op = assert(sch:changePortGraphic(old))
+	eq(op.obj.shape,"LINE","now a pin line")
+	check(sch:portText(op),"the old text is its name text")
+	assert(sch:showPortName(op,false))
+	sch.dirty = false
+	-- in a symbol the pins come with their names too
+	if own:component("psym") then files.removeTree(files.join(own.folder,"psym")) own:refresh() end
+	local sc = assert(own:newComponent("psym",{prefix = "X"}))
+	local doc = assert(rigeda.openSchematic(sc:defaultRepresentation()))
+	local pin = assert(doc:addPort("A",0,0))
+	check(doc:portText(pin),"pin name text in a symbol")
+	eq(#doc:ports(),1,"the pins of a drawing")
+	rigeda.config.pin = pinConfig
+end)
+
 print(string.format("\n%d passed, %d failed",passed,failed))
 os.exit(failed == 0 and 0 or 1)

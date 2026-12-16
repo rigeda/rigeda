@@ -29,13 +29,18 @@ The main window holds the open document, a schematic or a drawing (a component's
 plugins' pages (Properties). It has:
 
 * **Toolbar and Draw menu**: select, wire (with the router: manual, manual orthogonal, guided orthogonal, auto), net
-  label, schematic port, line, rectangle, filled rectangle, ellipse, filled ellipse, arc, sector, blocking rectangle,
-  text, pins (in drawings). A tool stays on until Esc.
+  label, port (pin), line, rectangle, filled rectangle, ellipse, filled ellipse, arc, sector, blocking rectangle,
+  text. A tool stays on until Esc.
+* **Ports and pins are one thing**: a named lua-gl port, put with P in symbols and schematics alike. It comes with the
+  pin graphic of Draw > Pin graphic (a pin line by default, the port at its outer end; R turns it) and a text with its
+  name, grouped with it. In a schematic, a port of no placed part is a port of the schematic (a pin of the symbols
+  that abstract it); it names its net like a label. Edit > Pin: show or hide the name, rename, change the graphic (to
+  the current setting; name and connections stay). Old schematics' port labels become ports when opened.
 * **View**: zoom in, out, 1:1, to fit, grid on or off, snap on or off, grid size, blocking rectangles shown or hidden,
   junctions as dots, squares or none, the side panel, the Lua terminal.
 * **Edit > Attributes** (Ctrl+E): color, line width and style, fill and text size of the selected shapes, texts,
   labels and wires.
-* Net labels and schematic ports move with the wire or port they sit on when it is dragged.
+* Net labels move with the wire or port they sit on when it is dragged.
 * **Rulers** along the top and left of the canvas show the position on paper, in mm or inches (View menu, or click
   the corner), with the mouse marked; the status bar gives it too. One database unit is `print.mmPerUnit` mm on paper
   (0.254 by default: the 10 grid is 0.1 inch, and zoom 1:1 is about real size on a usual screen). The rulers read 0
@@ -113,9 +118,9 @@ author and revision are properties to type in. Made by `tools/makesheets.lua`.
 ## Making a component
 
 In the project manager: New component (or right click a library), then draw its symbol in the main window with the
-drawing tools. Put pins with the pin tool (Draw > Pins): each click puts a pin with the pin graphic of Draw > Pin graphic (a pin
-line by default, going from the pin end; R turns it; or a square, a circle, or none: on the shape clicked); the name
-counts up (1, 2, ...). The setting is kept for the next pins of every drawing. View > Show the ports puts a small
+drawing tools. Put pins with the port tool (P, Draw > Port): each click puts a pin with the pin graphic of Draw > Pin graphic (a
+pin line by default, going from the pin end; R turns it; or a square, a circle, or none: on the shape clicked) and its
+name; the name counts up (1, 2, ...). The setting is kept for the next pins of every drawing. View > Show the ports puts a small
 square on every port (pins and wire ends), on screen only. A text
 with `$(ref)` or `$(NAME)` shows the reference or a property. Save. For a block of the project: put its ports (P) in its schematic, save, then right click the component in
 the project manager, Make a symbol for the schematic: a box with a pin for each port, which you can change.

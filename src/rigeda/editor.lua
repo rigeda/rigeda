@@ -506,8 +506,8 @@ end
 -- Pin mode (drawings): each click puts a port named name
 function startPin(name)
 	local s = sch()
-	if not s or s.kind ~= "drawing" then
-		return nil,"Pins are put in drawings (symbols); a schematic has ports (P)"
+	if not s then
+		return nil,"Open a drawing or a schematic first"
 	end
 	if type(name) ~= "string" or name == "" then
 		return nil,"No pin name"
@@ -530,75 +530,33 @@ local function drawWire(c)
 	return c:drawConnector(nil,rt,r[2],rt,r[2])
 end
 
--- The pin graphic of the settings (rigeda.config.pin)
-local PINSHAPES = {square = "FILLEDRECT",box = "RECT",dot = "FILLEDELLIPSE",circle = "ELLIPSE"}
-local DIRECTIONS = {right = {1,0},left = {-1,0},up = {0,-1},down = {0,1}}
-local TURNS = {right = "down",down = "left",left = "up",up = "right"}
-
+-- The pin graphic settings and turning the pin line: rigeda.schematic (pinSettings, turnPin)
 function pinSettings()
-	local p = R.config.pin or {}
-	return {
-		graphic = p.graphic or "line",
-		length = tonumber(p.length) or 20,
-		direction = DIRECTIONS[p.direction] and p.direction or "right",
-		size = tonumber(p.size) or 2,
-		onShape = p.onShape and true or false,
-	}
+	return require("rigeda.schematic").pinSettings()
 end
 
--- Draw the pin graphic for a pin at x,y (snapped). Returns the object, or nil (graphic "none")
-local function drawPinGraphic(c,x,y)
-	local p = pinSettings()
-	local snap = c.grid.snapGrid
-	c.grid.snapGrid = false	-- sizes that are not on the grid stay as they are
-	local o
-	if p.graphic == "line" then
-		local d = DIRECTIONS[p.direction]
-		o = c:drawObj("LINE",{{x = x,y = y},{x = x+d[1]*p.length,y = y+d[2]*p.length}})
-	elseif PINSHAPES[p.graphic] then
-		o = c:drawObj(PINSHAPES[p.graphic],{{x = x-p.size,y = y-p.size},{x = x+p.size,y = y+p.size}})
-	end
-	c.grid.snapGrid = snap
-	return o
-end
-
--- Turn the pin line's direction (R in pin mode). Returns the new direction
 function turnPin()
-	R.config.pin = R.config.pin or {}
-	R.config.pin.direction = TURNS[pinSettings().direction]
-	return R.config.pin.direction
+	return require("rigeda.schematic").turnPin()
 end
 
--- Put a pin at x,y: a port with the pin graphic of the settings (or on the shape there when pin.onShape is set or the
--- graphic is "none")
+-- Put a port (pin) at x,y: with the pin graphic of the settings, or on the shape clicked (pin.onShape, or the
+-- graphic "none")
 local function putPin(s,x,y)
 	local c = s.cnvobj
 	local name = labelSpec.name
 	local p = pinSettings()
-	local port
-	s.undo:group(function()
-		local target
-		if p.onShape or p.graphic == "none" then
-			for _,o in ipairs(c:getObjFromXY(x,y) or {}) do
-				if o.shape ~= "TEXT" then
-					target = o
-					break
-				end
+	local on
+	if p.onShape or p.graphic == "none" then
+		for _,o in ipairs(c:getObjFromXY(x,y) or {}) do
+			if o.shape ~= "TEXT" then
+				on = o
+				break
 			end
 		end
-		if not target then
-			target = drawPinGraphic(c,x,y)
-		end
-		if target then
-			port = c:addPort(x,y,target.id)
-			if port then
-				port.name = name
-			end
-		end
-	end)
+	end
+	local port,msg = s:addPort(name,x,y,{on = on})
 	if not port then
-		R.report("warning","Cannot put a pin at "..x..","..y..(p.graphic == "none" and
-			" (the pin graphic is none: click on a shape)" or ""))
+		R.report("warning",msg)
 		return
 	end
 	-- The next name: count up a trailing number
@@ -607,8 +565,75 @@ local function putPin(s,x,y)
 		labelSpec.name = stem..(tonumber(num)+1)
 	end
 	R.events.emit("editorMode","pin",labelSpec.name)
-	s.dirty = true
-	c:refresh()
+end
+
+-- The ports (pins) of the selection: those its shapes carry and those whose name texts are selected (not the pins of
+-- instances: they belong to their symbols)
+function selectedPorts()
+	local s = sch()
+	local out = {}
+	if not s then return out end
+	for _,it in ipairs(selection) do
+		if (it.kind == "object" or it.kind == "label") and it.obj then
+			for _,p in ipairs(s:portsOf(it.obj)) do
+				if not tu.inArray(out,p) then
+					out[#out + 1] = p
+				end
+			end
+		end
+	end
+	return out
+end
+
+-- Show or hide the names of the selected ports (on = nil: hide them if the first shows its name). Returns the
+-- number changed or nil,msg
+function showPinNames(on)
+	local s,ports = sch(),selectedPorts()
+	if #ports == 0 then
+		return nil,"Select a pin (its graphic or its name) first"
+	end
+	if on == nil then
+		on = s:portText(ports[1]) == nil
+	end
+	local n = 0
+	for _,p in ipairs(ports) do
+		local ok,msg = s:showPortName(p,on)
+		if not ok then
+			R.report("warning",msg)
+		else
+			n = n + 1
+		end
+	end
+	validate()
+	return n
+end
+
+-- Give the selected ports the pin graphic of the settings. Returns the number changed or nil,msg
+function changePinGraphic()
+	local s,ports = sch(),selectedPorts()
+	if #ports == 0 then
+		return nil,"Select a pin (its graphic or its name) first"
+	end
+	local n = 0
+	for _,p in ipairs(ports) do
+		local np,msg = s:changePortGraphic(p)
+		if np then
+			n = n + 1
+		else
+			R.report("warning",msg)
+		end
+	end
+	clearSelection()
+	return n
+end
+
+-- Rename the selected port (one). Returns true or nil,msg
+function renamePin(name)
+	local s,ports = sch(),selectedPorts()
+	if #ports ~= 1 then
+		return nil,"Select one pin (its graphic or its name) first"
+	end
+	return s:renamePort(ports[1],name)
 end
 
 -- The items whose look can be changed (Schematic:setAttributes): selected shapes, texts, labels and wire segments
@@ -649,8 +674,12 @@ end
 
 -- The next click puts a label (kind "label") or a port (kind "port") named name
 function startLabel(name,kind)
+	if kind == "port" then
+		return startPin(name)	-- a port of the schematic is a pin, as in a symbol
+	end
 	setMode("label")
-	labelSpec = {name = name,kind = kind or "label"}
+	labelSpec = {name = name,kind = "label"}
+	return true
 end
 
 -- The clip of the selection: instances, labels and wire segments (a property text alone is not copied)
