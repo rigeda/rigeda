@@ -565,3 +565,38 @@ meaning of a library lived outside the library (how could a plugin know what a g
 * **Basic library**: ngspice guidance for every component; NPN, PNP, NMOS, PMOS, NMOS3, PMOS3; SPICE directive.
 * **Sheets library** (`libs/sheets`): ANSI A and B frames; its library.lua fills in the title block (project,
   schematic, created, modified) and sets the ruler origin and the paper (`paper.setPaper`).
+
+## 19. Buses and arrays (Dec 2026, decided with the user)
+
+* **Names.** `D[7:0]` is the signals `D7 D6 ... D0` (`D[0:7]` the same in the other order); `{CLK, RST, D[3:0]}`
+  lists signals (items may be ranges or lists). A plain name is one signal. **`D7` and `D[7]` are the same signal**:
+  members are written base and number, which encourages names that end in their number (a plugin may warn when two
+  different buses expand to the same name, e.g. `D1[3:0]` and `D[13:10]`). One module expands names
+  (`rigeda.netnames`); everything else uses it.
+* **A bus is only a name.** There is no bus tool and no bus kind of wire: a wire is a bus because a bus label names
+  it. How wires look is independent: **net styles** (project settings) map name patterns to a line width, color and
+  style, applied per wire segment after the nets are found. lua-gl: the junction size follows the widest wire meeting
+  at it.
+* **Only names connect.** A wire touching a bus is only a visual hint that they share signals. lua-gl still makes
+  them one connector, so the core names each **stretch** of wire (the branches between junctions): a label names its
+  own stretch and its name spreads along unlabelled wire. A stretch reached by a bus and some of its own members is
+  the bus; the member stretches (the taps) stay their own nets. This is the only place where touching wires do not
+  join: a bus and one of its signals have different widths and cannot be one net.
+* **Taps** are ordinary wires: the label on the tap stretch (between the bus junction and the tap's first junction)
+  picks the member. A tap without a label carries the whole bus. No bus entry graphics are needed.
+* **Plain names** join as now: two plain labels on one wire make one net with both names (written under the
+  alphabetically first); every wire elsewhere with either name joins it. Equal member names join wherever they are
+  (`D3` on a tap, `D3` inside `D[7:0]`, a plain `D3` label).
+* **The core records, plugins judge.** The core keeps every name that reaches a stretch and never shows errors. A
+  bus with a name that is not its member, or buses of different widths on one stretch, a pin whose width does not
+  match its wire, are reported by the netlister (where it matters) or by a checker plugin the user installs; error
+  display is theirs too. The netlister also warns when a net has several names.
+* **Bus ports.** A port named `D[7:0]` is that many ports to the netlister (the `.subckt` gets `D7 ... D0` in order);
+  on the symbol it is one pin. A bus meeting it must have the same width; the signals match by position, not by name.
+* **Arrays of instances.** A reference that is a range (`R[7:0]`, `U[3:0]`) is that many copies (`R7 ... R0`).
+  A pin of width w on an array of n copies, on a wire of width W: W = w gives every copy the same signals; W = n*w
+  gives each copy its own slice in order (the first copy of the range the first w signals); anything else is a
+  mismatch for the plugins. A plain pin is w = 1 (a single net to every copy, or one signal per copy). Annotation
+  leaves ranges alone.
+* **Order of work.** (1) name expansion and its tests; (2) stretches and bus nets in `Schematic:nets()`; (3) net
+  styles and junction sizes; (4) bus ports in blocks and the netlister; (5) arrays of instances.
