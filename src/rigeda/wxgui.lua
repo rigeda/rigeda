@@ -1025,6 +1025,12 @@ function build()
 		[string.byte("R")] = "rotate",[string.byte("H")] = "flipH",[string.byte("V")] = "flipV",
 		[string.byte("W")] = "wire",
 	}
+	-- The arrow keys pan the view (Shift: by half of it)
+	local ARROWS = {
+		[wx.WXK_LEFT] = "panLeft",[wx.WXK_RIGHT] = "panRight",[wx.WXK_UP] = "panUp",[wx.WXK_DOWN] = "panDown",
+		[wx.WXK_NUMPAD_LEFT] = "panLeft",[wx.WXK_NUMPAD_RIGHT] = "panRight",[wx.WXK_NUMPAD_UP] = "panUp",
+		[wx.WXK_NUMPAD_DOWN] = "panDown",
+	}
 	local CTRLKEYS = {
 		[string.byte("Z")] = "undo",[string.byte("Y")] = "redo",[string.byte("C")] = "copy",[string.byte("X")] = "cut",
 		[string.byte("V")] = "paste",[string.byte("G")] = "group",
@@ -1063,6 +1069,8 @@ function build()
 		elseif k == string.byte("F") then
 			zoomFit()
 			return
+		elseif ARROWS[k] then
+			name = ARROWS[k]..(event:ShiftDown() and "Big" or "")
 		else
 			name = KEYS[k]
 		end

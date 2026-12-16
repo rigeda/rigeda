@@ -1989,5 +1989,34 @@ test("ports are pins, in schematics and symbols",function()
 	rigeda.config.pin = pinConfig
 end)
 
+test("panning",function()
+	local sch = freshSchematic("pan")
+	editor.detach()
+	editor.attach()
+	local c = sch.cnvobj
+	local vp = c.viewPort
+	local x0,w = vp.xmin,vp.xmax - vp.xmin
+	check(editor.key("panRight"),"arrow right")
+	check(math.abs((vp.xmin - x0) - (w+1)/8) <= 1,"an eighth of the view to the right")
+	eq(vp.xmax - vp.xmin,w,"same zoom")
+	local y0 = vp.ymin
+	editor.key("panUpBig")
+	local sx,sy = c:dCoor2sCoor(vp.xmin,vp.ymin)
+	check(vp.ymin ~= y0,"up moves the view")
+	editor.key("panDownBig")
+	eq(vp.ymin,y0,"and back")
+	-- middle button drag: the grabbed point stays under the mouse
+	local gx,gy = c:sCoor2dCoor(200,150)
+	GUIFW.button(c,c.MOUSE.BUTTON2,1,200,150,{})
+	GUIFW.motion(c,260,110,{})
+	local nx,ny = c:sCoor2dCoor(260,110)
+	check(math.abs(nx - gx) <= 1 and math.abs(ny - gy) <= 1,"the grabbed point follows the mouse")
+	GUIFW.button(c,c.MOUSE.BUTTON2,0,260,110,{})
+	local before = vp.xmin
+	GUIFW.motion(c,300,110,{})
+	eq(vp.xmin,before,"released: no more panning")
+	local _ = sx,sy
+end)
+
 print(string.format("\n%d passed, %d failed",passed,failed))
 os.exit(failed == 0 and 0 or 1)

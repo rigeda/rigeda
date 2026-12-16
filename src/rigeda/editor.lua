@@ -3,11 +3,14 @@
 --
 --   editor.attach()                 start (once): canvas hooks and event listeners
 --   editor.key(name)                a command: "delete", "rotate", "rotateBack", "flipH", "flipV", "escape", "undo",
---                                   "redo", "wire" (wire mode), "select" (select mode), "copy", "cut", "paste".
+--                                   "redo", "wire" (wire mode), "select" (select mode), "copy", "cut", "paste",
+--                                   "panLeft", "panRight", "panUp", "panDown" (an eighth of the view; with "Big": half).
 --                                   Returns true if it was used
+--   editor.pan(fx, fy), panBy(dx, dy)  move the view by parts of its size (screen directions) or database units. The
+--                                   middle mouse button drags the view, in any mode
 --   editor.clipboard                the last copied clip (Schematic:copy); it stays when another schematic is opened
 --   editor.place(lib, comp, rep)    place interactively: the instance follows the mouse until a click
---   editor.startLabel(name, kind)   the next click puts a label (kind "label") or a schematic port (kind "port")
+--   editor.startLabel(name)         the next click puts a net label (kind "port" starts the port tool: startPin)
 --   editor.startDraw(shape)         draw mode: each press starts a lua-gl shape (LINE, RECT, FILLEDRECT, BLOCKINGRECT,
 --                                   ELLIPSE, FILLEDELLIPSE, ARC, FILLEDARC), drawn with the next clicks
 --   editor.startText(text)          the next click puts a text (in a drawing, a text with $(...) is a property text)
@@ -739,6 +742,10 @@ function paste()
 	return insts,msg
 end
 
+-- The pan keys: a part of the view (the big ones with Shift)
+PANS = {panLeft = {-0.125,0},panRight = {0.125,0},panUp = {0,-0.125},panDown = {0,0.125},
+	panLeftBig = {-0.5,0},panRightBig = {0.5,0},panUpBig = {0,-0.5},panDownBig = {0,0.5}}
+
 function key(name)
 	local s = sch()
 	if not s then return false end
@@ -833,6 +840,8 @@ function key(name)
 			R.report("warning",msg)
 		end
 		return insts ~= nil
+	elseif PANS[name] then
+		return pan(PANS[name][1],PANS[name][2])
 	elseif name == "wire" then
 		setMode("wire")
 		return true
@@ -846,11 +855,40 @@ end
 ------------------------------------------------------------------------------------------------------------------------
 -- Mouse
 
+------------------------------------------------------------------------------------------------------------------------
+-- Panning: the middle button drags the view (in any mode, also during an operation); pan(fx, fy) moves the view by a
+-- part of its size (the arrow keys)
+
+local panFrom	-- the database point grabbed by the middle button
+
+-- Move the view by dx,dy database units
+function panBy(dx,dy)
+	local c = cnv()
+	if not c then return false end
+	local vp = c.viewPort
+	vp.xmin,vp.xmax,vp.ymin = vp.xmin+dx,vp.xmax+dx,vp.ymin+dy
+	c:refresh()
+	return true
+end
+
+-- Move the view by fx of its width and fy of its height in screen directions (fx > 0: right, fy > 0: down)
+function pan(fx,fy)
+	local c = cnv()
+	if not c then return false end
+	local x0,y0 = c:sCoor2dCoor(0,0)
+	local x1,y1 = c:sCoor2dCoor(math.floor(c.width*fx),math.floor(c.height*fy))
+	return panBy(x1-x0,y1-y0)
+end
+
 local function onButton(button,pressed,x,y,status)
 	local s = sch()
 	if not s then return end
 	local c = s.cnvobj
 	status = status or {}
+	if button == c.MOUSE.BUTTON2 then
+		panFrom = pressed == 1 and {x = x,y = y} or nil
+		return
+	end
 	if op then
 		if checkEnd() then
 			if button == c.MOUSE.BUTTON3 then
@@ -959,6 +997,11 @@ local function onButton(button,pressed,x,y,status)
 end
 
 local function onMotion(x,y,status)
+	if panFrom then
+		-- the grabbed point stays under the mouse
+		panBy(panFrom.x-x,panFrom.y-y)
+		return
+	end
 	if op or not press or mode ~= "select" then return end
 	local c = cnv()
 	local d = math.max(math.abs(x-press.x),math.abs(y-press.y))
@@ -976,7 +1019,7 @@ function attach()
 	R.addCanvasHook("MOUSECLICKPOST",onButton,"rigeda editor buttons")
 	R.addCanvasHook("MOUSEMOTION",onMotion,"rigeda editor motion")
 	local function reset()
-		op,press,labelSpec,skipRightRelease,drawShape = nil,nil,nil,nil,nil
+		op,press,labelSpec,skipRightRelease,drawShape,panFrom = nil,nil,nil,nil,nil,nil
 		mode = "select"
 		selection = {}
 		R.events.emit("editorMode","select")
@@ -988,7 +1031,7 @@ end
 -- Forget the state (tests)
 function detach()
 	attached = nil
-	op,press,labelSpec,skipRightRelease,drawShape = nil,nil,nil,nil,nil
+	op,press,labelSpec,skipRightRelease,drawShape,panFrom = nil,nil,nil,nil,nil,nil
 	mode = "select"
 	selection = {}
 end

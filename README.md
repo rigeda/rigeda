@@ -145,10 +145,12 @@ Double click a component in the project manager: it follows the mouse until you 
 | Ctrl+G | group the selected shapes |
 | Ctrl+E | attributes of the selection |
 | W | wire mode: click to start, click to bend, click on a port or wire (or right click) to end |
-| L, P, T | put a net label, a schematic port or a text at the next click |
+| L, P, T | put a net label, a port (pin) or a text at the next click (in the port tool R turns the pin line) |
 | Esc | abort the operation, leave the tool, clear the selection |
 | Ctrl+Z, Ctrl+Y | undo, redo |
 | ], [, F | zoom in, out, to fit |
+| arrow keys, Shift+arrows | pan the view by an eighth of it, by half |
+| middle button drag | pan the view (also during an operation) |
 | Ctrl+S, Ctrl+P, Ctrl+M, Ctrl+T | save, print, project manager, Lua terminal |
 
 ## Tests
