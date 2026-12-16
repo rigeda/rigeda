@@ -57,6 +57,42 @@ local function writePlugin(name,text)
 end
 
 ------------------------------------------------------------------------------------------------------------------------
+test("net names",function()
+	local nn = rigeda.netnames
+	local function ex(name)
+		local s,msg = nn.expand(name)
+		return s and table.concat(s," ") or ("ERR "..msg)
+	end
+	eq(ex("VCC"),"VCC","plain name")
+	eq(ex("  my net  "),"my net","trimmed")
+	eq(ex("D[3:0]"),"D3 D2 D1 D0","descending range")
+	eq(ex("D[0:2]"),"D0 D1 D2","ascending range")
+	eq(ex("D[ 1 : 0 ]"),"D1 D0","spaces in the range")
+	eq(ex("D[5]"),"D5","one index")
+	eq(ex("D[05:04]"),"D5 D4","leading zeros dropped")
+	eq(ex("ADDR_[1:0]"),"ADDR_1 ADDR_0","base with a separator")
+	eq(ex("{CLK, RST, D[1:0]}"),"CLK RST D1 D0","list")
+	eq(ex("{A,{B[1:0],C},D}"),"A B1 B0 C D","nested list")
+	eq(ex("{A,A}"),"A A","repeats are kept")
+	for _,bad in ipairs({"","D[","D]","[3:0]","D[a:0]","D[3:0]X","D[1][0]","A,B","{A,B","{A}x","{A,,B}","D[-1:0]",
+		"{A,B]}","D[1:0:2]"}) do
+		check(not nn.expand(bad),"malformed: '"..bad.."'")
+	end
+	eq(table.concat(nn.signals("D[a]")," "),"D[a]","a malformed name is one signal as written")
+	eq(nn.width("D[7:0]"),8,"width")
+	eq(nn.width("D[a]"),1,"malformed width")
+	check(nn.isBus("D[1:0]") and not nn.isBus("D[1]") and not nn.isBus("D"),"isBus")
+	eq(nn.signal("D[7]"),"D7","D[7] is D7")
+	eq(nn.signal("D7"),"D7","plain signal")
+	eq(nn.signal("D[1:0]"),nil,"a bus is not one signal")
+	check(nn.contains("D[7:0]","D3") and nn.contains("D[7:0]","D[3]"),"a member")
+	check(nn.contains("D[7:0]","D[1:0]") and nn.contains("{A,D[7:0]}","{D2,A}"),"a part")
+	check(not nn.contains("D[7:0]","D8") and not nn.contains("D[7:0]","{D1,X}"),"not a member")
+	check(nn.isRange("D[1]") and nn.isRange("{A}") and not nn.isRange("D1"),"isRange")
+	check(not nn.expand("D[0:70000]"),"too wide")
+end)
+
+------------------------------------------------------------------------------------------------------------------------
 test("files",function()
 	eq(files.norm("a\\b/./c/../d/"),"a/b/d","norm")
 	eq(files.norm("C:\\x\\..\\y"),"C:/y","norm drive")

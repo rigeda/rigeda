@@ -50,6 +50,7 @@ end
 
 files = require("rigeda.files")
 data = require("rigeda.data")
+netnames = require("rigeda.netnames")
 events = require("rigeda.events")
 plugins = require("rigeda.plugins")
 gui = require("rigeda.gui")
