@@ -1030,6 +1030,10 @@ function Schematic:update(inst)
 		end
 		parsed.obj = filter(parsed.obj)
 		parsed.order = filter(parsed.order)
+		-- the items after a dropped text move up in the drawing order: their order indexes follow
+		for i,e in ipairs(parsed.order) do
+			e.item.order = i
+		end
 		for k,g in ipairs(parsed.group or {}) do
 			parsed.group[k] = filter(g)
 			for _,o in ipairs(parsed.group[k]) do
