@@ -2001,7 +2001,6 @@ test("panning",function()
 	eq(vp.xmax - vp.xmin,w,"same zoom")
 	local y0 = vp.ymin
 	editor.key("panUpBig")
-	local sx,sy = c:dCoor2sCoor(vp.xmin,vp.ymin)
 	check(vp.ymin ~= y0,"up moves the view")
 	editor.key("panDownBig")
 	eq(vp.ymin,y0,"and back")
@@ -2015,7 +2014,6 @@ test("panning",function()
 	local before = vp.xmin
 	GUIFW.motion(c,300,110,{})
 	eq(vp.xmin,before,"released: no more panning")
-	local _ = sx,sy
 end)
 
 print(string.format("\n%d passed, %d failed",passed,failed))
