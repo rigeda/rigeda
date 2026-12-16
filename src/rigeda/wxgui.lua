@@ -1,5 +1,6 @@
 -- The wx main window of rigeda: the document (a schematic, or a drawing such as a symbol) on the lua-gl canvas, a side
--- notebook for the plugins' panels (the properties of the selection), menus, a toolbar of 16 pixel buttons (as LuaAMS),
+-- notebook for the plugins' panels (the properties of the selection), menus, tool bars of 16 pixel buttons (as LuaAMS:
+-- file, edit and view on top, the drawing tools on the left, the plugins' tools on the right),
 -- the drawing functions of the lua-gl Demo, the status bar, the Lua terminal and the plugin manager. Projects and
 -- libraries are not here: a plugin (the project manager) opens the documents. It builds the GUI extension points
 -- recorded in rigeda.gui.
@@ -36,7 +37,11 @@ local editor = require("rigeda.editor")
 local pluginmanager = require("rigeda.pluginmanager")
 local paper = require("rigeda.paper")
 
-local frame,menuBar,toolPanel,toolSizer,splitter,notebook,canvasPanel,statusBar,termFrame
+local frame,menuBar,splitter,notebook,canvasPanel,statusBar,termFrame
+-- The tool bars: top (file, edit and view), left (drawing tools: modes, wires, shapes), right (plugin tools). Each is
+-- {panel=, sizer=, vertical=}; toolButton and separator add to the current one (bar)
+local bars = {}
+local bar
 local cnvobj
 local nextId = wx.wxID_HIGHEST + 1
 local menus = {}		-- title -> wxMenu
@@ -346,26 +351,48 @@ local function pluginMenuItem(s)
 	end
 end
 
+-- A tool bar: a panel of the frame with a row (or a column: vertical) of buttons
+local function newBar(vertical)
+	local b = {vertical = vertical}
+	b.panel = wx.wxPanel(frame,wx.wxID_ANY)
+	b.sizer = wx.wxBoxSizer(vertical and wx.wxVERTICAL or wx.wxHORIZONTAL)
+	b.panel:SetSizer(b.sizer)
+	return b
+end
+
 local function separator()
-	local line = wx.wxStaticLine(toolPanel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxLI_VERTICAL)
-	toolSizer:Add(line,0,wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT,3)
+	local line = wx.wxStaticLine(bar.panel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,
+		bar.vertical and wx.wxLI_HORIZONTAL or wx.wxLI_VERTICAL)
+	bar.sizer:Add(line,0,wx.wxEXPAND + (bar.vertical and (wx.wxTOP + wx.wxBOTTOM) or (wx.wxLEFT + wx.wxRIGHT)),3)
 end
 
 -- A flat button of the toolbar (as LuaAMS). toggle: a toggle button, action(on)
 local function toolButton(art,tip,action,toggle)
 	local b
+	local panel = bar.panel
 	if toggle then
-		b = wx.wxBitmapToggleButton(toolPanel,wx.wxID_ANY,image(art),wx.wxDefaultPosition,wx.wxDefaultSize,
+		b = wx.wxBitmapToggleButton(panel,wx.wxID_ANY,image(art),wx.wxDefaultPosition,wx.wxDefaultSize,
 			wx.wxBU_EXACTFIT)
-		toolPanel:Connect(b:GetId(),wx.wxEVT_TOGGLEBUTTON,function() guarded(action,b:GetValue()) end)
+		panel:Connect(b:GetId(),wx.wxEVT_TOGGLEBUTTON,function() guarded(action,b:GetValue()) end)
 	else
-		b = wx.wxBitmapButton(toolPanel,wx.wxID_ANY,image(art),wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxBU_EXACTFIT)
-		toolPanel:Connect(b:GetId(),wx.wxEVT_COMMAND_BUTTON_CLICKED,function() guarded(action) end)
+		b = wx.wxBitmapButton(panel,wx.wxID_ANY,image(art),wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxBU_EXACTFIT)
+		panel:Connect(b:GetId(),wx.wxEVT_COMMAND_BUTTON_CLICKED,function() guarded(action) end)
 	end
 	b:SetToolTip(wx.wxToolTip(tip))
-	toolSizer:Add(b,0,wx.wxALIGN_CENTER_VERTICAL)
-	toolPanel:Layout()
+	bar.sizer:Add(b,0,bar.vertical and wx.wxALIGN_CENTER_HORIZONTAL or wx.wxALIGN_CENTER_VERTICAL)
+	panel:Layout()
 	return b
+end
+
+-- A tool of a plugin: in the right bar
+local function pluginTool(s)
+	local before = bar
+	bar = bars.right
+	toolButton(s.art or "wxART_QUESTION",s.tip or s.label,s.action)
+	bar = before
+	if frame:GetSizer() then
+		frame:Layout()
+	end
 end
 
 -- A button of an editor mode: pressed while the mode is on
@@ -834,8 +861,7 @@ local function buildMenus()
 	addMenuItem(file,"&Print to scale...",printToScale,"Ctrl+P")
 	addMenuItem(file,"Print &fit to page...",printDocument)
 	addMenuItem(file,"&Close document",closeDocument)
-	file:AppendSeparator()
-	fileInsert = file:GetMenuItemCount()
+	fileInsert = file:GetMenuItemCount()	-- plugins' File items go here
 	file:AppendSeparator()
 	addMenuItem(file,"E&xit",function() frame:Close() end)
 
@@ -927,10 +953,87 @@ local function buildMenus()
 	end)
 end
 
+local ROUTERS = {
+	{key = "manual",short = "Man",label = "Manual: the wire goes straight to each click"},
+	{key = "orthogonal",short = "Orth",label = "Manual orthogonal: horizontal and vertical pieces to each click"},
+	{key = "guided",short = "Guid",label = "Guided orthogonal: routed around obstacles to each click"},
+	{key = "auto",short = "Auto",label = "Auto router: routed around obstacles from start to end"},
+}
+
+-- The button of the wire router: shows the router in use, a click gives the menu of them
+local function routerButton()
+	local b = wx.wxButton(bar.panel,wx.wxID_ANY,"Man",wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxBU_EXACTFIT)
+	local function show()
+		for _,r in ipairs(ROUTERS) do
+			if r.key == editor.router then
+				b:SetLabel(r.short)
+				b:SetToolTip(wx.wxToolTip("How wires are routed (click to change): "..r.label))
+			end
+		end
+		bar.panel:Layout()
+	end
+	bar.panel:Connect(b:GetId(),wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
+		local menu = wx.wxMenu()
+		local ids = {}
+		for _,r in ipairs(ROUTERS) do
+			local id = newId()
+			ids[id] = r.key
+			menu:AppendRadioItem(id,r.label)
+			if r.key == editor.router then
+				menu:Check(id,true)
+			end
+		end
+		menu:Connect(wx.wxEVT_COMMAND_MENU_SELECTED,function(event)
+			if ids[event:GetId()] then
+				editor.router = ids[event:GetId()]
+				show()
+			end
+		end)
+		b:PopupMenu(menu)
+		menu:delete()
+		show()
+		canvasFocus()
+	end)
+	bar.sizer:Add(b,0,wx.wxALIGN_CENTER_HORIZONTAL)
+	show()
+	return b
+end
+
+-- The left bar: the drawing tools
+local function buildDrawBar()
+	bars.left = newBar(true)
+	bar = bars.left
+	modeButton("select","Select (Esc)","select",nil,function() editor.setMode("select") end)
+	modeButton("move","Move (M): the selection or the items clicked follow the mouse; their wires stay (connections "..
+		"break)","move",nil,function() result(editor.startMove("move")) end)
+	modeButton("drag","Drag (D): the selection or the items clicked follow the mouse with their wires","drag",nil,
+		function() result(editor.startMove("drag")) end)
+	separator()
+	modeButton("wire","Draw a wire (connector) (W)","wire",nil,function() editor.key("wire") end)
+	routerButton()
+	modeButton("label","Net label (L)","label","label",function() addLabel("label") end)
+	modeButton("port","Port (pin) (P): a named port with the pin graphic, in symbols and schematics","pin",nil,addPin)
+	separator()
+	for _,s in ipairs{{"line","LINE"},{"rectangle","RECT"},{"filledrectangle","FILLEDRECT"},{"ellipse","ELLIPSE"},
+			{"filledellipse","FILLEDELLIPSE"},{"arc","ARC"},{"filledarc","FILLEDARC"},{"blockingrectangle","BLOCKINGRECT"}} do
+		modeButton(s[1],"Draw: "..SHAPENAMES[s[2]],"draw",s[2],function() draw(s[2]) end)
+	end
+	modeButton("T","Text (T)","text",nil,addText)
+end
+
+-- The right bar: the plugin manager and the plugins' tools
+local function buildPluginBar()
+	bars.right = newBar(true)
+	bar = bars.right
+	toolButton("plugin","Plugin manager",function() pluginmanager.show(frame) end)
+	separator()
+	-- plugin tools follow
+end
+
+-- The top bar: file, edit and view
 local function buildToolbar()
-	toolPanel = wx.wxPanel(frame,wx.wxID_ANY)
-	toolSizer = wx.wxBoxSizer(wx.wxHORIZONTAL)
-	toolPanel:SetSizer(toolSizer)
+	bars.top = newBar(false)
+	bar = bars.top
 	toolButton("wxART_FILE_SAVE","Save the document (Ctrl+S)",save)
 	toolButton("wxART_PRINT","Print to scale (Ctrl+P): the rulers' size on paper",printToScale)
 	separator()
@@ -943,31 +1046,6 @@ local function buildToolbar()
 	toolButton("wxART_DELETE","Delete (Del)",function() editor.key("delete") end)
 	toolButton("group","Group the selected shapes (Ctrl+G)",function() editor.key("group") end)
 	toolButton("wxART_LIST_VIEW","Attributes of the selected items: color, line, fill, text size (Ctrl+E)",attributes)
-	separator()
-	modeButton("select","Select (Esc)","select",nil,function() editor.setMode("select") end)
-	modeButton("move","Move (M): the selection or the items clicked follow the mouse; their wires stay (connections "..
-		"break)","move",nil,function() result(editor.startMove("move")) end)
-	modeButton("drag","Drag (D): the selection or the items clicked follow the mouse with their wires","drag",nil,
-		function() result(editor.startMove("drag")) end)
-	modeButton("wire","Draw a wire (connector) (W)","wire",nil,function() editor.key("wire") end)
-	local choices = {"manual","orthogonal","guided","auto"}
-	local routerChoice = wx.wxChoice(toolPanel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,
-		{"Manual","Manual orthogonal","Guided orthogonal","Auto router"})
-	routerChoice:SetSelection(0)
-	routerChoice:SetToolTip(wx.wxToolTip("How wires are routed"))
-	routerChoice:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,function()
-		editor.router = choices[routerChoice:GetSelection()+1]
-		canvasFocus()
-	end)
-	toolSizer:Add(routerChoice,0,wx.wxALIGN_CENTER_VERTICAL)
-	modeButton("label","Net label (L)","label","label",function() addLabel("label") end)
-	modeButton("port","Port (pin) (P): a named port with the pin graphic, in symbols and schematics","pin",nil,addPin)
-	separator()
-	for _,s in ipairs{{"line","LINE"},{"rectangle","RECT"},{"filledrectangle","FILLEDRECT"},{"ellipse","ELLIPSE"},
-			{"filledellipse","FILLEDELLIPSE"},{"arc","ARC"},{"filledarc","FILLEDARC"},{"blockingrectangle","BLOCKINGRECT"}} do
-		modeButton(s[1],"Draw: "..SHAPENAMES[s[2]],"draw",s[2],function() draw(s[2]) end)
-	end
-	modeButton("T","Text (T)","text",nil,addText)
 	separator()
 	toggles.snap = toolButton("ongrid","Snap to the grid",setSnap,true)
 	toggles.grid = toolButton("grid","Show the grid",setGridVisible,true)
@@ -982,9 +1060,6 @@ local function buildToolbar()
 	separator()
 	toggles.side = toolButton("hide_AccTree","Show or hide the side panel",function(on) showSidePanel(on) end,true)
 	toolButton("term","Lua terminal (Ctrl+T)",showTerminal)
-	toolButton("plugin","Plugin manager",function() pluginmanager.show(frame) end)
-	separator()
-	-- plugin tools follow
 end
 
 function build()
@@ -995,7 +1070,10 @@ function build()
 
 	local main = wx.wxBoxSizer(wx.wxVERTICAL)
 	buildToolbar()
-	main:Add(toolPanel,0,wx.wxEXPAND + wx.wxALL,1)
+	buildDrawBar()
+	buildPluginBar()
+	main:Add(bars.top.panel,0,wx.wxEXPAND + wx.wxALL,1)
+	local middle = wx.wxBoxSizer(wx.wxHORIZONTAL)
 
 	-- Canvas and the side notebook of the plugins' panels
 	splitter = wx.wxSplitterWindow(frame,wx.wxID_ANY)
@@ -1023,7 +1101,10 @@ function build()
 	splitter:SetMinimumPaneSize(100)
 	splitter:SetSashGravity(1)
 	splitter:SplitVertically(canvasPanel,notebook,-300)
-	main:Add(splitter,1,wx.wxEXPAND)
+	middle:Add(bars.left.panel,0,wx.wxEXPAND + wx.wxALL,1)
+	middle:Add(splitter,1,wx.wxEXPAND)
+	middle:Add(bars.right.panel,0,wx.wxEXPAND + wx.wxALL,1)
+	main:Add(middle,1,wx.wxEXPAND)
 	frame:SetSizer(main)
 	toggles.side:SetValue(true)
 	setSnap(R.config.grid.snap ~= false)
@@ -1135,11 +1216,11 @@ function build()
 
 	-- The extension points: what plugins added before the window, and from now on
 	for _,s in ipairs(gui.menus) do pluginMenuItem(s) end
-	for _,s in ipairs(gui.tools) do toolButton(s.art or "wxART_QUESTION",s.tip or s.label,s.action) end
+	for _,s in ipairs(gui.tools) do pluginTool(s) end
 	for _,s in ipairs(gui.panels) do addPanel(s) end
 	gui.builder = {
 		menu = pluginMenuItem,
-		tool = function(s) toolButton(s.art or "wxART_QUESTION",s.tip or s.label,s.action) end,
+		tool = pluginTool,
 		panel = addPanel,
 		message = function(text) statusBar:SetStatusText(text,0) end,
 	}

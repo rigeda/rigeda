@@ -28,8 +28,11 @@ writes its plugin list there, and the libraries you trust are added to its `trus
 The main window holds the open document, a schematic or a drawing (a component's symbol), and a side panel with the
 plugins' pages (Properties). It has:
 
-* **Toolbar and Draw menu**: select, move (M: the items follow the mouse, their wires stay and disconnect), drag
-  (D: the wires follow), wire (with the router: manual, manual orthogonal, guided orthogonal, auto), net
+* **Tool bars**: on top the file, edit and view tools; on the left the drawing tools; on the right the plugin
+  manager and the plugins' tools.
+* **Drawing tools (left bar) and Draw menu**: select, move (M: the items follow the mouse, their wires stay and
+  disconnect), drag (D: the wires follow), wire (the button under it picks the router: manual, manual orthogonal,
+  guided orthogonal, auto), net
   label, port (pin), line, rectangle, filled rectangle, ellipse, filled ellipse, arc, sector, blocking rectangle,
   text. A tool stays on until Esc.
 * **Ports and pins are one thing**: a named lua-gl port, put with P in symbols and schematics alike. It comes with the
@@ -50,7 +53,7 @@ plugins' pages (Properties). It has:
 * **File**: save, Print to scale (Ctrl+P: the size the rulers show; with a ruler origin set, the origin goes to the
   paper's top left corner, else the drawing is centered; a warning when it does not fit the paper of `print.paper`),
   Print fit to page, close; the project manager adds its items.
-* **Plugins > Plugin manager** (also on the toolbar): the plugins of the configuration with their version, state
+* **Plugins > Plugin manager** (also on the right bar): the plugins of the configuration with their version, state
   (loaded, failed, disabled, not loaded) and description; the details (path, requires, settings, the error). Add a
   plugin folder, remove, move up or down (load order), enable or disable, edit the settings, load now.
 
@@ -58,8 +61,8 @@ plugins' pages (Properties). It has:
 
 The configuration loads these plugins:
 
-* **projectmanager** (`plugins/projectmanager`): the **Project manager** window (File > Project manager, Ctrl+M,
-  toolbar; it opens at start). New and open project. Two tabs: **Project**, the tree of the project's components
+* **projectmanager** (`plugins/projectmanager`): the **Project manager** window (Tools > Project manager, Ctrl+M,
+  right bar; it opens at start). New and open project. Two tabs: **Project**, the tree of the project's components
   and below it the libraries it links components from (libraries whose components are embedded are not listed), and
   **Libraries**, the libraries of the configuration with their components and how the project keeps them; right click to change a library (linked or embedded, relative or absolute path, remove), make a
   component or schematic, add a representation, make a symbol for a schematic. Search, preview, pins and properties

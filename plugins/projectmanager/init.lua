@@ -980,6 +980,10 @@ function P.init(rigeda,s)
 			checkReference(inst)
 		end
 	end,name)
+	if wx then
+		R.gui.addMenu("&Tools","&Project manager",function() P.show() end,"Ctrl+M")
+		R.gui.addTool("Project manager","addcomponent","Project manager (Ctrl+M): projects, libraries, components",function() P.show() end)
+	end
 	R.gui.addMenu("&Tools","&Annotate",function()
 		local sch = R.schematic()
 		if sch and sch.kind ~= "drawing" then
@@ -999,8 +1003,6 @@ function P.init(rigeda,s)
 		end
 	end)
 	if wx then
-		R.gui.addMenu("&File","&Project manager",function() P.show() end,"Ctrl+M")
-		R.gui.addTool("Project manager","addcomponent","Project manager (Ctrl+M): projects, libraries, components",function() P.show() end)
 		if settings.openAtStart ~= false then
 			R.events.subscribe("appShown",function() P.show() end,name)
 		end
