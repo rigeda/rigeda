@@ -280,6 +280,7 @@ function applyColors(cnvobj)
 	set(5,{color = col.wire})
 	set(6,{color = col.text,typeface = config.text.typeface,size = config.text.size,align = cnvobj.GRAPHICS.BASE_LEFT})
 	cnvobj.viewOptions.backgroundColor = col.background
+	cnvobj.viewOptions.gridColor = col.grid
 	local j = config.junction or {}
 	local size = tonumber(j.size) or 3
 	cnvobj.viewOptions.junction = {dx = size,dy = size,shape = j.shape == "RECT" and "RECT" or "ELLIPSE"}

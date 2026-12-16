@@ -788,21 +788,124 @@ local function attributes()
 	dlg:Destroy()
 end
 
--- The project's net style rules (Schematic:applyNetStyles): a list of rules, the selected one edited on the right
-local function netStyles()
+-- Preferences: a notebook of pages, each {name=, panel=, apply=function()}; OK applies every page.
+--   Colors: the drawing's colors (config.colors, saved in the user configuration), with Light and Dark schemes
+--   Net styles: the rules of the project (project.lua) or of the application (the user configuration)
+local COLORNAMES = {{"background","Background"},{"grid","Grid"},{"wire","Wires"},{"component","Component lines"},
+	{"componentFill","Component fill"},{"port","Port markers"},{"text","Texts"},{"selection","Selection"}}
+local SCHEMES = {
+	{"Light",nil},		-- nil: the defaults
+	{"Dark",{background = {30,30,36},grid = {70,70,80},wire = {80,210,80},component = {230,110,90},
+		componentFill = {70,60,40},port = {110,160,255},text = {230,230,230},selection = {255,80,255}}},
+}
+
+local function copyColor(c)
+	return c and {c[1],c[2],c[3]}
+end
+
+-- A button showing a color; pick() opens the color dialog. Returns the button and functions get() and set(color)
+local function colorButton(parent,color,onChange)
+	local b = wx.wxButton(parent,wx.wxID_ANY,"",wx.wxDefaultPosition,wx.wxSize(110,-1))
+	local function set(c)
+		color = copyColor(c)
+		if color then
+			b:SetLabel(string.format("%d, %d, %d",color[1],color[2],color[3]))
+			b:SetBackgroundColour(wx.wxColour(color[1],color[2],color[3]))
+			local light = color[1]*0.3 + color[2]*0.59 + color[3]*0.11 > 128
+			b:SetForegroundColour(light and wx.wxBLACK or wx.wxWHITE)
+		else
+			b:SetLabel("Choose...")
+			b:SetBackgroundColour(wx.wxNullColour)
+			b:SetForegroundColour(wx.wxNullColour)
+		end
+	end
+	b:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
+		local cd = wx.wxColourDialog(parent)
+		if cd:ShowModal() == wx.wxID_OK then
+			local c = cd:GetColourData():GetColour()
+			set({c:Red(),c:Green(),c:Blue()})
+			if onChange then onChange() end
+		end
+		cd:Destroy()
+	end)
+	set(color)
+	return b,function() return copyColor(color) end,set
+end
+
+local function colorsPage(book)
+	local panel = wx.wxPanel(book,wx.wxID_ANY)
+	local grid = wx.wxFlexGridSizer(0,2,4,8)
+	local getters,setters = {},{}
+	local current = R.config.colors or {}
+	for _,e in ipairs(COLORNAMES) do
+		local b,get,set = colorButton(panel,current[e[1]] or R.settings.defaults.colors[e[1]])
+		getters[e[1]],setters[e[1]] = get,set
+		grid:Add(wx.wxStaticText(panel,wx.wxID_ANY,e[2]),0,wx.wxALIGN_CENTER_VERTICAL)
+		grid:Add(b,0)
+	end
+	local schemes = wx.wxBoxSizer(wx.wxHORIZONTAL)
+	schemes:Add(wx.wxStaticText(panel,wx.wxID_ANY,"Scheme:"),0,wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT,8)
+	for _,sc in ipairs(SCHEMES) do
+		local b = wx.wxButton(panel,wx.wxID_ANY,sc[1])
+		b:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
+			local colors = sc[2] or R.settings.defaults.colors
+			for _,e in ipairs(COLORNAMES) do
+				setters[e[1]](colors[e[1]])
+			end
+		end)
+		schemes:Add(b,0,wx.wxRIGHT,4)
+	end
+	local s = wx.wxBoxSizer(wx.wxVERTICAL)
+	s:Add(schemes,0,wx.wxALL,8)
+	s:Add(grid,0,wx.wxALL,8)
+	s:Add(wx.wxStaticText(panel,wx.wxID_ANY,"The colors are the application's, for all projects. Shapes and wires "..
+		"with their own\nattributes (Edit > Attributes) and net styles keep theirs."),0,wx.wxALL,8)
+	panel:SetSizer(s)
+	return {name = "Colors",panel = panel,apply = function()
+		local old = R.data.serialize(R.config.colors or {})
+		R.config.colors = R.config.colors or {}
+		for _,e in ipairs(COLORNAMES) do
+			R.config.colors[e[1]] = getters[e[1]]()
+		end
+		if R.data.serialize(R.config.colors) ~= old then
+			local ok,msg = R.saveUserConfig({"colors"})
+			if not ok then
+				result(nil,"Colors not saved: "..tostring(msg))
+			end
+			R.applyColors(cnvobj)
+		end
+	end}
+end
+
+local function netStylesPage(book)
 	local prj = R.project()
-	if not prj then
-		return result(nil,"Open a project first")
-	end
-	local schM = require("rigeda.schematic")
-	local rules = {}
-	for i,r in ipairs(schM.netStyleRules(prj)) do
-		rules[i] = {match = r.match,bus = r.bus,color = r.color,width = r.width,
-			style = r.style}
-	end
+	local panel = wx.wxPanel(book,wx.wxID_ANY)
 	local STYLES = {{"None"},{"Solid","CONTINUOUS"},{"Dashed","DASHED"},{"Dotted","DOTTED"},{"Dash dot","DASH_DOT"},
 		{"Dash dot dot","DASH_DOT_DOT"}}
 	local KINDS = {{"Nets and buses",nil},{"Buses only",true},{"Plain nets only",false}}
+	local function copyRules(list)
+		local out = {}
+		for i,r in ipairs(list or {}) do
+			local m = r.match
+			if type(m) == "table" then
+				m = {_G.table.unpack(m)}
+			end
+			out[i] = {match = m,bus = r.bus,color = copyColor(r.color),width = r.width,style = r.style}
+		end
+		return out
+	end
+	-- the two lists being edited; the project's only when it has its own rules
+	local appRules = copyRules(R.config.netStyles)
+	local prjRules = copyRules(prj and prj.netStyles)
+	local prjOwn = prj and prj.netStyles ~= nil
+	local scope = prj and "project" or "application"
+	-- the list shown: a project without rules of its own shows the application's (they apply), not editable
+	local function rules()
+		if scope == "project" then
+			return prjOwn and prjRules or appRules
+		end
+		return appRules
+	end
 	local function matchText(r)
 		local m = r.match
 		if type(m) == "table" then
@@ -819,119 +922,143 @@ local function netStyles()
 		local m = matchText(r)
 		return i..". "..(m ~= "" and m or "(every name)").."  -  "..table.concat(parts,", ")
 	end
-	local dlg = wx.wxDialog(frame,wx.wxID_ANY,"Net styles of "..prj.name,wx.wxDefaultPosition,wx.wxDefaultSize,
-		wx.wxDEFAULT_DIALOG_STYLE + wx.wxRESIZE_BORDER)
-	local list = wx.wxListBox(dlg,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(320,200))
-	local addB = wx.wxButton(dlg,wx.wxID_ANY,"Add")
-	local removeB = wx.wxButton(dlg,wx.wxID_ANY,"Remove")
-	local upB = wx.wxButton(dlg,wx.wxID_ANY,"Up")
-	local downB = wx.wxButton(dlg,wx.wxID_ANY,"Down")
-	local names = wx.wxTextCtrl(dlg,wx.wxID_ANY,"")
+
+	local scopeBox = wx.wxRadioBox(panel,wx.wxID_ANY,"Rules of",wx.wxDefaultPosition,wx.wxDefaultSize,
+		{prj and ("this project ("..prj.name..", saved in project.lua)") or "this project (none is open)",
+		"the application (all projects without rules of their own)"},1,wx.wxRA_SPECIFY_COLS)
+	local ownBox = wx.wxCheckBox(panel,wx.wxID_ANY,"The project has its own rules (else the application's apply)")
+	local list = wx.wxListBox(panel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(360,150))
+	local addB = wx.wxButton(panel,wx.wxID_ANY,"Add")
+	local updateB = wx.wxButton(panel,wx.wxID_ANY,"Update")
+	local removeB = wx.wxButton(panel,wx.wxID_ANY,"Remove")
+	local upB = wx.wxButton(panel,wx.wxID_ANY,"Up")
+	local downB = wx.wxButton(panel,wx.wxID_ANY,"Down")
+	addB:SetToolTip("Add the rule in the fields below")
+	updateB:SetToolTip("Put the fields below into the selected rule")
+	local names = wx.wxTextCtrl(panel,wx.wxID_ANY,"")
 	local kindLabels,styleLabels = {},{}
 	for i,k in ipairs(KINDS) do kindLabels[i] = k[1] end
 	for i,s in ipairs(STYLES) do styleLabels[i] = s[1] end
-	local kind = wx.wxChoice(dlg,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,kindLabels)
-	local colorOn = wx.wxCheckBox(dlg,wx.wxID_ANY,"Color")
-	local colorB = wx.wxButton(dlg,wx.wxID_ANY,"Choose...")
-	local width = wx.wxSpinCtrl(dlg,wx.wxID_ANY,"0",wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxSP_ARROW_KEYS,0,20,0)
-	local style = wx.wxChoice(dlg,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,styleLabels)
-	-- (editing a rule unticks it: the edited rules become the project's)
-	local defaultB = wx.wxCheckBox(dlg,wx.wxID_ANY,"Use the application's rules instead (config netStyles)")
-	defaultB:SetValue(prj.netStyles == nil)
-	local current		-- the index of the rule being edited
-	local loading		-- true while the fields are being filled (their events change nothing)
-	local function refreshList()
+	local kind = wx.wxChoice(panel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,kindLabels)
+	local colorOn = wx.wxCheckBox(panel,wx.wxID_ANY,"Color")
+	local colorB,getColor,setColor = colorButton(panel,nil,function() colorOn:SetValue(true) end)
+	local width = wx.wxSpinCtrl(panel,wx.wxID_ANY,"0",wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxSP_ARROW_KEYS,0,20,0)
+	local style = wx.wxChoice(panel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,styleLabels)
+	kind:SetSelection(0)
+	style:SetSelection(0)
+
+	local function selected()
+		local i = list:GetSelection()
+		return i >= 0 and i + 1 or nil
+	end
+	local function fill(sel)
 		list:Clear()
-		for i,r in ipairs(rules) do
+		for i,r in ipairs(rules()) do
 			list:Append(summary(i,r))
 		end
-		if current then
-			list:SetSelection(current-1)
+		if sel and sel >= 1 and sel <= #rules() then
+			list:SetSelection(sel-1)
 		end
 	end
-	local function load()
-		loading = true
-		local r = current and rules[current]
-		for _,w in ipairs{names,kind,colorOn,colorB,width,style,removeB,upB,downB} do
-			w:Enable(r ~= nil)
-		end
-		names:SetValue(r and matchText(r) or "")
-		kind:SetSelection(r and (r.bus == true and 1 or r.bus == false and 2 or 0) or 0)
-		colorOn:SetValue(r and r.color ~= nil or false)
-		colorB:SetBackgroundColour(r and r.color and wx.wxColour(r.color[1],r.color[2],r.color[3]) or wx.wxNullColour)
-		width:SetValue(r and r.width or 0)
+	-- the fields from a rule, and a rule from the fields
+	local function load(r)
+		names:SetValue(matchText(r))
+		kind:SetSelection(r.bus == true and 1 or r.bus == false and 2 or 0)
+		colorOn:SetValue(r.color ~= nil)
+		setColor(r.color)
+		width:SetValue(r.width or 0)
 		local si = 0
 		for i,s in ipairs(STYLES) do
-			if r and s[2] == r.style then si = i - 1 end
+			if s[2] == r.style then si = i - 1 end
 		end
 		style:SetSelection(si)
-		loading = false
 	end
-	local function store()
-		local r = current and rules[current]
-		if loading or not r then return end
-		defaultB:SetValue(false)
+	local function fromFields()
 		local m = {}
 		for g in names:GetValue():gmatch("%S+") do m[#m + 1] = g end
-		r.match = #m == 1 and m[1] or (#m > 1 and m or nil)
-		r.bus = KINDS[kind:GetSelection()+1][2]
-		if not colorOn:GetValue() then r.color = nil end
-		r.width = width:GetValue() > 0 and width:GetValue() or nil
-		r.style = STYLES[style:GetSelection()+1][2]
-		list:SetString(current-1,summary(current,r))
+		return {
+			match = #m == 1 and m[1] or (#m > 1 and m or nil),
+			bus = KINDS[kind:GetSelection()+1][2],
+			color = colorOn:GetValue() and getColor() or nil,
+			width = width:GetValue() > 0 and width:GetValue() or nil,
+			style = STYLES[style:GetSelection()+1][2],
+		}
 	end
-	local function select(i)
-		current = i
-		refreshList()
-		load()
-	end
-	list:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED,function()
-		local i = list:GetSelection()
-		current = i >= 0 and i + 1 or nil
-		load()
-	end)
-	names:Connect(wx.wxEVT_COMMAND_TEXT_UPDATED,store)
-	kind:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,store)
-	style:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,store)
-	width:Connect(wx.wxEVT_COMMAND_SPINCTRL_UPDATED,store)
-	colorOn:Connect(wx.wxEVT_COMMAND_CHECKBOX_CLICKED,store)
-	colorB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
-		local r = current and rules[current]
-		if not r then return end
-		local cd = wx.wxColourDialog(dlg)
-		if cd:ShowModal() == wx.wxID_OK then
-			local c = cd:GetColourData():GetColour()
-			r.color = {c:Red(),c:Green(),c:Blue()}
-			colorOn:SetValue(true)
-			colorB:SetBackgroundColour(c)
-			defaultB:SetValue(false)
-			list:SetString(current-1,summary(current,r))
+	-- what can be used: the project's list only with its own rules
+	local function enable()
+		local editable = scope == "application" or prjOwn
+		ownBox:Show(scope == "project")
+		ownBox:SetValue(prjOwn and true or false)
+		for _,w in ipairs{list,addB,updateB,removeB,upB,downB,names,kind,colorOn,colorB,width,style} do
+			w:Enable(editable)
 		end
-		cd:Destroy()
+		local sel = selected()
+		updateB:Enable(editable and sel ~= nil)
+		removeB:Enable(editable and sel ~= nil)
+		upB:Enable(editable and sel ~= nil and sel > 1)
+		downB:Enable(editable and sel ~= nil and sel < #rules())
+		panel:Layout()
+	end
+
+	list:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED,function()
+		local i = selected()
+		if i then load(rules()[i]) end
+		enable()
 	end)
 	addB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
-		rules[#rules + 1] = {match = "*",width = 2}
-		defaultB:SetValue(false)
-		select(#rules)
+		local rs = rules()
+		rs[#rs + 1] = fromFields()
+		fill(#rs)
+		enable()
+	end)
+	updateB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
+		local i = selected()
+		if not i then return end
+		rules()[i] = fromFields()
+		fill(i)
+		enable()
 	end)
 	removeB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
-		if not current then return end
-		table.remove(rules,current)
-		defaultB:SetValue(false)
-		select(#rules > 0 and math.min(current,#rules) or nil)
+		local i = selected()
+		if not i then return end
+		local rs = rules()
+		table.remove(rs,i)
+		fill(math.min(i,#rs))
+		local j = selected()
+		if j then load(rs[j]) end
+		enable()
 	end)
 	local function move(d)
-		local j = current and current + d
-		if not j or j < 1 or j > #rules then return end
-		rules[current],rules[j] = rules[j],rules[current]
-		defaultB:SetValue(false)
-		select(j)
+		local i = selected()
+		local rs = rules()
+		local j = i and i + d
+		if not j or j < 1 or j > #rs then return end
+		rs[i],rs[j] = rs[j],rs[i]
+		fill(j)
+		enable()
 	end
 	upB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function() move(-1) end)
 	downB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function() move(1) end)
+	scopeBox:Connect(wx.wxEVT_COMMAND_RADIOBOX_SELECTED,function()
+		scope = scopeBox:GetSelection() == 0 and "project" or "application"
+		fill(1)
+		local i = selected()
+		if i then load(rules()[i]) end
+		enable()
+	end)
+	ownBox:Connect(wx.wxEVT_COMMAND_CHECKBOX_CLICKED,function()
+		prjOwn = ownBox:GetValue()
+		if prjOwn and #prjRules == 0 then
+			prjRules = copyRules(appRules)		-- start from the application's rules
+		end
+		fill(1)
+		local i = selected()
+		if i then load(rules()[i]) end
+		enable()
+	end)
 
 	local buttons = wx.wxBoxSizer(wx.wxVERTICAL)
-	for _,b in ipairs{addB,removeB,upB,downB} do
+	for _,b in ipairs{addB,updateB,removeB,upB,downB} do
 		buttons:Add(b,0,wx.wxEXPAND + wx.wxBOTTOM,4)
 	end
 	local top = wx.wxBoxSizer(wx.wxHORIZONTAL)
@@ -944,37 +1071,76 @@ local function netStyles()
 	colorRow:Add(colorB,0)
 	for _,row in ipairs{{"Names",names},{"Applies to",kind},{"",colorRow},{"Line width (0: none)",width},
 			{"Line style",style}} do
-		grid:Add(wx.wxStaticText(dlg,wx.wxID_ANY,row[1]),0,wx.wxALIGN_CENTER_VERTICAL)
+		grid:Add(wx.wxStaticText(panel,wx.wxID_ANY,row[1]),0,wx.wxALIGN_CENTER_VERTICAL)
 		grid:Add(row[2],0,wx.wxEXPAND)
 	end
 	local s = wx.wxBoxSizer(wx.wxVERTICAL)
+	s:Add(scopeBox,0,wx.wxEXPAND + wx.wxALL,8)
+	s:Add(ownBox,0,wx.wxLEFT + wx.wxRIGHT,8)
 	s:Add(top,1,wx.wxEXPAND + wx.wxALL,8)
 	s:Add(grid,0,wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT,8)
-	s:Add(wx.wxStaticText(dlg,wx.wxID_ANY,"Names: globs separated by spaces (* any text, ? one character; empty: "..
-		"every name).\nEach of color, width and style comes from the first rule that matches and gives it.\n"..
+	s:Add(wx.wxStaticText(panel,wx.wxID_ANY,"Click a rule to edit it in the fields, then Update; Add adds the fields "..
+		"as a new rule.\nNames: globs separated by spaces (* any text, ? one character; empty: every name).\n"..
+		"Each of color, width and style comes from the first rule that matches and gives it.\n"..
 		"A wire's own attributes (Edit > Attributes) come before its net style."),0,wx.wxALL,8)
-	s:Add(defaultB,0,wx.wxLEFT + wx.wxRIGHT,8)
+	panel:SetSizer(s)
+	scopeBox:SetSelection(scope == "project" and 0 or 1)
+	scopeBox:Enable(0,prj ~= nil)
+	fill(1)
+	if selected() then load(rules()[selected()]) end
+	enable()
+	return {name = "Net styles",panel = panel,apply = function()
+		local ok,msg
+		if R.data.serialize(appRules) ~= R.data.serialize(copyRules(R.config.netStyles)) then
+			R.config.netStyles = appRules
+			ok,msg = R.saveUserConfig({"netStyles"})
+			if not ok then
+				result(nil,"The application's net styles not saved: "..tostring(msg))
+			end
+		end
+		if prj and R.data.serialize(prjOwn and prjRules or false) ~=
+				R.data.serialize(prj.netStyles and copyRules(prj.netStyles) or false) then
+			local old = prj.netStyles
+			prj.netStyles = prjOwn and prjRules or nil
+			ok,msg = prj:save()
+			if not ok then
+				prj.netStyles = old
+				result(nil,"Could not save the project: "..tostring(msg))
+			end
+		end
+	end,
+	-- for scripts and tests: the state of the page
+	state = function() return {scope = scope,own = prjOwn,app = appRules,project = prjRules,
+		widgets = {list = list,names = names,width = width,ownBox = ownBox,scopeBox = scopeBox,add = addB,
+		update = updateB,remove = removeB}} end}
+end
+
+-- The preferences dialog, opened on the page named page (default the first). Returns the pages (while open, for
+-- scripts: preferencesPages)
+local function preferences(page)
+	local dlg = wx.wxDialog(frame,wx.wxID_ANY,"Preferences",wx.wxDefaultPosition,wx.wxDefaultSize,
+		wx.wxDEFAULT_DIALOG_STYLE + wx.wxRESIZE_BORDER)
+	local book = wx.wxNotebook(dlg,wx.wxID_ANY)
+	local pages = {colorsPage(book),netStylesPage(book)}
+	for i,p in ipairs(pages) do
+		book:AddPage(p.panel,p.name,page == p.name or (page == nil and i == 1))
+	end
+	M.preferencesPages = pages
+	local s = wx.wxBoxSizer(wx.wxVERTICAL)
+	s:Add(book,1,wx.wxEXPAND + wx.wxALL,8)
 	s:Add(dlg:CreateButtonSizer(wx.wxOK + wx.wxCANCEL),0,wx.wxEXPAND + wx.wxALL,8)
 	dlg:SetSizerAndFit(s)
-	select(#rules > 0 and 1 or nil)
 	if dlg:ShowModal() == wx.wxID_OK then
-		local old = prj.netStyles
-		if defaultB:GetValue() then
-			prj.netStyles = nil
-		else
-			prj.netStyles = rules
-		end
-		local ok,msg = prj:save()
-		if not ok then
-			prj.netStyles = old
-			result(nil,"Could not save the project: "..tostring(msg))
+		for _,p in ipairs(pages) do
+			guarded(p.apply)
 		end
 		local sch = R.schematic()
 		if sch and sch.kind ~= "drawing" then
 			sch:applyNetStyles()
-			cnvobj:refresh()
 		end
+		cnvobj:refresh()
 	end
+	M.preferencesPages = nil
 	dlg:Destroy()
 end
 
@@ -1085,6 +1251,8 @@ local function buildMenus()
 		if n ~= "" then result(editor.renamePin(n)) end
 	end)
 	addMenuItem(edit,"Pin: change the &graphic...",function() pinGraphic() end)
+	edit:AppendSeparator()
+	addMenuItem(edit,"Pre&ferences...",function() preferences() end)
 
 	local drawMenu = wx.wxMenu()
 	menuBar:Append(drawMenu,"&Draw")
@@ -1116,7 +1284,6 @@ local function buildMenus()
 	addMenuItem(view,"Junctions: &dots",function() setJunctions("ELLIPSE",3) end)
 	addMenuItem(view,"Junctions: s&quares",function() setJunctions("RECT",3) end)
 	addMenuItem(view,"Junctions: &none",function() setJunctions("ELLIPSE",0) end)
-	addMenuItem(view,"Net s&tyles...",netStyles)
 	view:AppendSeparator()
 	addMenuItem(view,"&Rulers",function() showRulers() end)
 	addMenuItem(view,"Ruler unit: &mm",function() setRulerUnit("mm") end)

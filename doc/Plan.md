@@ -601,6 +601,7 @@ meaning of a library lived outside the library (how could a plugin know what a g
 * **Net styles (done).** Rules `{match = <globs>, bus = true|false, color =, width =, style =}` in project.lua
   `netStyles`, else config `netStyles` (default: buses width 3, blue); each attribute from the first rule that applies.
   Applied after every change (lua-gl `setStyle`: display only, not saved or undone; a wire's own attributes first).
-  View > Net styles edits the project's rules.
+  Edit > Preferences: Colors (config.colors, with Light and Dark schemes) and Net styles (the project's rules or
+  the application's, in the user configuration).
 * **Order of work.** (1) name expansion and its tests; (2) stretches and bus nets in `Schematic:nets()`; (3) net
   styles and junction sizes; (4) bus ports in blocks and the netlister; (5) arrays of instances.
