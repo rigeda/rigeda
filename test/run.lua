@@ -1368,6 +1368,20 @@ test("project manager functions",function()
 	local libs = {}
 	for _,l in ipairs(PMG.libraries()) do libs[#libs + 1] = l.name end
 	check(table.concat(libs,","):find("^proj,"),"the project first")
+	-- the linked libraries: not the project, not the embedded ones, not the offered ones
+	local usedNames = {}
+	for _,l in ipairs(PMG.usedLibraries()) do
+		usedNames[#usedNames + 1] = l.name
+		check(l.library and l.library.componentMode == "linked" and not l.library.isProject,l.name.." is linked")
+	end
+	check(#usedNames > 0,"the project links some")
+	local first = usedNames[1]
+	assert(prj:setLibrary(first,{componentMode = "embedded"}))
+	local still
+	for _,l in ipairs(PMG.usedLibraries()) do still = still or l.name == first end
+	check(not still,"an embedded library is not listed")
+	assert(prj:setLibrary(first,{componentMode = "linked"}))
+	eq(#PMG.usedLibraries(),#usedNames,"listed again when linked")
 	local blk = assert(PMG.newSchematic("blk"))
 	eq(blk:defaultRepresentation():kind(),"schematic","new schematic")
 	-- ports of the schematic, then a symbol for it

@@ -1,4 +1,7 @@
--- Project manager plugin: a window of its own with the project and its libraries.
+-- Project manager plugin: a window of its own with the project and its libraries, in two tabs:
+--   Project: the project's tree (its schematics and components) and below it the libraries it links components from
+--            (a library whose components are embedded is not listed: its components are copied into the project);
+--   Libraries: the libraries of the configuration (and the project's other ones) with their components.
 --
 --  * New and open projects (a library folder opens as a project too: right click a library > Edit the library as a
 --    project); the project's components (its schematics and blocks) and their representations: open a
@@ -18,6 +21,7 @@
 --   checkReferences (true).
 -- Plugin functions (rigeda.plugins.get("projectmanager")), usable without a window:
 --   libraries()                      {{name=, path=, inProject=, library=}, ...}: the project's, then the offered ones
+--   usedLibraries()                  the linked libraries of the project (the Project tab lists them)
 --   components(libName)              the components of one of them
 --   component(libName, compName)
 --   addToProject(libName)            add an offered library to the project (and save the project)
@@ -56,6 +60,18 @@ function P.libraries()
 		local path = R.resolvePath(spec.path)
 		if not have[spec.name] and not have[path:lower()] and R.files.isDir(path) then
 			out[#out + 1] = {name = spec.name,path = path,inProject = false}
+		end
+	end
+	return out
+end
+
+-- The libraries the project links its components from: those of the project (not the project itself) that are linked.
+-- A library whose components are embedded is not listed: its components are copied into the project
+function P.usedLibraries()
+	local out = {}
+	for _,l in ipairs(P.libraries()) do
+		if l.library and not l.library.isProject and l.library.componentMode == "linked" then
+			out[#out + 1] = l
 		end
 	end
 	return out
@@ -458,8 +474,26 @@ local function buildWindow()
 	local search = wx.wxTextCtrl(panel,wx.wxID_ANY,"")
 	search:SetHint("Search components")
 	local split = wx.wxSplitterWindow(panel,wx.wxID_ANY)
-	local tree = wx.wxTreeCtrl(split,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,
-		wx.wxTR_HAS_BUTTONS + wx.wxTR_LINES_AT_ROOT + wx.wxTR_HIDE_ROOT)
+	local book = wx.wxNotebook(split,wx.wxID_ANY)
+	local TREESTYLE = wx.wxTR_HAS_BUTTONS + wx.wxTR_LINES_AT_ROOT + wx.wxTR_HIDE_ROOT
+	-- Project tab: the project's tree, and below it the linked libraries the project uses
+	local prjPage = wx.wxSplitterWindow(book,wx.wxID_ANY)
+	local prjTree = wx.wxTreeCtrl(prjPage,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,TREESTYLE)
+	local usedPanel = wx.wxPanel(prjPage,wx.wxID_ANY)
+	local usedSizer = wx.wxBoxSizer(wx.wxVERTICAL)
+	usedSizer:Add(wx.wxStaticText(usedPanel,wx.wxID_ANY,"Linked libraries"),0,wx.wxALL,2)
+	local used = wx.wxListBox(usedPanel,wx.wxID_ANY)
+	used:SetToolTip("The libraries the project links its components from (right click for their menu, double click "..
+		"to see them in the Libraries tab)")
+	usedSizer:Add(used,1,wx.wxEXPAND)
+	usedPanel:SetSizer(usedSizer)
+	prjPage:SplitHorizontally(prjTree,usedPanel,-120)
+	prjPage:SetMinimumPaneSize(50)
+	prjPage:SetSashGravity(1)
+	-- Libraries tab: the libraries of the configuration (and the project's others) with their components
+	local tree = wx.wxTreeCtrl(book,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,TREESTYLE)
+	book:AddPage(prjPage,"Project")
+	book:AddPage(tree,"Libraries")
 	local lower = wx.wxPanel(split,wx.wxID_ANY)
 	local lsizer = wx.wxBoxSizer(wx.wxVERTICAL)
 	local LGL = require("lua-gl")
@@ -483,10 +517,10 @@ local function buildWindow()
 	lsizer:Add(info,0,wx.wxEXPAND)
 	lsizer:Add(actions,0,wx.wxEXPAND)
 	lower:SetSizer(lsizer)
-	split:SplitHorizontally(tree,lower,-320)
+	split:SplitHorizontally(book,lower,-320)
 	split:SetMinimumPaneSize(80)
 
-	local itemData = {}
+	local itemData
 	local selected
 
 	local function result(ok,msg)
@@ -497,47 +531,72 @@ local function buildWindow()
 		return ok
 	end
 
+	-- itemData[tree][item value]: what a tree item is ({kind = "library"|"component"|"representation", lib=, comp=,
+	-- rep=}); usedLibs[i]: the library of line i of the linked libraries list
+	itemData = {[prjTree] = {},[tree] = {}}
+	local usedLibs = {}
+	local libItems = {}	-- the library items of the Libraries tab by name
 	local fill,show
+	-- A library and its components (those the search finds) under root of tr
+	local function libraryItems(tr,root,l,label,filter)
+		local data = itemData[tr]
+		local li = tr:AppendItem(root,label)
+		data[li:GetValue()] = {kind = "library",lib = l}
+		if l.library then l.library:refresh() end
+		local any
+		for _,c in ipairs(P.components(l.name)) do
+			local desc = c:description() or ""
+			local text = c.name.."  "..desc
+			if filter == "" or text:lower():find(filter,1,true) then
+				local ci = tr:AppendItem(li,c.name..(desc ~= "" and ("  - "..desc) or "")..(c.error and " (error)" or ""))
+				data[ci:GetValue()] = {kind = "component",lib = l,comp = c}
+				for _,rep in ipairs(c:representations()) do
+					local t = rep.name.." ["..rep:kind().."]"..(rep.abstracts and (" abstracts "..rep.abstracts) or "")
+					local ri = tr:AppendItem(ci,t)
+					data[ri:GetValue()] = {kind = "representation",lib = l,comp = c,rep = rep}
+				end
+				any = true
+			end
+		end
+		return li,any
+	end
 	fill = function()
+		prjTree:DeleteAllItems()
 		tree:DeleteAllItems()
-		itemData = {}
-		local root = tree:AddRoot("root")
+		used:Clear()
+		itemData = {[prjTree] = {},[tree] = {}}
+		usedLibs = {}
+		libItems = {}
 		local prj = R.project()
 		local filter = search:GetValue():lower()
+		local proot = prjTree:AddRoot("root")
+		local root = tree:AddRoot("root")
 		if not prj then
-			tree:AppendItem(root,"No project: open or make one with the buttons above")
+			prjTree:AppendItem(proot,"No project: open or make one with the buttons above")
 		end
 		for _,l in ipairs(P.libraries()) do
-			local label
 			if l.library and l.library.isProject then
-				label = "Project "..l.name
-			elseif l.library then
-				label = l.name.."  ("..l.library.componentMode..", "..l.library.pathMode..")"
+				local li = libraryItems(prjTree,proot,l,"Project "..l.name,filter)
+				prjTree:Expand(li)
 			else
-				label = l.name.."  (offered, not in the project)"
-			end
-			local li = tree:AppendItem(root,label)
-			itemData[li:GetValue()] = {kind = "library",lib = l}
-			if l.library then l.library:refresh() end
-			local any
-			for _,c in ipairs(P.components(l.name)) do
-				local desc = c:description() or ""
-				local text = c.name.."  "..desc
-				if filter == "" or text:lower():find(filter,1,true) then
-					local ci = tree:AppendItem(li,c.name..(desc ~= "" and ("  - "..desc) or "")..(c.error and " (error)" or ""))
-					itemData[ci:GetValue()] = {kind = "component",lib = l,comp = c}
-					for _,rep in ipairs(c:representations()) do
-						local t = rep.name.." ["..rep:kind().."]"..(rep.abstracts and (" abstracts "..rep.abstracts) or "")
-						local ri = tree:AppendItem(ci,t)
-						itemData[ri:GetValue()] = {kind = "representation",lib = l,comp = c,rep = rep}
-					end
-					any = true
+				local label
+				if l.library then
+					label = l.name.."  (in the project: "..l.library.componentMode..", "..l.library.pathMode..")"
+				else
+					label = l.name
+				end
+				local li,any = libraryItems(tree,root,l,label,filter)
+				libItems[l.name] = li
+				if any and filter ~= "" then
+					tree:Expand(li)
 				end
 			end
-			if any and (filter ~= "" or (l.library and l.library.isProject)) then
-				tree:Expand(li)
-			end
 		end
+		for _,l in ipairs(P.usedLibraries()) do
+			used:Append(l.name.."  ("..l.library.pathMode.." path: "..l.path..")")
+			usedLibs[#usedLibs + 1] = l
+		end
+		book:SetPageText(0,prj and ("Project "..prj.name) or "Project")
 	end
 
 	show = function(d)
@@ -552,7 +611,11 @@ local function buildWindow()
 				local l = d.lib
 				lines[#lines + 1] = l.name..": "..l.path
 				local inf = (l.library or P.offeredLibrary(l)):info()
-				if inf.description then lines[#lines + 1] = inf.description end
+				-- (a description function answers for a component; the library's own is a text)
+				if type(inf.description) == "string" then lines[#lines + 1] = inf.description end
+				if l.library and not l.library.isProject then
+					lines[#lines + 1] = "In the project: components "..l.library.componentMode..", path "..l.library.pathMode
+				end
 				if not l.inProject then lines[#lines + 1] = "Placing from it adds it to the project" end
 			end
 			info:SetValue(table.concat(lines,"\n"))
@@ -691,8 +754,8 @@ local function buildWindow()
 		end
 	end
 
-	-- Right click menus of the tree
-	local function popup(d)
+	-- Right click menus of the trees and the linked libraries list (win: where it pops up)
+	local function popup(d,win)
 		local menu = wx.wxMenu()
 		local acts = {}
 		local function item(label,f)
@@ -769,7 +832,7 @@ local function buildWindow()
 				if not ok then R.report("error",err) end
 			end
 		end)
-		tree:PopupMenu(menu)
+		win:PopupMenu(menu)
 		menu:delete()
 	end
 
@@ -790,29 +853,58 @@ local function buildWindow()
 	sizer:Add(split,1,wx.wxEXPAND)
 	panel:SetSizer(sizer)
 
-	local function guardedShow(item)
-		local ok,err = pcall(show,itemData[item:GetValue()])
+	local function guarded(f,...)
+		local ok,err = xpcall(f,debug.traceback,...)
 		if not ok then R.report("error",err) end
 	end
-	tree:Connect(wx.wxEVT_COMMAND_TREE_SEL_CHANGED,function(event) guardedShow(event:GetItem()) end)
-	tree:Connect(wx.wxEVT_COMMAND_TREE_ITEM_ACTIVATED,function(event)
-		local d = itemData[event:GetItem():GetValue()]
-		if not d or d.kind == "library" then return end
-		show(d)
-		local defRep = d.comp:defaultRepresentation()
-		-- A representation, or a component with a schematic only: open it; a component with a drawing: place it
-		if d.rep or not (defRep and defRep:kind() == "drawing") then
-			openSelected()
-		else
-			placeSelected()
+	for _,tr in ipairs{prjTree,tree} do
+		tr:Connect(wx.wxEVT_COMMAND_TREE_SEL_CHANGED,function(event)
+			guarded(show,itemData[tr][event:GetItem():GetValue()])
+		end)
+		tr:Connect(wx.wxEVT_COMMAND_TREE_ITEM_ACTIVATED,function(event)
+			local d = itemData[tr][event:GetItem():GetValue()]
+			if not d or d.kind == "library" then return end
+			guarded(function()
+				show(d)
+				local defRep = d.comp:defaultRepresentation()
+				-- A representation, or a component with a schematic only: open it; a component with a drawing: place it
+				if d.rep or not (defRep and defRep:kind() == "drawing") then
+					openSelected()
+				else
+					placeSelected()
+				end
+			end)
+		end)
+		tr:Connect(wx.wxEVT_COMMAND_TREE_ITEM_RIGHT_CLICK,function(event)
+			local d = itemData[tr][event:GetItem():GetValue()]
+			if d then
+				tr:SelectItem(event:GetItem())
+				guarded(popup,d,tr)
+			end
+		end)
+	end
+	-- The linked libraries list: select shows the library, double click shows it in the Libraries tab
+	local function usedAt(i)
+		local l = usedLibs[i + 1]
+		return l and {kind = "library",lib = l}
+	end
+	used:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED,function() guarded(show,usedAt(used:GetSelection())) end)
+	used:Connect(wx.wxEVT_COMMAND_LISTBOX_DOUBLECLICKED,function()
+		local d = usedAt(used:GetSelection())
+		if d and libItems[d.lib.name] then
+			book:SetSelection(1)
+			tree:SelectItem(libItems[d.lib.name])
+			tree:Expand(libItems[d.lib.name])
 		end
 	end)
-	tree:Connect(wx.wxEVT_COMMAND_TREE_ITEM_RIGHT_CLICK,function(event)
-		local d = itemData[event:GetItem():GetValue()]
-		if d then
-			tree:SelectItem(event:GetItem())
-			popup(d)
-		end
+	used:Connect(wx.wxEVT_CONTEXT_MENU,function(event)
+		-- the line under the mouse becomes the selection
+		pcall(function()
+			local i = used:HitTest(used:ScreenToClient(event:GetPosition()))
+			if i >= 0 then used:SetSelection(i) end
+		end)
+		local d = usedAt(used:GetSelection())
+		if d then guarded(popup,d,used) end
 	end)
 	placeB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function() placeSelected() end)
 	openB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function() openSelected() end)
@@ -835,7 +927,8 @@ local function buildWindow()
 	fill()
 	show(nil)
 	-- For scripts: the widgets and the functions of the window
-	P.window = {frame = frame,tree = tree,search = search,preview = preview,info = info,fill = fill,
+	P.window = {frame = frame,tree = tree,projectTree = prjTree,used = used,book = book,search = search,preview = preview,
+		info = info,fill = fill,
 		show = function(lname,cname,rname)
 			local c = P.component(lname,cname)
 			show(c and {kind = "component",lib = offered(lname),comp = c,rep = rname and c:representation(rname) or nil})

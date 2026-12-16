@@ -53,8 +53,9 @@ plugins' pages (Properties). It has:
 The configuration loads these plugins:
 
 * **projectmanager** (`plugins/projectmanager`): the **Project manager** window (File > Project manager, Ctrl+M,
-  toolbar; it opens at start). New and open project; the tree of the project's components and the libraries with
-  how they are kept; right click to change a library (linked or embedded, relative or absolute path, remove), make a
+  toolbar; it opens at start). New and open project. Two tabs: **Project**, the tree of the project's components
+  and below it the libraries it links components from (libraries whose components are embedded are not listed), and
+  **Libraries**, the libraries of the configuration with their components and how the project keeps them; right click to change a library (linked or embedded, relative or absolute path, remove), make a
   component or schematic, add a representation, make a symbol for a schematic. Search, preview, pins and properties
   of the selected component; double click or Place places it, Open opens a schematic or a drawing for editing. The
   libraries of its settings (the basic library) are offered to every project and added on placing.
