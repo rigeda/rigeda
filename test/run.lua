@@ -2064,11 +2064,11 @@ test("library blocking rectangles keep wires off the parts",function()
 		end
 	end
 	check(wire and not inside,"the wire stays off the bodies")
-	local joined
+	local atPin
 	for _,p in ipairs(wire and wire.port or {}) do
-		if p == c:getPortFromXY(bx,by)[1] then joined = true end
+		if p == c:getPortFromXY(bx,by)[1] then atPin = true end
 	end
-	check(joined,"and ends at the pin")
+	check(atPin,"and ends at the pin")
 	-- the sheets have two: the drawing area and the title block
 	local sh = assert(sch:place("sheets","SheetA",nil,-400,600))
 	local nb = 0
