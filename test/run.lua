@@ -1814,5 +1814,39 @@ test("update a symbol with shapes after its property texts",function()
 	eq(#sch:instances()[1]:shapes(),3,"opens again")
 end)
 
+test("bad junctions are repaired",function()
+	local sch = freshSchematic("junc")
+	assert(sch:wire{0,0,100,0,100,100})
+	assert(sch:wire{100,100,200,100})
+	assert(sch:save())
+	-- a junction at a plain bend in the file: lua-gl alone refuses to load it
+	local file = sch.representation.file
+	local t = assert(data.load(file))
+	local d = tu.s2tr(t.drawing)
+	d.conn[1].junction = {{x = 100,y = 0}}
+	t.drawing = tu.t2sr(d)
+	assert(data.save(file,t,"rigeda schematic"))
+	sch = assert(rigeda.openSchematic("junc"))
+	check(table.concat(sch.warnings,";"):find("repaired",1,true),"reported")
+	check(sch.dirty,"a change to save")
+	eq(#sch.cnvobj.drawn.conn[1].junction,0,"no junction at the bend")
+	assert(sch:save())
+	sch = assert(rigeda.openSchematic("junc"))
+	check(not table.concat(sch.warnings,";"):find("repaired",1,true),"saved repaired")
+	-- on the canvas, after an edit
+	local cn = sch.cnvobj.drawn.conn[1]
+	cn.junction = {{x = 100,y = 0}}
+	eq(#sch:fixJunctions(),1,"one wire repaired")
+	eq(#cn.junction,0,"bend has no junction")
+	-- a real junction is kept or made
+	assert(sch:wire{100,50,150,50})
+	sch:fixJunctions()
+	local j = {}
+	for _,c in ipairs(sch.cnvobj.drawn.conn) do
+		for _,p in ipairs(c.junction) do j[#j + 1] = p.x..","..p.y end
+	end
+	eq(table.concat(j," "),"100,50","the T has its junction")
+end)
+
 print(string.format("\n%d passed, %d failed",passed,failed))
 os.exit(failed == 0 and 0 or 1)

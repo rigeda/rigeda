@@ -240,6 +240,7 @@ local function track(start,o)
 		-- It ended at once
 		if o.beforeEnd then o.beforeEnd() end
 		s.undo:finish()
+		s:fixJunctions()
 		if o.onEnd then o.onEnd() end
 	end
 	return res
@@ -259,6 +260,7 @@ local function checkEnd()
 		end
 		if s then
 			s.undo:finish()
+			s:fixJunctions()	-- whatever the operation left, the junctions are where 3 or more wire ends meet
 		end
 		if o.onEnd then o.onEnd() end
 		validate()
@@ -680,6 +682,7 @@ function key(name)
 		else
 			done = s:redoLast()
 		end
+		s:fixJunctions()
 		validate()
 		return done
 	elseif TURN[name] then

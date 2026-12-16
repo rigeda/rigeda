@@ -650,7 +650,13 @@ function open(rep,cnvobj,project,read)
 		R.resetCanvas(cnvobj)
 	end
 	local objMap,connMap,portMap = {},{},{}	-- id in the file -> id on the canvas
+	local repaired
 	if t.drawing and t.drawing ~= "" then
+		t.drawing,repaired = repairDrawing(t.drawing)
+		if repaired then
+			sch.warnings[#sch.warnings + 1] = "Junctions of the wires "..table.concat(repaired,", ").." repaired (a junction "..
+				"is where 3 or more wire ends meet): save to keep it"
+		end
 		local parsed = tu.s2tr(t.drawing)
 		local nPorts = #cnvobj.drawn.port
 		local ok,items,IDMAP = cnvobj:load(t.drawing,0,0,0,0)
@@ -712,6 +718,9 @@ function open(rep,cnvobj,project,read)
 			end
 		end
 	end)
+	if repaired then
+		sch.dirty = true
+	end
 	if #sch.updated > 0 then
 		sch.dirty = true
 		local refs = {}
@@ -721,6 +730,79 @@ function open(rep,cnvobj,project,read)
 		sch.warnings[#sch.warnings + 1] = "Updated from their libraries: "..table.concat(refs,", ")
 	end
 	return sch
+end
+
+-- The junctions of the connectors in conns (lua-gl connector structures) made again from their segments: a junction
+-- is where 3 or more segment ends meet (lua-gl's rule; load refuses a drawing that breaks it). Returns the ids of
+-- the connectors whose junctions changed
+function fixJunctions(conns)
+	local changed = {}
+	for _,cn in ipairs(conns or {}) do
+		local count,order = {},{}
+		local function add(x,y)
+			local k = x..","..y
+			if not count[k] then
+				order[#order + 1] = {x = x,y = y,k = k}
+				count[k] = 0
+			end
+			count[k] = count[k] + 1
+		end
+		for _,s in ipairs(cn.segments or {}) do
+			add(s.start_x,s.start_y)
+			add(s.end_x,s.end_y)
+		end
+		local want = {}
+		for _,p in ipairs(order) do
+			if count[p.k] > 2 then
+				want[p.k] = true
+			end
+		end
+		local same = true
+		local have = {}
+		for _,j in ipairs(cn.junction or {}) do
+			local k = j.x..","..j.y
+			have[k] = true
+			if not want[k] then same = false end
+		end
+		for k in pairs(want) do
+			if not have[k] then same = false end
+		end
+		if not same then
+			local j = {}
+			for _,p in ipairs(order) do
+				if want[p.k] then
+					j[#j + 1] = {x = p.x,y = p.y}
+				end
+			end
+			cn.junction = j
+			changed[#changed + 1] = cn.id
+		end
+	end
+	return changed
+end
+
+-- The drawing string str with its connectors' junctions repaired (fixJunctions): str, or the repaired string and the
+-- ids of the connectors repaired
+function repairDrawing(str)
+	local t = tu.s2tr(str)
+	if not t or not t.conn then
+		return str
+	end
+	local changed = fixJunctions(t.conn)
+	if #changed == 0 then
+		return str
+	end
+	return tu.t2sr(t),changed
+end
+
+-- Repair the junctions of the connectors on the canvas (after an edit). Returns the ids repaired
+function Schematic:fixJunctions()
+	local changed = fixJunctions(self.cnvobj.drawn.conn)
+	if #changed > 0 then
+		R.report("warning","Junctions of "..table.concat(changed,", ").." repaired (a junction is where 3 or more wire ends meet)")
+		self.cnvobj:refresh()
+	end
+	return changed
 end
 
 -- Open a drawing representation (a .dia file: a symbol) for editing on the canvas cnvobj (which is reset). The
@@ -758,6 +840,12 @@ function openDrawing(rep,cnvobj,project)
 			return nil,rep.file.." is not a lua-gl drawing"
 		end
 		if #(t.obj or {}) > 0 or #(t.conn or {}) > 0 then
+			local repaired
+			str,repaired = repairDrawing(str)
+			if repaired then
+				sch.warnings[#sch.warnings + 1] = "Junctions of the wires "..table.concat(repaired,", ").." repaired: save to keep it"
+				sch.dirty = true
+			end
 			local ok,msg = cnvobj:load(str,0,0,0,0)
 			if not ok then
 				return nil,"Cannot load "..rep.file..": "..tostring(msg)
