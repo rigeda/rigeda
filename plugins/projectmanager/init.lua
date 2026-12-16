@@ -495,7 +495,9 @@ local function buildWindow()
 	book:AddPage(prjPage,"Project")
 	book:AddPage(tree,"Libraries")
 	local lower = wx.wxPanel(split,wx.wxID_ANY)
-	local lsizer = wx.wxBoxSizer(wx.wxVERTICAL)
+	-- The preview of the selection, in a titled border (the box is made first: the controls drawn over it)
+	local previewBox = wx.wxStaticBox(lower,wx.wxID_ANY,"Preview")
+	local lsizer = wx.wxStaticBoxSizer(previewBox,wx.wxVERTICAL)
 	local LGL = require("lua-gl")
 	local para = R.canvasParameters()
 	para.parent = lower
@@ -516,7 +518,9 @@ local function buildWindow()
 	lsizer:Add(preview.cnv,1,wx.wxEXPAND)
 	lsizer:Add(info,0,wx.wxEXPAND)
 	lsizer:Add(actions,0,wx.wxEXPAND)
-	lower:SetSizer(lsizer)
+	local lowerSizer = wx.wxBoxSizer(wx.wxVERTICAL)
+	lowerSizer:Add(lsizer,1,wx.wxEXPAND + wx.wxALL,4)
+	lower:SetSizer(lowerSizer)
 	split:SplitHorizontally(book,lower,-320)
 	split:SetMinimumPaneSize(80)
 
@@ -601,6 +605,13 @@ local function buildWindow()
 
 	show = function(d)
 		selected = d
+		local title = "Preview"
+		if d and d.comp then
+			title = title..": "..d.lib.name.." / "..d.comp.name..(d.rep and (" / "..d.rep.name) or "")
+		elseif d then
+			title = "Library: "..d.lib.name
+		end
+		previewBox:SetLabel(title)
 		preview:erase()
 		R.applyColors(preview)
 		placeB:Enable(false)
