@@ -109,6 +109,8 @@ function saveUserConfig(keys)
 			t.plugins = list
 		elseif k == "trustedLibraries" then
 			t.trustedLibraries = config.trustedLibraries
+		else
+			t[k] = config[k]
 		end
 	end
 	local ok,msg = files.mkdirs(files.dir(file))
@@ -280,6 +282,16 @@ function applyColors(cnvobj)
 	local j = config.junction or {}
 	local size = tonumber(j.size) or 3
 	cnvobj.viewOptions.junction = {dx = size,dy = size,shape = j.shape == "RECT" and "RECT" or "ELLIPSE"}
+	cnvobj.viewOptions.showPorts = (config.ports or {}).visible and true or false
+	if col.port and cnvobj.viewOptions.portMarker then
+		-- a new table: lua-gl keeps the drawing settings per marker table
+		local pm = {}
+		for k,v in pairs(cnvobj.viewOptions.portMarker) do
+			pm[k] = v
+		end
+		pm.color = col.port
+		cnvobj.viewOptions.portMarker = pm
+	end
 end
 
 -- Hooks of the canvas that stay through resets (lua-gl removes all hooks when the canvas is erased)

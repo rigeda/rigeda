@@ -1217,7 +1217,9 @@ test("drawing a symbol",function()
 	check(doc.cnvobj.drawn.obj[1].group == doc.cnvobj.drawn.obj[2].group,"same group")
 	doc:undoLast()
 	check(not doc.cnvobj.drawn.obj[1].group,"group undone")
-	-- pins: on the line ends; the name counts up
+	-- pins: on the line ends (the shape clicked); the name counts up
+	local pinConfig = rigeda.config.pin
+	rigeda.config.pin = {graphic = "square",size = 2,onShape = true}
 	check(not editor.startPin(""),"a pin needs a name")
 	assert(editor.startPin("IN1"))
 	click(-20,0)
@@ -1233,6 +1235,32 @@ test("drawing a symbol",function()
 	doc:undoLast()
 	eq(#doc.cnvobj.drawn.port,2,"pin undone")
 	editor.key("escape")
+	-- the pin graphic of the settings: a pin line from the pin end, R turns it; none needs a shape
+	rigeda.config.pin = {graphic = "line",length = 30,direction = "left"}
+	assert(editor.startPin("T"))
+	click(200,0)
+	local tp = doc.cnvobj.drawn.port[3]
+	eq(tp.obj.shape,"LINE","a pin line")
+	eq(table.concat(tp.obj.x,",")..";"..table.concat(tp.obj.y,","),"200,170;0,0","from the pin end to the left")
+	check(editor.key("rotate"),"R turns the pin line")
+	eq(editor.pinSettings().direction,"up","now up")
+	click(200,100)
+	local tp2 = doc.cnvobj.drawn.port[4]
+	eq(table.concat(tp2.obj.y,","),"100,70","going up")
+	editor.key("escape")
+	rigeda.config.pin = {graphic = "circle",size = 3}
+	assert(editor.startPin("C"))
+	click(300,0)
+	eq(doc.cnvobj.drawn.port[5].obj.shape,"ELLIPSE","a circle")
+	editor.key("escape")
+	rigeda.config.pin = {graphic = "none"}
+	assert(editor.startPin("N"))
+	click(400,400)
+	eq(#doc.cnvobj.drawn.port,5,"none: no pin where there is no shape")
+	editor.key("escape")
+	for _ = 1,3 do doc:undoLast() end
+	eq(#doc.cnvobj.drawn.port,2,"the new pins undone")
+	rigeda.config.pin = {graphic = "square",size = 2,onShape = true}
 	-- the output pin on a line drawn for it
 	assert(editor.startDraw("LINE"))
 	line(20,0,40,0)
@@ -1240,6 +1268,7 @@ test("drawing a symbol",function()
 	assert(editor.startPin("OUT"))
 	click(40,0)
 	editor.key("escape")
+	rigeda.config.pin = pinConfig
 	-- texts: a property text and a plain one
 	assert(editor.startText("$(ref)"))
 	click(0,30)

@@ -11,8 +11,10 @@
 --   editor.startDraw(shape)         draw mode: each press starts a lua-gl shape (LINE, RECT, FILLEDRECT, BLOCKINGRECT,
 --                                   ELLIPSE, FILLEDELLIPSE, ARC, FILLEDARC), drawn with the next clicks
 --   editor.startText(text)          the next click puts a text (in a drawing, a text with $(...) is a property text)
---   editor.startPin(name)           pin mode (drawings only): each click puts a port named name on the shape there (or
---                                   on a small square when there is none); a name ending in a number counts up
+--   editor.startPin(name)           pin mode (drawings only): each click puts a port named name with the pin graphic
+--                                   of the settings (config.pin: a pin line, a square, ... or none: on the shape
+--                                   clicked); a name ending in a number counts up. R turns the pin line
+--   editor.pinSettings()            the pin graphic settings, with their defaults; editor.turnPin() turns the line
 --   editor.router                   the wire router: "manual" (default), "orthogonal", "guided" or "auto"
 --   editor.selection                the selected items: {kind="instance", inst=} | {kind="text", obj=, inst=} |
 --                                   {kind="label", obj=} | {kind="wire", conn=, seg=<index>} |
@@ -515,6 +517,11 @@ function startPin(name)
 	return true
 end
 
+-- The name of the next pin (pin mode)
+function pinName()
+	return labelSpec and labelSpec.name
+end
+
 -- The routers of a wire for the router choice (as in the lua-gl Demo)
 local ROUTERS = {manual = {0,2},orthogonal = {1,0},guided = {2,0},auto = {9,1}}
 local function drawWire(c)
@@ -523,24 +530,64 @@ local function drawWire(c)
 	return c:drawConnector(nil,rt,r[2],rt,r[2])
 end
 
--- Put a pin at x,y: a port on the shape there, or on a small square
+-- The pin graphic of the settings (rigeda.config.pin)
+local PINSHAPES = {square = "FILLEDRECT",box = "RECT",dot = "FILLEDELLIPSE",circle = "ELLIPSE"}
+local DIRECTIONS = {right = {1,0},left = {-1,0},up = {0,-1},down = {0,1}}
+local TURNS = {right = "down",down = "left",left = "up",up = "right"}
+
+function pinSettings()
+	local p = R.config.pin or {}
+	return {
+		graphic = p.graphic or "line",
+		length = tonumber(p.length) or 20,
+		direction = DIRECTIONS[p.direction] and p.direction or "right",
+		size = tonumber(p.size) or 2,
+		onShape = p.onShape and true or false,
+	}
+end
+
+-- Draw the pin graphic for a pin at x,y (snapped). Returns the object, or nil (graphic "none")
+local function drawPinGraphic(c,x,y)
+	local p = pinSettings()
+	local snap = c.grid.snapGrid
+	c.grid.snapGrid = false	-- sizes that are not on the grid stay as they are
+	local o
+	if p.graphic == "line" then
+		local d = DIRECTIONS[p.direction]
+		o = c:drawObj("LINE",{{x = x,y = y},{x = x+d[1]*p.length,y = y+d[2]*p.length}})
+	elseif PINSHAPES[p.graphic] then
+		o = c:drawObj(PINSHAPES[p.graphic],{{x = x-p.size,y = y-p.size},{x = x+p.size,y = y+p.size}})
+	end
+	c.grid.snapGrid = snap
+	return o
+end
+
+-- Turn the pin line's direction (R in pin mode). Returns the new direction
+function turnPin()
+	R.config.pin = R.config.pin or {}
+	R.config.pin.direction = TURNS[pinSettings().direction]
+	return R.config.pin.direction
+end
+
+-- Put a pin at x,y: a port with the pin graphic of the settings (or on the shape there when pin.onShape is set or the
+-- graphic is "none")
 local function putPin(s,x,y)
 	local c = s.cnvobj
 	local name = labelSpec.name
+	local p = pinSettings()
 	local port
 	s.undo:group(function()
 		local target
-		for _,o in ipairs(c:getObjFromXY(x,y) or {}) do
-			if o.shape ~= "TEXT" then
-				target = o
-				break
+		if p.onShape or p.graphic == "none" then
+			for _,o in ipairs(c:getObjFromXY(x,y) or {}) do
+				if o.shape ~= "TEXT" then
+					target = o
+					break
+				end
 			end
 		end
 		if not target then
-			local snap = c.grid.snapGrid
-			c.grid.snapGrid = false
-			target = c:drawObj("FILLEDRECT",{{x = x-2,y = y-2},{x = x+2,y = y+2}})
-			c.grid.snapGrid = snap
+			target = drawPinGraphic(c,x,y)
 		end
 		if target then
 			port = c:addPort(x,y,target.id)
@@ -550,7 +597,8 @@ local function putPin(s,x,y)
 		end
 	end)
 	if not port then
-		R.report("warning","Cannot put a pin at "..x..","..y)
+		R.report("warning","Cannot put a pin at "..x..","..y..(p.graphic == "none" and
+			" (the pin graphic is none: click on a shape)" or ""))
 		return
 	end
 	-- The next name: count up a trailing number
@@ -686,6 +734,13 @@ function key(name)
 		validate()
 		return done
 	elseif TURN[name] then
+		if mode == "pin" and name == "rotate" and not op then
+			-- R in pin mode turns the pin line
+			local d = turnPin()
+			R.report("info","Pin line goes "..d.." from the pin end")
+			R.events.emit("editorMode","pin",labelSpec and labelSpec.name)
+			return true
+		end
 		if op then
 			if not turnOp(TURN[name],mouseXY()) then return false end
 			local lop = luaglOp()

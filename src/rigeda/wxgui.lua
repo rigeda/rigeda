@@ -170,6 +170,71 @@ local function setBlockingVisible(on)
 	cnvobj:refresh()
 end
 
+-- The port markers (a small square on every port, on screen only): a setting kept in the user file
+local function setPortsVisible(on)
+	R.config.ports = R.config.ports or {}
+	if R.config.ports.visible ~= on then
+		R.config.ports.visible = on
+		R.saveUserConfig({"ports"})
+	end
+	cnvobj.viewOptions.showPorts = on
+	if toggles.ports then
+		toggles.ports:SetValue(on)
+	end
+	cnvobj:refresh()
+end
+
+-- The graphic new pins come with (rigeda.config.pin, kept in the user file)
+local function pinGraphic()
+	local p = editor.pinSettings()
+	local dlg = wx.wxDialog(frame,wx.wxID_ANY,"Pin graphic")
+	local sizer = wx.wxBoxSizer(wx.wxVERTICAL)
+	local grid = wx.wxFlexGridSizer(0,2,4,8)
+	local GRAPHICS = {"line","square","box","dot","circle","none"}
+	local GNAMES = {"Pin line","Filled square","Square","Dot","Circle","None (put pins on shapes)"}
+	local DIRS = {"right","left","up","down"}
+	local function label(t) grid:Add(wx.wxStaticText(dlg,wx.wxID_ANY,t),0,wx.wxALIGN_CENTER_VERTICAL) end
+	local function indexOf(list,v) for i,x in ipairs(list) do if x == v then return i-1 end end return 0 end
+	label("Graphic")
+	local gChoice = wx.wxChoice(dlg,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,GNAMES)
+	gChoice:SetSelection(indexOf(GRAPHICS,p.graphic))
+	grid:Add(gChoice,1,wx.wxEXPAND)
+	label("Pin line length")
+	local lSpin = wx.wxSpinCtrl(dlg,wx.wxID_ANY,tostring(p.length),wx.wxDefaultPosition,wx.wxDefaultSize,
+		wx.wxSP_ARROW_KEYS,1,1000,p.length)
+	grid:Add(lSpin,1,wx.wxEXPAND)
+	label("Pin line goes from the pin end to the")
+	local dChoice = wx.wxChoice(dlg,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,DIRS)
+	dChoice:SetSelection(indexOf(DIRS,p.direction))
+	grid:Add(dChoice,1,wx.wxEXPAND)
+	label("Square or circle size (half the side, radius)")
+	local sSpin = wx.wxSpinCtrl(dlg,wx.wxID_ANY,tostring(p.size),wx.wxDefaultPosition,wx.wxDefaultSize,
+		wx.wxSP_ARROW_KEYS,1,100,p.size)
+	grid:Add(sSpin,1,wx.wxEXPAND)
+	sizer:Add(grid,0,wx.wxALL + wx.wxEXPAND,8)
+	local onShape = wx.wxCheckBox(dlg,wx.wxID_ANY,"A click on a shape puts the pin on that shape (no graphic)")
+	onShape:SetValue(p.onShape)
+	sizer:Add(onShape,0,wx.wxLEFT + wx.wxRIGHT,8)
+	sizer:Add(wx.wxStaticText(dlg,wx.wxID_ANY,"R turns the pin line while putting pins. The setting is kept for the "..
+		"next pins of every drawing."),0,wx.wxALL,8)
+	sizer:Add(dlg:CreateButtonSizer(wx.wxOK + wx.wxCANCEL),0,wx.wxALL + wx.wxALIGN_RIGHT,8)
+	dlg:SetSizerAndFit(sizer)
+	if dlg:ShowModal() == wx.wxID_OK then
+		R.config.pin = {
+			graphic = GRAPHICS[gChoice:GetSelection() + 1],
+			length = lSpin:GetValue(),
+			direction = DIRS[dChoice:GetSelection() + 1],
+			size = sSpin:GetValue(),
+			onShape = onShape:GetValue(),
+		}
+		result(R.saveUserConfig({"pin"}))
+		if editor.mode == "pin" then
+			R.events.emit("editorMode","pin",editor.pinName and editor.pinName() or "")
+		end
+	end
+	dlg:Destroy()
+end
+
 local function gridSize()
 	local s = wx.wxGetTextFromUser("Grid size: x y",'Grid',cnvobj.grid.grid_x.." "..cnvobj.grid.grid_y,frame)
 	local x,y = s:match("^%s*(%d+)%s+(%d+)%s*$")
@@ -738,7 +803,7 @@ local HELP = {
 	wire = "Wire: click to start, click to bend, click on a port or wire (or right click) to end. Esc stops",
 	label = "Click to put the label",
 	text = "Click to put the text",
-	pin = "Click on a shape to put pin %s (or anywhere: a small square carries it). Esc stops",
+	pin = "Click to put pin %s (%s). Esc stops",
 	draw = "%s: click to start, click to finish (an arc takes 4 clicks). Esc stops",
 }
 
@@ -790,6 +855,7 @@ local function buildMenus()
 	end
 	addMenuItem(drawMenu,"&Text...   (T)",addText)
 	addMenuItem(drawMenu,"P&ins (drawings)...",addPin)
+	addMenuItem(drawMenu,"Pin &graphic...",pinGraphic)
 
 	local view = wx.wxMenu()
 	menuBar:Append(view,"&View")
@@ -803,6 +869,7 @@ local function buildMenus()
 	addMenuItem(view,"&Snap to the grid on or off",function() setSnap(not cnvobj.grid.snapGrid) end)
 	addMenuItem(view,"Grid si&ze...",gridSize)
 	addMenuItem(view,"Show or hide &blocking rectangles",function() setBlockingVisible(not cnvobj.viewOptions.showBlockingRect) end)
+	addMenuItem(view,"Show or hide the &ports (pins)",function() setPortsVisible(not cnvobj.viewOptions.showPorts) end)
 	addMenuItem(view,"Junctions: &dots",function() setJunctions("ELLIPSE",3) end)
 	addMenuItem(view,"Junctions: s&quares",function() setJunctions("RECT",3) end)
 	addMenuItem(view,"Junctions: &none",function() setJunctions("ELLIPSE",0) end)
@@ -876,6 +943,7 @@ local function buildToolbar()
 	toggles.grid = toolButton("grid","Show the grid",setGridVisible,true)
 	toolButton("xygrid","Grid size",gridSize)
 	toggles.blocking = toolButton("blockingRectVisible","Show blocking rectangles",setBlockingVisible,true)
+	toggles.ports = toolButton("showports","Show the ports (pins): a small square on each",setPortsVisible,true)
 	separator()
 	toolButton("zoomIn","Zoom in (])",zoomIn)
 	toolButton("zoomOut","Zoom out ([)",zoomOut)
@@ -931,6 +999,7 @@ function build()
 	setSnap(R.config.grid.snap ~= false)
 	setGridVisible(R.config.grid.visible ~= false)
 	setBlockingVisible(cnvobj.viewOptions.showBlockingRect and true or false)
+	setPortsVisible((R.config.ports or {}).visible and true or false)
 
 	statusBar = frame:CreateStatusBar(2)
 	frame:SetStatusWidths({-1,300})
@@ -998,7 +1067,11 @@ function build()
 		if m == "draw" then
 			h = h:format(SHAPENAMES[extra or editor.drawShape] or "Shape")
 		elseif m == "pin" then
-			h = h:format(tostring(extra or ""))
+			local p = editor.pinSettings()
+			local g = p.graphic == "line" and ("with a pin line going "..p.direction..": R turns it") or
+				p.graphic == "none" and "on the shape clicked" or ("with a "..p.graphic)
+			if p.onShape and p.graphic ~= "none" then g = g..", or on the shape clicked" end
+			h = h:format(tostring(extra or ""),g)
 		end
 		statusBar:SetStatusText(h,0)
 		syncModes()

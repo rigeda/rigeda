@@ -113,7 +113,10 @@ author and revision are properties to type in. Made by `tools/makesheets.lua`.
 ## Making a component
 
 In the project manager: New component (or right click a library), then draw its symbol in the main window with the
-drawing tools. Put pins with the pin tool (Draw > Pins): click on a line end, the name counts up (1, 2, ...). A text
+drawing tools. Put pins with the pin tool (Draw > Pins): each click puts a pin with the pin graphic of Draw > Pin graphic (a pin
+line by default, going from the pin end; R turns it; or a square, a circle, or none: on the shape clicked); the name
+counts up (1, 2, ...). The setting is kept for the next pins of every drawing. View > Show the ports puts a small
+square on every port (pins and wire ends), on screen only. A text
 with `$(ref)` or `$(NAME)` shows the reference or a property. Save. For a block of the project: put its ports (P) in its schematic, save, then right click the component in
 the project manager, Make a symbol for the schematic: a box with a pin for each port, which you can change.
 

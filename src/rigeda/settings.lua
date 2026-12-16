@@ -30,6 +30,11 @@ defaults = {
 	canvas = {width = 900, height = 600},
 	print = {mmPerUnit = 0.254, paper = "A4", landscape = true},	-- the scale on paper and the paper of Print to scale
 	rulers = {visible = true, unit = "mm"},		-- unit: mm or inch
+	ports = {visible = true},	-- a marker on every port (pins and wire ends to connect), on screen only
+	-- The graphic a new pin of a drawing comes with: graphic = "line" (a pin line of length, going from the pin end
+	-- to direction: right, left, up or down), "square", "box", "dot", "circle" (size: half the side or the radius)
+	-- or "none" (the pin goes on the shape clicked). onShape: a click on a shape puts the pin on it, no graphic
+	pin = {graphic = "line", length = 20, direction = "right", size = 2, onShape = false},
 	defaults = {pathMode = "relative", componentMode = "linked"},	-- for libraries added to a project
 }
 
