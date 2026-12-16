@@ -8,7 +8,9 @@
 --   polys = {{x1,y1,x2,y2,x3,y3,...}, ...},  lines through the points
 --   arcs = {{x1,y1,x2,y2,sx,sy,ex,ey}, ...},  arc of the ellipse in the rectangle x1,y1,x2,y2 from the angle of sx,sy
 --                                             to the angle of ex,ey (as lua-gl draws them)
---   pins = {{name=, x1,y1,x2,y2}, ...},      a line from x1,y1 to x2,y2 with the port named name at x2,y2
+--   pins = {{name=, x1,y1,x2,y2}, ...},      a line from x1,y1 to x2,y2 with the port named name at x2,y2 (the line
+--                                             is the pin graphic; the name is not shown: port.nameHidden)
+--   blocking = {{x1,y1,x2,y2}, ...},         blocking rectangles (the routers keep wires out; they may end on an edge)
 --   texts = {{x,y,format}, ...},             property texts (data.format)
 --   labels = {{x,y,text}, ...},              fixed texts
 -- }
@@ -39,6 +41,7 @@ function M.canvas(spec)
 	boxes(spec.ellipses,"ELLIPSE")
 	boxes(spec.filledEllipses,"FILLEDELLIPSE")
 	boxes(spec.lines,"LINE")
+	boxes(spec.blocking,"BLOCKINGRECT")
 	for _,p in ipairs(spec.polys or {}) do
 		for i = 1,#p-3,2 do
 			add(c:drawObj("LINE",{{x = p[i],y = p[i+1]},{x = p[i+2],y = p[i+3]}}))
@@ -48,9 +51,10 @@ function M.canvas(spec)
 		add(c:drawObj("ARC",{{x = a[1],y = a[2]},{x = a[3],y = a[4]},{x = a[5],y = a[6]},{x = a[7],y = a[8]}}))
 	end
 	for _,p in ipairs(spec.pins or {}) do
-		local o = add(c:drawObj("LINE",{{x = p[1],y = p[2]},{x = p[3],y = p[4]}}))
+		local o = add(c:drawObj("LINE",{{x = p[1],y = p[2]},{x = p[3],y = p[4]}},{pinGraphic = true}))
 		local port = assert(c:addPort(p[3],p[4],o.id))
 		port.name = p.name
+		port.nameHidden = true
 	end
 	for _,t in ipairs(spec.texts or {}) do
 		local o = add(c:drawObj("TEXT",{{x = t[1],y = t[2]}},{text = t[3],format = t[3]}))

@@ -1939,16 +1939,13 @@ test("ports are pins, in schematics and symbols",function()
 	eq(p.name,"IN","rename undone")
 	-- another graphic: a circle, name and connection kept
 	rigeda.config.pin = {graphic = "circle",size = 3}
+	local oldLine = p.obj
 	local np = assert(sch:changePortGraphic(p))
 	eq(np.obj.shape,"ELLIPSE","now a circle")
 	eq(np.name,"IN","same name")
 	check(sch:portText(np),"name text kept")
 	check(#np.conn > 0,"still connected")
-	local lines = 0
-	for _,o in ipairs(sch.cnvobj.drawn.obj) do
-		if o.shape == "LINE" and type(o.data) == "table" and o.data.pinGraphic then lines = lines + 1 end
-	end
-	eq(lines,0,"the old pin line is gone")
+	check(not tu.inArray(sch.cnvobj.drawn.obj,oldLine),"the old pin line is gone")
 	assert(sch:save())
 	-- the representation lists the port (for symbols and the netlister)
 	local ports = c:representation("schematic"):ports()
@@ -2014,6 +2011,70 @@ test("panning",function()
 	local before = vp.xmin
 	GUIFW.motion(c,300,110,{})
 	eq(vp.xmin,before,"released: no more panning")
+end)
+
+test("library blocking rectangles keep wires off the parts",function()
+	local prj = stdProject()
+
+	local SHEETS = files.abs("../libs/sheets")
+	if not prj:library("sheets") then
+		assert(prj:addLibrary{name = "sheets",path = SHEETS})
+		assert(prj:save())
+	end
+	local own = prj:ownLibrary()
+	if own:component("blk1") then files.removeTree(files.join(own.folder,"blk1")) own:refresh() end
+	local sch = freshSchematic("blk1")
+	editor.detach()
+	editor.attach()
+	local c = sch.cnvobj
+	-- R1 on the left, R2 in the way of a straight wire to R3 on the right
+	local r1 = assert(sch:place("std","R",nil,0,0))
+	local r2 = assert(sch:place("std","R",nil,100,40))
+	local r3 = assert(sch:place("std","R",nil,200,0))
+	local boxes = {}
+	for _,inst in ipairs{r1,r2,r3} do
+		local n = 0
+		for _,o in ipairs(inst:shapes()) do
+			if o.shape == "BLOCKINGRECT" then
+				n = n + 1
+				boxes[#boxes + 1] = {math.min(o.x[1],o.x[2]),math.min(o.y[1],o.y[2]),math.max(o.x[1],o.x[2]),math.max(o.y[1],o.y[2])}
+			end
+		end
+		eq(n,1,"a resistor has a blocking rectangle")
+	end
+	local ax,ay = r1:port("1"):position()
+	local bx,by = r3:port("1"):position()
+	editor.router = "auto"
+	editor.key("wire")
+	moveTo(ax,ay) click(ax,ay)
+	moveTo(bx,by) click(bx,by)
+	editor.key("escape")
+	editor.router = "manual"
+	local wire
+	for _,cn in ipairs(c.drawn.conn) do if #cn.segments > 0 then wire = cn end end
+	check(wire,"a wire was drawn")
+	local inside
+	for _,sg in ipairs(wire and wire.segments or {}) do
+		for _,b in ipairs(boxes) do
+			for t = 0,1,0.05 do
+				local x = sg.start_x + (sg.end_x - sg.start_x)*t
+				local y = sg.start_y + (sg.end_y - sg.start_y)*t
+				if x > b[1] and x < b[3] and y > b[2] and y < b[4] then inside = true end
+			end
+		end
+	end
+	check(wire and not inside,"the wire stays off the bodies")
+	local joined
+	for _,p in ipairs(wire and wire.port or {}) do
+		if p == c:getPortFromXY(bx,by)[1] then joined = true end
+	end
+	check(joined,"and ends at the pin")
+	-- the sheets have two: the drawing area and the title block
+	local sh = assert(sch:place("sheets","SheetA",nil,-400,600))
+	local nb = 0
+	for _,o in ipairs(sh:shapes()) do if o.shape == "BLOCKINGRECT" then nb = nb + 1 end end
+	eq(nb,2,"a sheet has its drawing area and title block blocking rectangles")
+	sch.dirty = false
 end)
 
 print(string.format("\n%d passed, %d failed",passed,failed))

@@ -115,6 +115,10 @@ by hand.
 saved, puts the ruler origin on the paper's corner and sets the paper for Print to scale (letter or tabloid). Title,
 author and revision are properties to type in. Made by `tools/makesheets.lua`.
 
+Blocking rectangles: every part of the basic library has one over its body, with the pin ends on its edges, and a
+sheet has one on its inner border and one on its title block. The routers (guided, auto) keep wires off them: a wire
+may start or end on an edge but never cross one or run along it. View > Show blocking rectangles shows them.
+
 ## Making a component
 
 In the project manager: New component (or right click a library), then draw its symbol in the main window with the

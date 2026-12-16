@@ -67,6 +67,9 @@ local function sheet(s)
 	spec.texts[#spec.texts + 1] = {xm+80,row(5),"Rev: $(REVISION)"}
 	spec.texts[#spec.texts + 1] = {x1+6,row(4),"Created: $(CREATED)"}
 	spec.texts[#spec.texts + 1] = {xm+6,row(4),"Modified: $(MODIFIED)"}
+	-- Blocking rectangles: the inner border keeps the wires inside the drawing area (out of the zone strip), the title
+	-- block keeps them off it
+	spec.blocking = {{i,-i,W-i,-(H-i)},{x1,yt,x2,yb}}
 	return spec
 end
 

@@ -402,6 +402,37 @@ local function flipY(spec)
 	return out
 end
 
+-- The blocking rectangle of a symbol: the box of its shapes and pins (not its texts), so that the pin ends are on its
+-- edges: the routers keep wires off the body and let them end at the pins. nil for a symbol without shapes
+local function blocking(name,spec)
+	local xmin,ymin,xmax,ymax
+	local function add(x,y)
+		xmin,xmax = math.min(xmin or x,x),math.max(xmax or x,x)
+		ymin,ymax = math.min(ymin or y,y),math.max(ymax or y,y)
+	end
+	for _,k in ipairs{"rects","filledRects","ellipses","filledEllipses","lines","pins"} do
+		for _,r in ipairs(spec[k] or {}) do
+			add(r[1],r[2]) add(r[3],r[4])
+		end
+	end
+	for _,p in ipairs(spec.polys or {}) do
+		for i = 1,#p-1,2 do add(p[i],p[i+1]) end
+	end
+	for _,a in ipairs(spec.arcs or {}) do
+		add(a[1],a[2]) add(a[3],a[4])
+	end
+	if not xmin or xmin == xmax or ymin == ymax then
+		return nil
+	end
+	for _,p in ipairs(spec.pins or {}) do
+		local x,y = p[3],p[4]
+		if x ~= xmin and x ~= xmax and y ~= ymin and y ~= ymax then
+			print("Warning: pin "..p.name.." of "..name.." is inside its blocking rectangle")
+		end
+	end
+	return {xmin,ymin,xmax,ymax}
+end
+
 -- The components are made again; library.lua (the library's code, written by hand) stays
 assert(files.mkdirs(LIB))
 for _,d in ipairs(files.list(LIB,"directory")) do
@@ -426,6 +457,10 @@ for _,name in ipairs(names) do
 		assert(files.writeFile(dir.."/netlist.ngspice.lua",c.ngspice))
 	end
 	assert(data.save(dir.."/component.lua",manifest,"rigeda component (rigeda library format)"))
+	local box = blocking(name,c.symbol)
+	if box then
+		c.symbol.blocking = {box}
+	end
 	local sym = flipY(c.symbol)
 	symbols.write(dir.."/symbol.dia",sym)
 	if PREVIEW then
