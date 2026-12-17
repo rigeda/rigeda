@@ -945,7 +945,7 @@ local function buildWindow()
 
 	tool("wxART_NEW","New project",newProject)
 	tool("wxART_FILE_OPEN","Open a project, or a library folder to edit the library",openProject)
-	tool("wxART_ADD_BOOKMARK","Add a library to the project",addLibrary)
+	tool("wxART_ADD_BOOKMARK","Add a library (to the project, or to the application's libraries)",addLibrary)
 	bar:Add(wx.wxStaticLine(panel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxLI_VERTICAL),0,wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT,3)
 	tool("wxART_NEW_DIR","New schematic in the project",newSchematic)
 	tool("addcomponent","New component in the project (draw its symbol)",function() newComponent() end)
