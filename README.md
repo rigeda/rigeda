@@ -243,3 +243,7 @@ for _, p in ipairs(r:pins()) do print(p.number, p.name, p.type) end
 sch:save()
 rigeda.Instance.hello = function(inst) return "I am "..inst.ref end   -- plugins extend the classes directly
 ```
+
+## License
+
+MIT (see `LICENSE`). lua-gl, which rigeda is built on, is MIT too.
