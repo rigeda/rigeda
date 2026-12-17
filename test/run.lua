@@ -2299,9 +2299,96 @@ test("mcp server",function()
 	eq((http(ping,"wrong")),401,"HTTP: a wrong token, refused")
 	eq((http(ping,TOKEN,"/other")),404,"HTTP: another path")
 	eq((http(json.encode({jsonrpc = "2.0",method = "notifications/initialized"}),TOKEN)),202,"HTTP: a notification")
+	-- a second server on the same port is refused (Windows would share it with SO_REUSEADDR)
+	local M2 = dofile("../plugins/mcpserver/init.lua")
+	M2.noAutoStart = true
+	M2.init(rigeda,{token = TOKEN,adminToken = ADMIN,port = tonumber(port)})
+	local ok2,msg2 = M2.start()
+	check(not ok2 and tostring(msg2):find("Cannot listen",1,true),"a port in use is refused: "..tostring(msg2))
+	M2.stop()
 	M.stop()
 	check(not M.running(),"stopped")
 	sch.dirty = false
+end)
+
+test("ngspice: raw files and a simulation",function()
+	loadPhase3Plugins()
+	local NG = dofile("../plugins/ngspice/init.lua")
+	local NGPATH = os.getenv("NGSPICE") or "G:/Milind/Documents/Programs/Spice64/bin/ngspice_con.exe"
+	NG.init(rigeda,{ngspice = NGPATH})
+	-- ASCII: a transient plot and an AC plot (complex) in one file
+	local ascii = table.concat({
+		"Title: * t","Date: x","Plotname: Transient Analysis","Flags: real","No. Variables: 2","No. Points: 2",
+		"Variables:","\t0\ttime\ttime","\t1\tv(out)\tvoltage","Values:",
+		"0\t\t0.000000000000000e+00","\t1.000000000000000e+00",
+		"1\t\t1.000000000000000e-03","\t5.000000000000000e-01","",
+		"Title: * t","Date: x","Plotname: AC Analysis","Flags: complex","No. Variables: 2","No. Points: 1",
+		"Variables:","\t0\tfrequency\tfrequency","\t1\tv(out)\tvoltage","Values:",
+		"0\t\t1.000000000000000e+03,0.000000000000000e+00","\t3.000000000000000e-01,-4.000000000000000e-01",""},"\n")
+	local plots = NG.readRaw(ascii)
+	eq(#plots,2,"two plots")
+	eq(plots[1].kind,"tran","the transient plot")
+	local v,xs = plots[1]:get("OUT")
+	eq(v and v[2],0.5,"a net's voltage by its name")
+	eq(xs and xs[2],1e-3,"and the time")
+	eq(plots[2].kind,"ac","the AC plot")
+	check(plots[2].complex and plots[2]:get("out")[1][2] == -0.4,"complex values")
+	-- binary, real
+	local head = table.concat({"Title: * b","Date: x","Plotname: Transient Analysis","Flags: real","No. Variables: 2",
+		"No. Points: 2","Variables:","\t0\ttime\ttime","\t1\tv(a)\tvoltage","Binary:",""},"\n")
+	local bin = NG.readRaw(head..string.pack("<d<d<d<d",0,1.5,2e-3,2.5))
+	check(bin[1] and bin[1]:get("a")[2] == 2.5 and bin[1].values[1][2] == 2e-3,"binary raw files")
+	-- a real simulation when ngspice is here: an RC step, 1k and 1u (tau 1 ms)
+	if not NG.program() then
+		print("  (ngspice not found: the simulation is not tested)")
+		return
+	end
+	stdProject()		-- std: the shipped basic library
+	local sch = freshSchematic("ngrc")
+	local function place(c,x,y,ref,props)
+		local inst = assert(sch:place("std",c,nil,x,y))
+		if ref then inst:setRef(ref) end
+		for k,val in pairs(props or {}) do inst:setProperty(k,val) end
+		return inst
+	end
+	local function pin(inst,name) return inst:port(name):position() end
+	local v1 = place("V",0,0,"V1",{DC = "0",TRAN = "PULSE(0 1 0 1n 1n 5m 10m)"})
+	local r1 = place("R",200,100,"R1",{VALUE = "1k"})
+	local c1 = place("C",400,0,"C1",{VALUE = "1u"})
+	place("SPICE",0,-300,nil,{TEXT = ".tran 10u 3m"})
+	local function label(name,inst,p) local x,y = pin(inst,p) assert(sch:label(name,x,y)) end
+	label("in",v1,"P") label("in",r1,"1") label("out",r1,"2") label("out",c1,"1")
+	for _,g in ipairs{{v1,"N"},{c1,"2"}} do
+		local x,y = pin(g[1],g[2])
+		local gnd = assert(sch:place("std","GND",nil,x,y-60))
+		local gx,gy = gnd:port("G"):position()
+		assert(sch:wire{x,y,gx,gy})
+	end
+	local got
+	rigeda.events.subscribe("simulationDone",function(_,res) got = res end,"ngtest")
+	local res,problems = NG.simulate(sch)
+	rigeda.events.unsubscribeOwner("ngtest")
+	check(res,"simulated: "..table.concat(problems or {},"; "))
+	if not res then return end
+	eq(got,res,"simulationDone sent with the results")
+	local tran = res:plot("tran")
+	check(tran and tran.points > 10,"a transient plot")
+	local vout,time = tran:get("out")
+	check(vout,"v(out) in the results: "..table.concat(tran:names(),","))
+	-- the value at 1 ms: 1 - 1/e
+	local best,bv
+	for k,tk in ipairs(time) do
+		if not best or math.abs(tk - 1e-3) < best then best,bv = math.abs(tk - 1e-3),vout[k] end
+	end
+	check(bv and math.abs(bv - (1 - math.exp(-1))) < 0.01,"v(out) at one time constant: "..tostring(bv))
+	eq(#res.problems,0,"no problems: "..table.concat(res.problems,"; "))
+	sch.dirty = false
+	-- no analysis: refused with a message
+	local s2 = freshSchematic("ngnone")
+	assert(s2:place("std","R",nil,0,0))
+	local r,pr = NG.simulate(s2)
+	check(not r and pr[1]:find("no analysis",1,true),"no analysis: "..tostring(pr and pr[1]))
+	s2.dirty = false
 end)
 
 test("sheets library",function()

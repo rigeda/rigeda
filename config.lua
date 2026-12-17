@@ -13,6 +13,8 @@ return {
 			},
 		}},
 		{name = "netlister", path = "plugins/netlister", settings = {}},
+		-- ngspice: the ngspice_con program or its folder (default: ngspice_con on the PATH)
+		{name = "ngspice", path = "plugins/ngspice", settings = {}},
 		{name = "properties", path = "plugins/properties", settings = {}},
 		{name = "instances", path = "plugins/instances", settings = {}},
 		-- AI clients (Claude Code) control rigeda over HTTP on this computer; Tools > MCP server shows how to connect

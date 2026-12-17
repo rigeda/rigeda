@@ -308,6 +308,53 @@ tool("netlist","The netlist of the open schematic (and the blocks below it) and 
 		return {text(t..(#problems > 0 and ("\nProblems:\n"..table.concat(problems,"\n")) or ""))}
 	end)
 
+local function simulator()
+	local NG = R.plugins.get("ngspice")
+	if not NG then error("The ngspice plugin is not loaded",0) end
+	return NG
+end
+
+tool("simulate","Simulate the open schematic with ngspice (its analyses come from SPICE directive parts, e.g. "..
+	".tran 1u 1m). Returns the plots (kind, points, signal names) and any problems.",{},nil,
+	function()
+		local res,problems = simulator().simulate()
+		if not res then error(table.concat(problems or {},"\n"),0) end
+		local plots = {}
+		for _,pl in ipairs(res.plots) do
+			plots[#plots + 1] = {kind = pl.kind,name = pl.name,points = pl.points,complex = pl.complex or false,
+				signals = array(pl:names())}
+		end
+		return {text{plots = array(plots),problems = array(res.problems)}}
+	end)
+
+tool("get_signal","A signal of the last simulation: a net's name (out is v(out)) or a variable (i(v1)), as x,y "..
+	"pairs thinned to at most maxPoints (AC: magnitude in dB and phase in degrees).",
+	{name = str("Net or variable name"),plot = str("tran, ac, dc, op ... (default: the last plot)"),
+	 maxPoints = {type = "integer",description = "At most this many points (default 200)"}},{"name"},
+	function(a)
+		local res = simulator().last
+		if not res then error("No simulation yet: call simulate",0) end
+		local pl = res:plot(a.plot)
+		if not pl then error("No "..tostring(a.plot).." plot in the last simulation",0) end
+		local y,x = pl:get(a.name)
+		if not y then error("No signal "..a.name.." (there are: "..table.concat(pl:names(),", ")..")",0) end
+		local n = #y
+		local step = math.max(1,math.ceil(n/(tonumber(a.maxPoints) or 200)))
+		local pts = {}
+		local function value(v)
+			if type(v) == "table" then
+				local m = math.sqrt(v[1]^2 + v[2]^2)
+				return {20*math.log(math.max(m,1e-300),10),math.deg(math.atan(v[2],v[1]))}
+			end
+			return v
+		end
+		for k = 1,n,step do
+			local xv = x[k]
+			pts[#pts + 1] = array{type(xv) == "table" and xv[1] or xv,value(y[k])}
+		end
+		return {text{plot = pl.kind,x = pl.vars[1].name,signal = a.name,points = n,shown = #pts,values = array(pts)}}
+	end)
+
 tool("screenshot","A picture (PNG) of the open schematic: the whole drawing (default) or what the window shows.",
 	{whole = {type = "boolean",description = "The whole drawing (default true); false: the window's view"},
 	 width = {type = "integer",description = "Pixels (default 1200)"},
@@ -592,9 +639,15 @@ function P.start(port)
 	if server then return true end
 	socket = socket or require("socket")
 	settings.port = tonumber(port) or tonumber(settings.port) or 8765
-	local s,err = socket.bind("127.0.0.1",settings.port)
-	if not s then
-		return nil,"Cannot listen on 127.0.0.1:"..settings.port..": "..tostring(err)
+	-- Not socket.bind: it sets SO_REUSEADDR, with which Windows lets a second program listen on a port in use (and the
+	-- first one keeps getting the connections). Without it a port in use is refused
+	local s = socket.tcp()
+	local okB,err = s:bind("127.0.0.1",settings.port)
+	if okB then okB,err = s:listen(8) end
+	if not okB then
+		s:close()
+		return nil,"Cannot listen on 127.0.0.1:"..settings.port..": "..tostring(err)..
+			" (another rigeda may be serving there: set another port in the plugin's settings)"
 	end
 	s:settimeout(0)
 	local _,actual = s:getsockname()	-- port 0: the system picks one

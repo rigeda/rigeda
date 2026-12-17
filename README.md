@@ -100,11 +100,17 @@ The configuration loads these plugins:
   change the instance's own properties. A selected wire or net label shows its **net** (or bus): its name, other
   names, signals, the buses it is in and its pins. Editing the name renames the labels that give it (one undo
   step); a net without one gets a label on the wire; an empty name removes them.
+* **ngspice** (`plugins/ngspice`): Tools > Simulate (ngspice) (F9) writes the netlist, runs ngspice in batch mode and
+  reads the results; the analyses come from SPICE directive parts (`.tran 10u 3m`). The files go to `sim/` in the
+  schematic's folder. ngspice's errors and warnings are reported. Its setting `ngspice` names ngspice_con (or its
+  folder) when it is not on the PATH. Plugins get the results with the `simulationDone` event (the waveform viewer
+  comes next).
 * **mcpserver** (`plugins/mcpserver`): an MCP server, so that AI clients such as Claude Code control rigeda: it
   listens on `http://127.0.0.1:8765/mcp` (this computer only) from when the plugin loads. Tools > MCP server shows the
   `claude mcp add` command to connect, a Start/Stop button and the calls. The tools: status, list_components,
   open_schematic, get_schematic (parts, pins with positions, nets, buses, labels), place, turn, move, wire, label,
-  set_property, delete, undo, redo, save, netlist and screenshot (a PNG of the drawing); each change is one undo
+  set_property, delete, undo, redo, save, netlist, simulate, get_signal (a waveform's values) and screenshot (a PNG of
+  the drawing); each change is one undo
   step. Requests need a token; the admin token (the second command) also gives **run_lua**, Lua with the whole API.
 * **netlister** (`plugins/netlister`): Tools > Netlist (ngspice) writes `<schematic>.cir` next to the schematic;
   Tools > Show the netlist opens it in a window. Each component's library gives its netlist guidance
