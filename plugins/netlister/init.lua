@@ -23,8 +23,8 @@
 -- block's port on it.
 -- Checks (reported, the netlist is still made): references without a number or repeated, instances without
 -- guidance, values a template needs that are missing, unconnected pins, block ports the symbol lacks, nets with
--- several names (written under the first), names of different widths on one net, pins whose width differs from
--- their wire's, block ports joined inside.
+-- several names (written under the first), two nets written under one name, names of different widths on one
+-- net, pins whose width differs from their wire's, block ports joined inside.
 -- An instance without ports and without guidance (a sheet frame) is left out quietly.
 -- Arrays of instances: a reference that is a range (R[1:10], U[3:0]) is written as that many copies (R1 ... R10),
 -- each with $(ref) its own reference. A pin of width w on n copies takes from its wire the same w signals for every
@@ -244,6 +244,18 @@ function P.netlist(target,modeName)
 			end
 			-- a port of the schematic connects the net outside (a block's pin)
 			count[nm] = (count[nm] or 0) + #n.ports + #n.hierPorts
+		end
+		-- two names must not be written as one (names that differ only in characters SPICE does not take); nets
+		-- of one name (the grounds' 0) are one net in SPICE
+		local writtenBy = {}
+		for _,n in ipairs(schNets) do
+			local other = writtenBy[written[n]]
+			if other and other:name() ~= n:name() then
+				problem(where..": two nets are written as "..written[n].." ("..other:name().." and "..n:name()..
+					"): rename one")
+			elseif not other then
+				writtenBy[written[n]] = n
+			end
 		end
 		for _,b in ipairs(buses) do
 			for _,p in ipairs(b.ports) do

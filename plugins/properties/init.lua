@@ -12,6 +12,8 @@
 --   addProperty(inst, name, value), removeProperty(inst, name)   (removing also removes its texts)
 -- A selected wire or net label shows its net (or bus) instead: its name (editable), its other names, its signals,
 -- the buses it is a signal of and its pins.
+--   selected()                      what the panel shows: the selected instance, or nil and the wire segment whose
+--                                   net it shows
 --   netAt(sch, seg)                 the net or bus a wire segment is on, and true for a bus
 --   segmentAt(sch, x, y)            a wire segment through x,y (a label's anchor), or nil
 --   netRows(sch, seg)               {{name=, value=, edit=<true for the name>}, ...}, and the net or bus
@@ -280,7 +282,7 @@ end
 
 -- What the panel shows: the first selected instance (or the instance of a selected property text), else the net of
 -- the first selected wire or net label (nil,seg)
-local function current()
+function P.selected()
 	local editor = require("rigeda.editor")
 	for _,s in ipairs(editor.selection) do
 		if s.inst and s.inst:alive() then
@@ -291,7 +293,9 @@ local function current()
 	if not sch or sch.kind == "drawing" then return end
 	for _,s in ipairs(editor.selection) do
 		if s.kind == "wire" and s.seg then
-			return nil,s.seg
+			-- the editor's wire items hold the segment's index in its connector
+			local seg = type(s.seg) == "number" and s.conn and s.conn.segments[s.seg] or s.seg
+			if type(seg) == "table" then return nil,seg end
 		elseif s.kind == "label" and s.obj and s.obj.x then
 			local seg = P.segmentAt(sch,s.obj.x[1],s.obj.y[1])
 			if seg then return nil,seg end
@@ -340,7 +344,7 @@ local function panel(parent)
 	local function fill()
 		stale = false
 		filling = true
-		inst,seg = current()
+		inst,seg = P.selected()
 		local item,isBus
 		if inst then
 			rows = P.rows(inst)
