@@ -11,7 +11,8 @@
 --    the project does not have yet are offered: placing from one adds it to the project. Add library without a
 --    project adds to the application's libraries; with a project it asks which (right click: remove from them).
 --  * Search, a preview of the selected component (property texts with the default values), its pins and properties
---    (what its library's code says), Place.
+--    (what its library's code says), Place. Right click a component > Component settings: its description, reference
+--    prefix, placed representation, properties and pins (the component.lua fields rigeda.libkit reads).
 --  * Numbering, a convenience (the user normally gives references): Tools > Annotate gives the instances without a
 --    number one (R? -> R3), Annotate all again renumbers all, Check references lists the repeated ones. A reference
 --    set that another instance of the schematic has (typed, or pasted) is reported (settings.checkReferences).
@@ -29,6 +30,12 @@
 --   addAppLibrary(libName, path)     add a library to the application's libraries (the settings; saved in the user
 --                                    configuration): offered in every project, and without one
 --   removeAppLibrary(libName)        take it out of them (its folder stays)
+--   componentFields(comp)            the settings of a component as the dialog shows them: {description=, prefix=,
+--                                    default=, properties = {...}, pins = {...} or false (they follow the ports)}
+--   setComponentFields(comp, fields) write them to its component.lua (Component:setFields)
+--   settingsDialog(comp[, parent])   the Component settings dialog (wx, not shown): {dlg=, controls=, buttons=,
+--                                    ok = function() -> true or nil,msg (checks and writes)}; right click a component
+--                                    > Component settings
 --   appLibrary(libName)              its settings entry {name=, path=}, or nil
 --   place(libName, compName[, rep])  place interactively (adds an offered library first)
 --   newSchematic(name), newComponent(libName, name[, spec]), addSymbol(compName)   (project components)
@@ -522,6 +529,228 @@ end
 
 local frame
 
+------------------------------------------------------------------------------------------------------------------------
+-- Component settings: the component.lua fields the standard library code (rigeda.libkit) reads
+
+local function copyList(list)
+	local out = {}
+	for i,t in ipairs(type(list) == "table" and list or {}) do
+		local c = {}
+		for k,v in pairs(t) do c[k] = v end
+		out[i] = c
+	end
+	return out
+end
+
+function P.componentFields(comp)
+	local m = comp.manifest or {}
+	return {
+		description = m.description or "",
+		prefix = m.prefix or "",
+		default = m.default or (comp:defaultRepresentation() or {}).name,
+		properties = copyList(m.properties),
+		pins = type(m.pins) == "table" and copyList(m.pins) or false,
+	}
+end
+
+function P.setComponentFields(comp,fields)
+	local f = {}
+	f.description = fields.description ~= "" and fields.description or false
+	f.prefix = fields.prefix ~= "" and fields.prefix or false
+	f.default = fields.default or false
+	local names = {}
+	for _,p in ipairs(fields.properties or {}) do
+		if type(p.name) ~= "string" or not p.name:match("^[%w_]+$") then
+			return nil,"A property name has letters, digits and _: "..tostring(p.name)
+		end
+		if names[p.name] then return nil,"The property "..p.name.." is there twice" end
+		names[p.name] = true
+	end
+	f.properties = #(fields.properties or {}) > 0 and fields.properties or false
+	f.pins = fields.pins or false
+	local ok,msg = comp:setFields(f)
+	if not ok then return nil,msg end
+	if comp.library then R.events.emit("libraryChanged",comp.library) end
+	return true
+end
+
+function P.settingsDialog(comp,parent)
+	local fields = P.componentFields(comp)
+	local dlg = wx.wxDialog(parent or wx.NULL,wx.wxID_ANY,"Component settings: "..comp.name,wx.wxDefaultPosition,
+		wx.wxSize(560,640),wx.wxDEFAULT_DIALOG_STYLE + wx.wxRESIZE_BORDER)
+	local okG,G = pcall(require,"rigeda.wxgui")
+	if okG and G.setAppIcon then G.setAppIcon(dlg) end
+	local top = wx.wxBoxSizer(wx.wxVERTICAL)
+	local function label(t) return wx.wxStaticText(dlg,wx.wxID_ANY,t) end
+	-- description, prefix, the representation placed
+	local grid = wx.wxFlexGridSizer(0,2,4,8)
+	grid:AddGrowableCol(1)
+	local descT = wx.wxTextCtrl(dlg,wx.wxID_ANY,fields.description)
+	local prefT = wx.wxTextCtrl(dlg,wx.wxID_ANY,fields.prefix)
+	local reps = {}
+	for _,r in ipairs(comp:representations()) do reps[#reps + 1] = r.name end
+	local repC = wx.wxChoice(dlg,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,reps)
+	for i,n in ipairs(reps) do if n == fields.default then repC:SetSelection(i - 1) end end
+	grid:Add(label("Description"),0,wx.wxALIGN_CENTER_VERTICAL)
+	grid:Add(descT,1,wx.wxEXPAND)
+	grid:Add(label("Reference prefix"),0,wx.wxALIGN_CENTER_VERTICAL)
+	grid:Add(prefT,1,wx.wxEXPAND)
+	grid:Add(label("Placed as"),0,wx.wxALIGN_CENTER_VERTICAL)
+	grid:Add(repC,1,wx.wxEXPAND)
+	top:Add(grid,0,wx.wxEXPAND + wx.wxALL,8)
+	-- properties
+	local props = fields.properties
+	top:Add(label("Properties (the values a placed part starts with):"),0,wx.wxLEFT + wx.wxRIGHT,8)
+	local propL = wx.wxListBox(dlg,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(-1,110))
+	top:Add(propL,1,wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT,8)
+	local pg = wx.wxFlexGridSizer(0,4,4,8)
+	pg:AddGrowableCol(1)
+	pg:AddGrowableCol(3)
+	local pName = wx.wxTextCtrl(dlg,wx.wxID_ANY,"")
+	local pDef = wx.wxTextCtrl(dlg,wx.wxID_ANY,"")
+	local pDesc = wx.wxTextCtrl(dlg,wx.wxID_ANY,"")
+	local pShow = wx.wxCheckBox(dlg,wx.wxID_ANY,"Shown on the schematic")
+	pg:Add(label("Name"),0,wx.wxALIGN_CENTER_VERTICAL) pg:Add(pName,1,wx.wxEXPAND)
+	pg:Add(label("Default"),0,wx.wxALIGN_CENTER_VERTICAL) pg:Add(pDef,1,wx.wxEXPAND)
+	pg:Add(label("Description"),0,wx.wxALIGN_CENTER_VERTICAL) pg:Add(pDesc,1,wx.wxEXPAND)
+	pg:Add(pShow,0,wx.wxALIGN_CENTER_VERTICAL) pg:Add(label(""),0)
+	top:Add(pg,0,wx.wxEXPAND + wx.wxALL,8)
+	local pb = wx.wxBoxSizer(wx.wxHORIZONTAL)
+	local function propText(p)
+		return tostring(p.name).." = "..tostring(p.default or "")..(p.visible and "   (shown)" or "")..
+			((p.description and p.description ~= "") and ("   - "..p.description) or "")
+	end
+	local function fillProps(sel)
+		propL:Clear()
+		for _,p in ipairs(props) do propL:Append(propText(p)) end
+		if sel and sel >= 1 and sel <= #props then propL:SetSelection(sel - 1) end
+	end
+	local function selected() local i = propL:GetSelection() return i >= 0 and i + 1 or nil end
+	local function fromFields(p)
+		p = p or {}
+		p.name = pName:GetValue():match("^%s*(.-)%s*$")
+		p.default = pDef:GetValue()
+		p.description = pDesc:GetValue() ~= "" and pDesc:GetValue() or nil
+		p.visible = pShow:GetValue() or nil
+		return p
+	end
+	propL:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED,function()
+		local p = props[selected() or 0]
+		if not p then return end
+		pName:SetValue(tostring(p.name or "")) pDef:SetValue(tostring(p.default or ""))
+		pDesc:SetValue(tostring(p.description or "")) pShow:SetValue(p.visible and true or false)
+	end)
+	local buttons = {}
+	local function pbutton(text,f)
+		local b = wx.wxButton(dlg,wx.wxID_ANY,text)
+		b:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,f)
+		pb:Add(b,0,wx.wxRIGHT,4)
+		buttons[text] = b
+		return b
+	end
+	local function message(t) wx.wxMessageBox(t,"Component settings",wx.wxOK,dlg) end
+	pbutton("Add",function()
+		local p = fromFields()
+		if p.name == "" then return message("Type the property's name") end
+		props[#props + 1] = p
+		fillProps(#props)
+	end)
+	pbutton("Update",function()
+		local i = selected()
+		if not i then return message("Click a property first") end
+		fromFields(props[i])		-- its other fields (format ...) stay
+		fillProps(i)
+	end)
+	pbutton("Remove",function()
+		local i = selected()
+		if i then table.remove(props,i) fillProps(math.min(i,#props)) end
+	end)
+	pbutton("Up",function()
+		local i = selected()
+		if i and i > 1 then props[i],props[i-1] = props[i-1],props[i] fillProps(i - 1) end
+	end)
+	pbutton("Down",function()
+		local i = selected()
+		if i and i < #props then props[i],props[i+1] = props[i+1],props[i] fillProps(i + 1) end
+	end)
+	top:Add(pb,0,wx.wxLEFT + wx.wxRIGHT + wx.wxBOTTOM,8)
+	-- pins
+	local follow = wx.wxCheckBox(dlg,wx.wxID_ANY,"The pins are the symbol's pins, numbered in the order they were put")
+	follow:SetValue(fields.pins == false)
+	top:Add(follow,0,wx.wxLEFT + wx.wxRIGHT + wx.wxTOP,8)
+	local pinL = wx.wxListBox(dlg,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(-1,90))
+	top:Add(pinL,1,wx.wxEXPAND + wx.wxALL,8)
+	local types = comp.library and comp.library:pinTypes() or {}
+	local nb = wx.wxBoxSizer(wx.wxHORIZONTAL)
+	local nNum = wx.wxTextCtrl(dlg,wx.wxID_ANY,"")
+	local nType = wx.wxComboBox(dlg,wx.wxID_ANY,"",wx.wxDefaultPosition,wx.wxSize(140,-1),types)
+	local nUpd = wx.wxButton(dlg,wx.wxID_ANY,"Update pin")
+	buttons["Update pin"] = nUpd
+	nb:Add(label("Number"),0,wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT,4) nb:Add(nNum,0,wx.wxRIGHT,8)
+	nb:Add(label("Type"),0,wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT,4) nb:Add(nType,0,wx.wxRIGHT,8)
+	nb:Add(nUpd,0)
+	top:Add(nb,0,wx.wxLEFT + wx.wxRIGHT,8)
+	local pins
+	local function currentPins()
+		local out = {}
+		for _,p in ipairs(comp:pins()) do
+			out[#out + 1] = {number = tostring(p.number),name = p.name,type = p.type,port = p.port or p.name}
+		end
+		return out
+	end
+	local function fillPins()
+		local list = follow:GetValue() and currentPins() or pins
+		pinL:Clear()
+		for _,p in ipairs(list) do
+			pinL:Append(tostring(p.number).."   "..tostring(p.name)..(p.type and ("   ("..p.type..")") or ""))
+		end
+		local on = not follow:GetValue()
+		nNum:Enable(on) nType:Enable(on) nUpd:Enable(on)
+	end
+	pins = fields.pins or currentPins()
+	follow:Connect(wx.wxEVT_COMMAND_CHECKBOX_CLICKED,function()
+		if not follow:GetValue() then pins = pins or currentPins() end
+		fillPins()
+	end)
+	pinL:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED,function()
+		local p = not follow:GetValue() and pins[pinL:GetSelection() + 1]
+		if p then nNum:SetValue(tostring(p.number or "")) nType:SetValue(tostring(p.type or "")) end
+	end)
+	nUpd:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
+		local i = pinL:GetSelection() + 1
+		local p = pins[i]
+		if not p then return message("Click a pin first") end
+		p.number = nNum:GetValue() ~= "" and nNum:GetValue() or p.number
+		p.type = nType:GetValue() ~= "" and nType:GetValue() or nil
+		fillPins()
+		pinL:SetSelection(i - 1)
+	end)
+	local note = label("Pin names come from the symbol (Edit > Pin: rename). Placed parts take the changes with right "..
+		"click > Update from library. These are the fields the standard library code (rigeda.libkit) reads.")
+	note:Wrap(520)
+	top:Add(note,0,wx.wxALL,8)
+	local okSizer = dlg:CreateButtonSizer(wx.wxOK + wx.wxCANCEL)
+	top:Add(okSizer,0,wx.wxEXPAND + wx.wxALL,8)
+	dlg:SetSizer(top)
+	fillProps()
+	fillPins()
+	local d = {dlg = dlg,controls = {description = descT,prefix = prefT,representation = repC,propName = pName,
+		propDefault = pDef,propDescription = pDesc,propShown = pShow,properties = propL,follow = follow,pins = pinL,
+		pinNumber = nNum,pinType = nType},buttons = buttons}
+	function d.ok()
+		local rsel = repC:GetSelection()
+		return P.setComponentFields(comp,{description = descT:GetValue(),prefix = prefT:GetValue(),
+			default = rsel >= 0 and reps[rsel + 1] or nil,properties = props,
+			pins = not follow:GetValue() and pins or false})
+	end
+	dlg:Connect(wx.wxID_OK,wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
+		local ok,msg = d.ok()
+		if not ok then return message(tostring(msg)) end
+		dlg:EndModal(wx.wxID_OK)
+	end)
+	return d
+end
+
 local function buildWindow()
 	local wxgui = require("rigeda.wxgui")
 	local image = wxgui.image
@@ -908,6 +1137,16 @@ local function buildWindow()
 			local defRep = d.comp:defaultRepresentation()
 			if defRep and defRep:kind() == "drawing" then
 				item("Place",placeSelected)
+			end
+			if not d.comp.embedded then
+				item("Component settings...",function()
+					local sd = P.settingsDialog(d.comp,frame)
+					if sd.dlg:ShowModal() == wx.wxID_OK then
+						if d.lib.library then d.lib.library:refresh() end
+						fill()
+					end
+					sd.dlg:Destroy()
+				end)
 			end
 			if d.lib.inProject then
 				item(d.rep and ("Open "..d.rep.name) or "Open",openSelected)

@@ -1698,6 +1698,42 @@ test("application libraries (project manager)",function()
 	rigeda.config._USERFILE = keepUser
 end)
 
+test("component settings",function()
+	local _,PMG = loadPhase3Plugins()
+	stdProject()
+	local prj = rigeda.project()
+	local own = prj:ownLibrary()
+	if own:component("cset") then files.removeTree(files.join(own.folder,"cset")) own:refresh() end
+	local c = assert(PMG.newComponent(own.name,"cset",{description = "first"}))
+	local fd = PMG.componentFields(c)
+	check(fd.description == "first" and fd.prefix == "" and fd.pins == false and #fd.properties == 0,
+		"a new component's settings")
+	local changed
+	rigeda.events.subscribe("componentChanged",function(comp) changed = comp end,"csettest")
+	check(PMG.setComponentFields(c,{description = "An amplifier",prefix = "A",default = "symbol",
+		properties = {{name = "GAIN",default = "10",visible = true,description = "Voltage gain"}},pins = false}),
+		"the settings are written")
+	rigeda.events.unsubscribeOwner("csettest")
+	eq(changed,c,"componentChanged sent")
+	local m = rigeda.data.load(files.join(c.folder,"component.lua"))
+	check(m.description == "An amplifier" and m.prefix == "A" and m.properties[1].name == "GAIN" and m.pins == nil,
+		"component.lua has them")
+	eq(c:prefix(),"A","the library code reads the prefix")
+	eq(c:propertyDef("GAIN").default,"10","and the properties")
+	check(PMG.setComponentFields(c,{description = "",prefix = "",default = "symbol",properties = {},
+		pins = {{number = "1",name = "IN",port = "IN",type = "input"}}}),"fixed pins")
+	m = rigeda.data.load(files.join(c.folder,"component.lua"))
+	check(m.description == nil and m.prefix == nil and m.properties == nil and m.pins[1].type == "input",
+		"empty fields are taken out, pins kept")
+	eq(c:pins()[1].type,"input","the pins as the library answers them")
+	check(not PMG.setComponentFields(c,{properties = {{name = "bad name"}}}),"a bad property name is refused")
+	check(not PMG.setComponentFields(c,{properties = {{name = "X"},{name = "X"}}}),"a property twice is refused")
+	check(not c:setFields({default = "nosuch"}),"an unknown representation is refused")
+	check(not c:setFields({representations = {}}),"representations are not changed here")
+	files.removeTree(c.folder)
+	own:refresh()
+end)
+
 test("project manager functions",function()
 	local _,PMG = loadPhase3Plugins()
 	stdProject()

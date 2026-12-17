@@ -159,15 +159,16 @@ screen's colors.
 5. To rename a pin later: select it, then Edit > Pin: rename.
 6. Put texts that show the reference and properties: press T and type `$(ref)` or `$(VALUE)`.
 7. Save (Ctrl+S).
-8. Give it a reference prefix and properties: open its `component.lua` in a text editor and add them, for example:
-   ```lua
-   prefix = "R",
-   properties = {{name = "VALUE", default = "1k", visible = true}},
-   ```
-   There is no dialog for this yet.
+8. In the project manager, right click the component > **Component settings...**:
+   1. Type its description and its reference prefix (`R` gives `R?`, then `R1` ...).
+   2. Add its properties: type a name (`VALUE`), a default value and a description, tick "Shown on the schematic"
+      if it should show, then click **Add**. Click a property to change it (then **Update**), or Remove, Up, Down.
+   3. Pins: by default they are the symbol's pins, numbered in the order you put them. To give them other numbers
+      or types, untick that box, click a pin, type its number and type, then **Update pin**.
+   4. Click **OK**. It is written to the component's `component.lua`.
+9. Parts placed before take the changes with right click > Update from library.
 
-Its pins are the symbol's pins, numbered in the order you put them (unless `component.lua` lists `pins`). For the
-netlist, add a `netlist.ngspice.lua` (see the netlister plugin).
+For the netlist, add a `netlist.ngspice.lua` (see the netlister plugin).
 
 ## Make a block (a component with a schematic and a symbol)
 

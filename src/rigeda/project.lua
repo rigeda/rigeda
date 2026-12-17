@@ -28,6 +28,7 @@
 local setmetatable = setmetatable
 local type = type
 local ipairs = ipairs
+local pairs = pairs
 local tostring = tostring
 local table = table
 local require = require
@@ -337,6 +338,38 @@ function Component:addRepresentation(spec)
 	end
 	self._reps = nil
 	return self:representation(spec.name)
+end
+
+-- Change fields of the component's component.lua and write it: fields = {description =, prefix =, default =,
+-- properties =, pins =, ...}; a field set to false is taken out (pins = false: the pins follow the default
+-- representation's ports). representations cannot be changed here (addRepresentation). Sends componentChanged(comp).
+-- Returns true or nil,msg
+function Component:setFields(fields)
+	if type(fields) ~= "table" then
+		return nil,"setFields needs a table"
+	end
+	if fields.representations ~= nil then
+		return nil,"The representations are changed with addRepresentation"
+	end
+	if fields.default and not self:representation(fields.default) then
+		return nil,self.name.." has no representation "..tostring(fields.default)
+	end
+	local m = tu.copyTable(self.manifest,{},true)
+	for k,v in pairs(fields) do
+		if v == false then
+			m[k] = nil
+		else
+			m[k] = v
+		end
+	end
+	local ok,msg = data.save(files.join(self.folder,"component.lua"),m,"rigeda component")
+	if not ok then
+		return nil,msg
+	end
+	self.manifest = m
+	self._reps = nil
+	R.events.emit("componentChanged",self)
+	return true
 end
 
 -- The table returned by library.lua (its data and code), or {}. {} also when the library is not trusted: its
