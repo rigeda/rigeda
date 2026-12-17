@@ -48,7 +48,7 @@ lua-gl          drawing engine: shapes, ports, connectors, routing, undo, zoom, 
 | Library | a folder of components | a folder on disk |
 | Project | a library that is being worked on, plus the project settings (2.3) | a folder with `project.lua` |
 | Component | a folder of files: one or more representations plus any other files | a component folder in a library |
-| Representation | one drawing of the component (`*.dia`); can be marked as an abstraction of another representation | a drawing file of the component |
+| Representation | a drawing (`*.dia`) or schematic (`*.sch`) of the component; any of them can be placed or opened | a file of the component folder |
 | Instance | a placed component: the representation used, properties (key/value), position, rotation, its ports | a component of a library (linked or embedded, 2.3) |
 | Port | a connection point of an instance: a lua-gl port with a name | a port in the representation's drawing |
 | Shapes | lines, rectangles, ellipses, arcs, text with their attributes | lua-gl |
@@ -59,16 +59,18 @@ lua-gl          drawing engine: shapes, ports, connectors, routing, undo, zoom, 
 
 * A component can have several representations, each a drawing file in the component folder: for example a symbol, an
   IEC symbol and a schematic.
-* A representation can be marked as the **abstraction** of another one: the symbol is the abstraction of the
-  schematic. Placing the symbol makes a hierarchical block, and the core API can walk from the instance down into the
-  schematic it abstracts. That is how hierarchy is described, and it replaces multiple sheets: a large design is split
-  into blocks, not sheets.
+* **A component is its folder** (section 21): every file in it describes the same component. Its drawings and
+  schematics are its representations, and any of them can be placed (a schematic placed as it is shows its saved
+  drawing, its ports are its pins). The only relation recorded is `default`, the one placed. A component whose
+  folder has a schematic is a hierarchical block whichever file is placed: descend opens the schematic, and the
+  netlisters find it through their traversal lists. That replaces multiple sheets: a large design is split into
+  blocks, not sheets. (The earlier `abstracts` relation is gone.)
 * A schematic is always a representation of a component, so each schematic of a project has its own component folder
   in the project.
 * The core only records the relation. It does not check that the symbol's ports match the schematic's, or anything
   else; a plugin that cares (the netlister, an ERC) checks it.
-* Which files are representations, and which abstracts which, is in the component's file read by the core
-  (`component.lua`, 5.1). Everything else in that file belongs to the library's code (5.2).
+* Which representation is placed is in the component's file read by the core (`component.lua`, `default`, 5.1).
+  Everything else in that file belongs to the library's code (5.2).
 
 ### 2.3 Placing a component
 
@@ -407,7 +409,7 @@ ERC, BOM, library editor.
 
 ## 11. Decided
 
-* No multiple sheets: hierarchy through abstractions is enough.
+* No multiple sheets: hierarchy through blocks is enough.
 
 ## 12. Phase 1 status
 
@@ -655,3 +657,23 @@ The stack, in order. Each is a plugin; the core gains nothing it does not need.
 * **Demo projects for the website**: a circuit the user chooses (candidates: a CMOS ring oscillator from an inverter
   block used as an array, a transistor astable multivibrator, the switched capacitor biquad), shown beside its
   waveforms in the hero picture.
+
+## 21. A component is its folder (Dec 2026, decided with the user)
+
+* A component is a folder: its `component.lua`, its drawings (`.dia`), its schematics (`.sch`) and any other files
+  (datasheet PDFs, models, simulation spreadsheets, a Verilog or thermal model ...). No type information is
+  registered anywhere: drawings and schematics are known by their extension, everything else is a file.
+* The one relation the core records is `default`: the file placed when the component is placed. Any drawing or
+  schematic can be placed; a placed schematic shows its saved drawing, and its ports are its pins (connecting to an
+  inner pin is allowed: like flattening on the spot; each netlist mode handles it for its program).
+* The project manager lists every file of a component (the placed one marked). Drawings and schematics open in
+  rigeda; any file opens in the system's program (right click); Add a file copies files in.
+* **Netlisters find what an instance is with a traversal list** of file names or globs per mode (a setting:
+  `traversal = {ngspice = {...}}`, default `{"(placed)", "schematic.sch", "*.sch"}`). For each file in order: if the
+  component's netlist guidance covers it (its `files` list; without one the placed file), the guidance writes the
+  instance; else if it is a schematic, the instance is a block (a subcircuit); else the next. Nothing resolving is an
+  error. A different tool: another mode's list, or another netlister plugin.
+* Later, a **hierarchy editor** plugin: per simulation setup and per instance (by the path of instance ids, not
+  references), which file details an instance; it overrides the traversal list. Its setups are saved in the project.
+* Matching views (a symbol's pins and the schematic's ports, a model's pin order) are checked by the netlisters or an
+  error checking plugin, not by the core.

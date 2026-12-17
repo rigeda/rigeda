@@ -33,23 +33,28 @@ for you: the plugin list (Plugin manager), the colors and net styles (Preference
 
 ## Components, symbols and schematics
 
-Everything you place or open is a **component**: a folder with a `component.lua` (its description, reference
-prefix, pins and properties) and one or more **representations**, the views of the component:
+A **component** is a folder. Everything in it describes the same component:
 
-* A **symbol** (a drawing, `symbol.dia`) is how the component looks when it is placed in a schematic: shapes, texts
-  and pins.
-* A **schematic** (`schematic.sch`) is what the component contains: placed components, wires and net names.
+* `component.lua`: its description, reference prefix, properties, pins, and which file is placed (Component
+  settings in the project manager edits it);
+* **drawings** (`.dia`), such as its symbol: shapes, texts and pins;
+* **schematics** (`.sch`): what it contains, with placed components, wires and net names;
+* any other files: a datasheet PDF, a SPICE model, a simulation spreadsheet, a Verilog model ...
 
-What a component has decides what it is:
+Any drawing or schematic of a component can be placed; the one in Component settings > "Placed as" is placed by
+default. A placed file's pins are its ports: a symbol's pins, or a schematic's own ports.
 
-| The component has | It is | Example |
+What the folder holds decides what a placed component is:
+
+| The folder has | It is | Example |
 |---|---|---|
-| a symbol only | a **part**: what it means (its netlist line, its simulation model) comes from its library | a resistor, a transistor |
-| a schematic and a symbol | a **block** (hierarchy): placed with its symbol, its inside is the schematic. The symbol's pins are the schematic's ports. Right click it > Descend to open the inside; the netlist makes it a `.subckt` | an amplifier stage used twice |
-| a schematic only | a **top level schematic**: you open it, you do not place it | the whole circuit |
+| a symbol (and netlist guidance) | a **part**: its library gives its netlist line and model | a resistor, a transistor |
+| a schematic (placed as itself, or through a symbol) | a **block** (hierarchy): right click it > Descend opens the schematic; the netlist makes it a `.subckt` | an amplifier stage used twice |
+| a schematic you open, not place | a **top level schematic** | the whole circuit |
 
-A component can have more drawings (right click it > Add a representation), for example another style of symbol.
-The default representation is the one that is placed.
+**How the netlister decides** (its setting `traversal`, per netlist mode, default `(placed)`, `schematic.sch`,
+`*.sch`): it goes through those files of the component's folder in order. The first one the component's netlist
+guidance covers gives the part's line; else the first schematic makes it a block. If nothing resolves, it reports it.
 
 **Libraries** are folders of components plus the library's code (`library.lua`), which says what its components
 mean (see [Libraries](#libraries)). A **project** is a folder with its own library (its schematics and blocks) and the
@@ -181,6 +186,18 @@ For the netlist, add a `netlist.ngspice.lua` (see the netlister plugin).
 5. Place the block like any part. Right click it > Descend to open its inside.
 
 A port `D[7:0]` is one pin on the symbol and the signals D7 ... D0 inside.
+
+## Keep files with a component
+
+1. In the project manager, open the component in the tree: every file of its folder is listed, the placed one
+   marked "(placed)".
+2. To add files (a datasheet, a model, a spreadsheet): right click the component > **Add a file...** and choose them.
+   They are copied into its folder.
+3. Double click a drawing or schematic to open it in rigeda; double click any other file to open it in the system's
+   program. Right click a file > **Open in the system's program** works for every file.
+4. To place a file other than the default (a second symbol, or the schematic itself): right click it > **Place this
+   one**.
+5. Right click the component > **Open the component's folder** shows it in the system's file manager.
 
 ## Edit a library
 

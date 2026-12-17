@@ -10,6 +10,8 @@
 --    change, remove. The libraries of the settings (the application's libraries, there without a project too) that
 --    the project does not have yet are offered: placing from one adds it to the project. Add library without a
 --    project adds to the application's libraries; with a project it asks which (right click: remove from them).
+--  * Every file of a component's folder is listed under it (the one placed marked): drawings and schematics open in
+--    rigeda, any file opens in the system's program (right click), Add a file copies files in (datasheets, models).
 --  * Search, a preview of the selected component (property texts with the default values), its pins and properties
 --    (what its library's code says), Place. Right click a component > Component settings: its description, reference
 --    prefix, placed representation, properties and pins (the component.lua fields rigeda.libkit reads).
@@ -855,10 +857,18 @@ local function buildWindow()
 			if filter == "" or text:lower():find(filter,1,true) then
 				local ci = tr:AppendItem(li,c.name..(desc ~= "" and ("  - "..desc) or "")..(c.error and " (error)" or ""))
 				data[ci:GetValue()] = {kind = "component",lib = l,comp = c}
-				for _,rep in ipairs(c:representations()) do
-					local t = rep.name.." ["..rep:kind().."]"
-					local ri = tr:AppendItem(ci,t)
-					data[ri:GetValue()] = {kind = "representation",lib = l,comp = c,rep = rep}
+				-- every file of its folder; the drawings and schematics are its representations
+				local reps = {}
+				for _,rep in ipairs(c:representations()) do reps[rep:fileName():lower()] = rep end
+				local defRep = c:defaultRepresentation()
+				for _,f in ipairs(c:files()) do
+					local rep = reps[f:lower()]
+					local ri = tr:AppendItem(ci,f..(rep and rep == defRep and "   (placed)" or ""))
+					if rep then
+						data[ri:GetValue()] = {kind = "representation",lib = l,comp = c,rep = rep,path = c:path(f)}
+					else
+						data[ri:GetValue()] = {kind = "file",lib = l,comp = c,file = f,path = c:path(f)}
+					end
 				end
 				any = true
 			end
@@ -936,7 +946,7 @@ local function buildWindow()
 		end
 		local c = d.comp
 		local rep = d.rep or c:defaultRepresentation()
-		local s = rep and rep:kind() == "drawing" and rep:drawing()
+		local s = rep and rep:kind() ~= "file" and rep:drawing()
 		if s and s ~= "" then
 			local t = require("tableUtils").s2tr(s)
 			if t and (#(t.obj or {}) > 0 or #(t.conn or {}) > 0) then
@@ -968,7 +978,8 @@ local function buildWindow()
 		if #props > 0 then lines[#lines + 1] = "Properties: "..table.concat(props,", ") end
 		info:SetValue(table.concat(lines,"\n"))
 		local defRep = c:defaultRepresentation()
-		placeB:Enable(defRep ~= nil and defRep:kind() == "drawing")
+		local placing = d.rep or defRep
+		placeB:Enable(placing ~= nil and placing:kind() ~= "file")
 		openB:Enable(rep ~= nil and (d.lib.inProject or false))
 	end
 
@@ -978,7 +989,7 @@ local function buildWindow()
 		if not R.schematic() or R.schematic().kind ~= "schematic" then
 			return result(nil,"Open a schematic to place "..d.comp.name.." in")
 		end
-		local inst,msg = P.place(d.lib.name,d.comp.name)
+		local inst,msg = P.place(d.lib.name,d.comp.name,d.rep and d.rep.name)
 		if result(inst,msg) then
 			wxgui.frame:Raise()
 			wxgui.canvasFocus()
@@ -1080,6 +1091,13 @@ local function buildWindow()
 		end
 	end
 
+	-- A file or folder in the program the system opens it with
+	local function openInSystem(path)
+		if not wx.wxLaunchDefaultApplication(path) then
+			result(nil,"No program of the system opens "..path)
+		end
+	end
+
 	-- Right click menus of the trees and the linked libraries list (win: where it pops up)
 	local function popup(d,win)
 		local menu = wx.wxMenu()
@@ -1134,11 +1152,38 @@ local function buildWindow()
 				end)
 			end
 		else
+			if d.path then
+				item("Open in the system's program",function() openInSystem(d.path) end)
+				if d.rep then item("Place this one",placeSelected) end
+				menu:AppendSeparator()
+			end
 			local defRep = d.comp:defaultRepresentation()
-			if defRep and defRep:kind() == "drawing" then
+			if d.kind == "component" and defRep and defRep:kind() ~= "file" then
 				item("Place",placeSelected)
 			end
-			if not d.comp.embedded then
+			if d.kind == "component" then
+				item("Open the component's folder",function() openInSystem(d.comp.folder) end)
+				if not d.comp.embedded then
+					item("Add a file...",function()
+						local fd = wx.wxFileDialog(frame,"Files to add to "..d.comp.name,"","","*.*",
+							wx.wxFD_OPEN + wx.wxFD_MULTIPLE + wx.wxFD_FILE_MUST_EXIST)
+						if fd:ShowModal() == wx.wxID_OK then
+							local paths = fd:GetPaths()
+							for _,p in ipairs(type(paths) == "table" and paths or {fd:GetPath()}) do
+								local dst = d.comp:path(R.files.name(p))
+								if not R.files.exists(dst) or wx.wxMessageBox(R.files.name(p).." is there already. Replace it?",
+										"Add a file",wx.wxYES_NO,frame) == wx.wxYES then
+									result(R.files.copyFile(p,dst))
+								end
+							end
+							d.comp._reps = nil
+							fill()
+						end
+						fd:Destroy()
+					end)
+				end
+			end
+			if d.kind ~= "file" and not d.comp.embedded then
 				item("Component settings...",function()
 					local sd = P.settingsDialog(d.comp,frame)
 					if sd.dlg:ShowModal() == wx.wxID_OK then
@@ -1148,7 +1193,7 @@ local function buildWindow()
 					sd.dlg:Destroy()
 				end)
 			end
-			if d.lib.inProject then
+			if d.kind ~= "file" and d.lib.inProject then
 				item(d.rep and ("Open "..d.rep.name) or "Open",openSelected)
 				item("Add a representation...",function()
 					local rn = wx.wxGetTextFromUser("Representation name (its file is <name>.dia)","Add representation","",frame)
@@ -1210,6 +1255,10 @@ local function buildWindow()
 		tr:Connect(wx.wxEVT_COMMAND_TREE_ITEM_ACTIVATED,function(event)
 			local d = itemData[tr][event:GetItem():GetValue()]
 			if not d or d.kind == "library" then return end
+			if d.kind == "file" then
+				openInSystem(d.path)		-- a datasheet, a model ...: the system's program
+				return
+			end
 			guarded(function()
 				show(d)
 				local defRep = d.comp:defaultRepresentation()
