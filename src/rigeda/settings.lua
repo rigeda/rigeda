@@ -15,14 +15,14 @@ _ENV = M
 defaults = {
 	plugins = {},
 	colors = {
-		background = {255, 255, 255},
-		grid = {200, 200, 200},
-		wire = {0, 120, 0},
-		component = {160, 0, 0},
-		componentFill = {255, 255, 200},
-		port = {0, 0, 160},
-		text = {0, 0, 0},
-		selection = {255, 0, 255},
+		background = {30, 30, 36},
+		grid = {70, 70, 80},
+		wire = {80, 210, 80},
+		component = {230, 110, 90},
+		componentFill = {70, 60, 40},
+		port = {110, 160, 255},
+		text = {230, 230, 230},
+		selection = {255, 80, 255},
 	},
 	grid = {x = 10, y = 10, snap = true, visible = true},
 	text = {typeface = "Helvetica", size = 10},	-- the default text style of drawings
@@ -37,7 +37,7 @@ defaults = {
 	pin = {graphic = "line", length = 20, direction = "right", size = 2, onShape = false},
 	defaults = {pathMode = "relative", componentMode = "linked"},	-- for libraries added to a project
 	-- How wires look by the names of their nets (Schematic:applyNetStyles); a project's netStyles come before these
-	netStyles = {{bus = true, width = 3, color = {0, 70, 160}}},
+	netStyles = {{bus = true, width = 3, color = {70, 140, 255}}},
 	netPrefix = "_autoN",	-- the name of a net nothing names: this prefix and the net's number
 	splash = true,		-- the splash screen while rigeda starts
 }

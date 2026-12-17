@@ -854,9 +854,9 @@ end
 local COLORNAMES = {{"background","Background"},{"grid","Grid"},{"wire","Wires"},{"component","Component lines"},
 	{"componentFill","Component fill"},{"port","Port markers"},{"text","Texts"},{"selection","Selection"}}
 local SCHEMES = {
-	{"Light",nil},		-- nil: the defaults
-	{"Dark",{background = {30,30,36},grid = {70,70,80},wire = {80,210,80},component = {230,110,90},
-		componentFill = {70,60,40},port = {110,160,255},text = {230,230,230},selection = {255,80,255}}},
+	{"Dark",nil},		-- nil: the defaults
+	{"Light",{background = {255,255,255},grid = {200,200,200},wire = {0,120,0},component = {160,0,0},
+		componentFill = {255,255,200},port = {0,0,160},text = {0,0,0},selection = {255,0,255}}},
 }
 
 local function copyColor(c)
