@@ -47,8 +47,10 @@ plugins' pages (Properties). It has:
 * Net labels move with the wire or port they sit on when it is dragged.
 * **Buses** are names: a label `D[7:0]` (the signals D7 ... D0; `D[3]` is `D3`) or `{CLK, RST, D[3:0]}` makes its
   wire a bus. A wire drawn to a bus is a tap: a label on it (`D3`) picks the signal; without a label it carries the
-  whole bus. Names join wherever they are. The netlister reports pins on a bus, nets with several names (written
-  under the first) and names of different widths on one wire.
+  whole bus. Names join wherever they are. A block's port `D[7:0]` is one pin on its symbol and the pins D7 ... D0
+  of its subcircuit; outside it takes a bus of the same width (by position) or a wire without names to other such
+  pins. The netlister reports pins whose width differs from their wire's, nets with several names (written under
+  the first) and names of different widths on one wire.
 * **Edit > Preferences**:
   * **Colors**: the drawing's colors (background, grid, wires, components, port markers, texts, selection), with
     Light and Dark schemes. They are the application's, saved in the user configuration.

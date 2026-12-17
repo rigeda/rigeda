@@ -593,6 +593,8 @@ meaning of a library lived outside the library (how could a plugin know what a g
   display is theirs too. The netlister also warns when a net has several names.
 * **Bus ports.** A port named `D[7:0]` is that many ports to the netlister (the `.subckt` gets `D7 ... D0` in order);
   on the symbol it is one pin. A bus meeting it must have the same width; the signals match by position, not by name.
+  A wire without names between bus pins of one width is a bus of its own (`N3_1 ... N3_w`). Inside a block a net is
+  written under the name of the block's port on it (two ports joined inside are reported). **(Done.)**
 * **Arrays of instances.** A reference that is a range (`R[7:0]`, `U[3:0]`) is that many copies (`R7 ... R0`).
   A pin of width w on an array of n copies, on a wire of width W: W = w gives every copy the same signals; W = n*w
   gives each copy its own slice in order (the first copy of the range the first w signals); anything else is a

@@ -1928,6 +1928,56 @@ test("netlister: hierarchy",function()
 	check(text:find("R1 IN OUT 1k",1,true),"netlist of a component's schematic")
 end)
 
+test("netlister: bus ports",function()
+	local _,PMG,NL = loadPhase3Plugins()
+	stdProject()
+	local own = rigeda.project():ownLibrary()
+	for _,n in ipairs{"nlbblk","nlbtop"} do
+		if own:component(n) then files.removeTree(files.join(own.folder,n)) end
+	end
+	own:refresh()
+	-- the block: a bus port D[1:0], R1 on D1 and R2 on D0
+	local blk = assert(PMG.newSchematic("nlbblk"))
+	local sch = assert(rigeda.openSchematic(blk))
+	local B = builder(sch,"std")
+	local r1 = B.place("R",100,200,"R1")
+	local r2 = B.place("R",300,200,"R2")
+	B.ground(r1,"2") B.ground(r2,"2")
+	local x1,y1 = r1:port("1"):position()
+	local x2,y2 = r2:port("1"):position()
+	assert(sch:wire{0,600,400,600})
+	assert(sch:wire{x1,600,x1,y1})
+	assert(sch:wire{x2,600,x2,y2})
+	assert(sch:label("D[1:0]",0,600,"port"))
+	assert(sch:label("D[1]",x1,500))
+	assert(sch:label("D0",x2,500))
+	assert(sch:save())
+	assert(PMG.addSymbol("nlbblk"))
+	-- the top: U1 on the bus X[1:0] (R3 on X1), U2 and U3 joined by a wire without a name, U4 on a plain net
+	local top = freshSchematic("nlbtop")
+	B = builder(top,"std")
+	local u = {}
+	for k = 1,4 do u[k] = B.place("nlbblk",0,(k-1)*600,"U"..k,nil,"proj") end
+	B.label("X[1:0]",u[1],"D[1:0]")
+	local r3 = B.place("R",600,0,"R3")
+	B.label("X1",r3,"1") B.ground(r3,"2")
+	local ax,ay = u[2]:port("D[1:0]"):position()
+	local bx,by = u[3]:port("D[1:0]"):position()
+	assert(top:wire{ax,ay,ax-100,ay,bx-100,by,bx,by})
+	B.label("Y",u[4],"D[1:0]")
+	local text,problems = NL.netlist(top)
+	local all = table.concat(problems,"\n")
+	check(text:find(".subckt nlbblk D1 D0\nR1 D1 0 1k\nR2 D0 0 1k\n.ends nlbblk",1,true),"a bus port is a pin per signal: "..text)
+	check(text:find("\nR3 X1 0 1k\nXU1 X1 X0 nlbblk\n",1,true),"a bus on a bus port, by position")
+	local a1,a2 = text:match("\nXU2 (%S+) (%S+) nlbblk\n")
+	check(a1 and a1:match("_1$") and a2 == a1:gsub("_1$","_2") and text:find("\nXU3 "..a1.." "..a2.." nlbblk\n",1,true),
+		"a wire without a name between bus pins: a bus of its own")
+	check(text:find("\nXU4 NC_U4_D1 NC_U4_D0 nlbblk\n",1,true),"a bus pin on a plain net is not connected")
+	check(all:find("U4.D[1:0] (2 signals) is on the net Y (1 signal)",1,true),"and reported: "..all)
+	eq(#problems,1,"no other problems: "..all)
+	top.dirty = false
+end)
+
 test("sheets library",function()
 	local _,PMG,NL = loadPhase3Plugins()
 	local prj = stdProject()

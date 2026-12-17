@@ -16,10 +16,14 @@
 -- blocks, then the instances of the schematic, then the bottom lines and the mode's footer.
 -- Hierarchy: an instance whose representation abstracts a schematic is a block: the schematic becomes a subcircuit
 -- (once, named after its component) with the schematic's ports as its pins in their order, and the instance a call
--- of it with the nets at the block's ports of the same names.
+-- of it with the nets at the block's ports of the same names. A port of several signals (D[7:0]) is that many pins
+-- of the subcircuit (D7 ... D0); the pin of the same name on the symbol takes a bus of the same width (its signals
+-- by position) or a wire without names between such pins. Inside a block, a net is written under the name of the
+-- block's port on it.
 -- Checks (reported, the netlist is still made): references without a number or repeated, instances without
 -- guidance, values a template needs that are missing, unconnected pins, block ports the symbol lacks, nets with
--- several names (written under the first), names of different widths on one net, pins on a bus.
+-- several names (written under the first), names of different widths on one net, pins whose width differs from
+-- their wire's, block ports joined inside.
 -- An instance without ports and without guidance (a sheet frame) is left out quietly.
 --
 -- Modes: P.modes[name] = {ext=, header(title), footer(), comment(text), netName(name), subcktBegin(name, ports),
@@ -194,26 +198,104 @@ function P.netlist(target,modeName)
 	-- The lines of the instances of a schematic. Everything that needs the canvas (the nets) is read first: the
 	-- blocks are read later, on the same canvas
 	local function schematicLines(sch,where)
-		local netOf,count = {},{}
+		local NN = R.netnames
+		local netOfPort,busOfPort,written,count = {},{},{},{}
 		local schNets,buses = sch:nets()
+		buses = buses or {}
+		-- The signals of the schematic's own ports on a net (a block's pins): the net is written under them
+		local function portSignals(n)
+			local out = {}
+			local function add(s)
+				if not s then return end
+				for _,o in ipairs(out) do
+					if o == s then return end
+				end
+				out[#out + 1] = s
+			end
+			for _,hp in ipairs(n.hierPorts) do
+				if NN.width(hp) == 1 then add(NN.signal(hp) or hp) end
+			end
+			for _,bi in ipairs(n.buses or {}) do
+				for _,hp in ipairs(bi.bus.hierPorts) do
+					add(NN.signals(hp)[bi.index])
+				end
+			end
+			table.sort(out)
+			return out
+		end
 		for _,n in ipairs(schNets) do
+			local ps = portSignals(n)
+			local nm = ps[1] or n:name()
 			if n.mixed then
 				problem(where..": names of different widths on one net: "..table.concat(n.names or n.labels,", "))
+			elseif #ps > 1 then
+				problem(where..": the ports "..table.concat(ps,", ").." are joined inside; written as "..nm)
 			elseif n.names then
-				problem(where..": a net has several names: "..table.concat(n.names,", ").."; written as "..n:name())
+				problem(where..": a net has several names: "..table.concat(n.names,", ").."; written as "..nm)
 			end
-			local nm = mode.netName(n:name())
+			nm = mode.netName(nm)
+			written[n] = nm
 			for _,p in ipairs(n.ports) do
-				netOf[p.id] = nm
+				netOfPort[p.id] = n
 			end
 			-- a port of the schematic connects the net outside (a block's pin)
 			count[nm] = (count[nm] or 0) + #n.ports + #n.hierPorts
 		end
-		for _,b in ipairs(buses or {}) do
+		for _,b in ipairs(buses) do
 			for _,p in ipairs(b.ports) do
-				problem(where..": "..p:fullName().." is on the bus "..b.name.." ("..#b.signals..
-					" signals): a label on its wire must pick one")
+				busOfPort[p.id] = b
 			end
+			for _,n in ipairs(b.nets) do
+				count[written[n]] = count[written[n]] + #b.ports + #b.hierPorts
+			end
+		end
+		-- The nets of each port of an instance, in order (a pin of width w has w): from its net or its bus. A pin
+		-- of width w > 1 needs a bus of width w (its signals by position), or a wire without names between pins of
+		-- width w (a bus of its own: <net>_1 ... <net>_w). Anything else is reported and gives nil.
+		local pinNetsOf = {}
+		local function portNets(p)
+			local w = NN.width(p.name)
+			local b = busOfPort[p.id]
+			if b then
+				if #b.signals == w then
+					local out = {}
+					for i,n in ipairs(b.nets) do out[i] = written[n] end
+					return out
+				end
+				if w == 1 then
+					problem(where..": "..p:fullName().." is on the bus "..b.name.." ("..#b.signals..
+						" signals): a label on its wire must pick one")
+				else
+					problem(where..": "..p:fullName().." ("..w.." signals) is on the bus "..b.name.." ("..#b.signals..
+						" signals): the widths must be equal")
+				end
+				return nil
+			end
+			local n = netOfPort[p.id]
+			if not n then return nil end
+			if w == 1 then
+				return {written[n]}
+			end
+			if #n.labels > 0 or #n.hierPorts > 0 then
+				problem(where..": "..p:fullName().." ("..w.." signals) is on the net "..written[n].." (1 signal)")
+				return nil
+			end
+			for _,q in ipairs(n.ports) do
+				if NN.width(q.name) ~= w then
+					problem(where..": "..p:fullName().." ("..w.." signals) and "..q:fullName().." ("..
+						NN.width(q.name).." signals) are on one wire without a name")
+					return nil
+				end
+			end
+			local out = {}
+			for i = 1,w do out[i] = mode.netName(n:name().."_"..i) end
+			return out
+		end
+		for _,n in ipairs(schNets) do
+			for _,p in ipairs(n.ports) do pinNetsOf[p.id] = portNets(p) end
+		end
+		for _,b in ipairs(buses) do
+			for _,p in ipairs(b.ports) do pinNetsOf[p.id] = portNets(p) end
 		end
 		local insts = sch:instances()
 		table.sort(insts,function(a,b)
@@ -247,13 +329,15 @@ function P.netlist(target,modeName)
 					local sname = subcktName(sub)
 					local nets = {}
 					for _,sp in ipairs(sub:ports()) do
+						-- a port D[7:0] is the pins D7 ... D0 of the subcircuit
 						local p = inst:port(sp.name)
-						local nm = p and netOf[p.id]
-						if not nm then
+						if not p then
 							problem(label..": the symbol has no pin for the block's port "..sp.name)
-							nm = mode.netName("NC_"..ref.."_"..sp.name)
 						end
-						nets[#nets + 1] = nm
+						local list = p and pinNetsOf[p.id]
+						for i,s in ipairs(R.netnames.signals(sp.name)) do
+							nets[#nets + 1] = list and list[i] or mode.netName("NC_"..ref.."_"..s)
+						end
 					end
 					lines[#lines + 1] = mode.block(ref,nets,sname)
 				end
@@ -268,11 +352,13 @@ function P.netlist(target,modeName)
 				else
 					local pinNets = {}
 					for _,p in ipairs(inst:pins()) do
-						local nm = p.port and netOf[p.port.id]
+						-- a bus pin: its nets separated by spaces
+						local list = p.port and pinNetsOf[p.port.id]
+						local nm = list and table.concat(list," ")
 						if nm then
 							pinNets[p.number] = nm
 							if pinNets[p.name] == nil then pinNets[p.name] = nm end
-							if count[nm] == 1 then
+							if #list == 1 and count[nm] == 1 then
 								problem(label..": pin "..p.number.." ("..p.name..") is not connected")
 							end
 						end
@@ -340,7 +426,9 @@ function P.netlist(target,modeName)
 		else
 			local ports = {}
 			for _,p in ipairs(item.rep:ports()) do
-				ports[#ports + 1] = mode.netName(p.name)
+				for _,sg in ipairs(R.netnames.signals(p.name)) do
+					ports[#ports + 1] = mode.netName(sg)
+				end
 			end
 			blocks[#blocks + 1] = mode.subcktBegin(item.name,ports)
 			for _,l in ipairs(schematicLines(sch,item.rep.component.name)) do
