@@ -341,6 +341,27 @@ local function panel(parent)
 	local seg		-- the wire segment whose net is shown (no instance selected)
 	local filling,stale = false,true
 
+	-- Long values do not run over the next columns
+	grid:SetDefaultCellOverflow(false)
+	-- text broken into lines at spaces to fit width pixels in the grid's font
+	local function wrap(text,width)
+		local dc = wx.wxClientDC(grid)
+		dc:SetFont(grid:GetDefaultCellFont())
+		local lines,line = {},nil
+		for word in text:gmatch("%S+") do
+			local try = line and (line.." "..word) or word
+			if line and dc:GetTextExtent(try) > width then
+				lines[#lines + 1] = line
+				line = word
+			else
+				line = try
+			end
+		end
+		lines[#lines + 1] = line
+		dc:delete()
+		return table.concat(lines,"\n")
+	end
+
 	local function fill()
 		stale = false
 		filling = true
@@ -360,15 +381,22 @@ local function panel(parent)
 			grid:DeleteRows(0,grid:GetNumberRows())
 		end
 		grid:AppendRows(#rows)
+		-- a net's row spans the three columns (it has no Show or Format), its text broken into lines to fit
+		local spanWidth = grid:GetColSize(0) + grid:GetColSize(1) + grid:GetColSize(2) - 8
 		for i,r in ipairs(rows) do
+			local value = r.value ~= nil and tostring(r.value) or ""
 			grid:SetRowLabelValue(i-1,r.name)
-			grid:SetCellValue(i-1,0,r.value ~= nil and tostring(r.value) or "")
+			grid:SetCellSize(i-1,0,1,seg and 3 or 1)
+			grid:SetCellValue(i-1,0,(seg and not r.edit) and wrap(value,spanWidth) or value)
 			grid:SetCellValue(i-1,1,r.shown and "1" or "")
 			grid:SetCellValue(i-1,2,r.format or "")
 			-- a net's rows are information, but its name
 			grid:SetReadOnly(i-1,0,seg ~= nil and not r.edit)
 			grid:SetReadOnly(i-1,1,seg ~= nil)
 			grid:SetReadOnly(i-1,2,seg ~= nil)
+			if seg then
+				grid:AutoSizeRow(i-1,false)
+			end
 		end
 		if inst then
 			title:SetLabel((inst.ref or inst.id).."  ("..inst.lib.."/"..inst.comp.."/"..inst.rep..")")
@@ -444,6 +472,10 @@ local function panel(parent)
 	-- For scripts: the widgets
 	P.panel = {panel = pnl,grid = grid,title = title,fill = fill,instance = function() return inst end,
 		segment = function() return seg end}
+	grid:Connect(wx.wxEVT_SIZE,function(event)
+		if seg then stale = true end
+		event:Skip()
+	end)
 	pnl:Connect(wx.wxEVT_IDLE,function(event)
 		if stale and not grid:IsCellEditControlEnabled() then
 			fill()
