@@ -718,7 +718,8 @@ test("net styles",function()
 	n1 = netOf(sch,r1,"A",nets)
 	ts = styleOf(n1.segments[1])
 	check(ts and ts.width == 4,"renaming the tap restyles it")
-	check(not styleOf(bus.segments[1]),"the bus has no rule now")
+	bs = styleOf(bus.segments[1])
+	check(bs and bs.width == 3,"the bus: no project rule, the application's applies")
 	-- the styles are not saved
 	assert(sch:save())
 	local text = files.readFile(sch.representation.file)
@@ -730,8 +731,11 @@ test("net styles",function()
 	ts = styleOf(nw.segments[1])
 	check(ts and ts.color[3] == 3,"* styles a new wire without a name")
 	prj.netStyles = {}
+	local appRules = rigeda.config.netStyles
+	rigeda.config.netStyles = {}
 	sch:applyNetStyles()
 	check(c.styles == nil or next(c.styles) == nil,"no rules: no styles")
+	rigeda.config.netStyles = appRules
 end)
 
 test("editor mouse",function()
@@ -815,11 +819,30 @@ test("editor mouse",function()
 	release(tx+42,ty+22)
 	eq((t.x[1]-tx)..","..(t.y[1]-ty),"40,20","text moved")
 	eq(tf(v),"1,0,0,1,100,0","the instance did not move")
-	-- label with a click on the wire
+	-- label with a click on the wire: it follows the mouse, as it will look, until the click
+	moveTo(300,300)
 	editor.startLabel("out")
+	local following
+	for _,o in ipairs(sch.cnvobj.drawn.obj) do
+		if o.shape == "TEXT" and o.data.label and o.data.text == "out" then following = o end
+	end
+	check(following and following.x[1] == 300 and following.y[1] == 300,"the label is drawn at the mouse at once")
+	check(editor.busy(),"putting the label")
+	moveTo(450,200)
+	eq(following.x[1]..","..following.y[1],"450,200","it follows the mouse")
 	click(450,200)
 	eq(netOf(sch,r,"B"):name(),"out","label put with the mouse")
 	eq(editor.mode,"select","back to select")
+	eq(editor.selection[1] and editor.selection[1].obj,following,"and selected")
+	-- escape takes a label being put away
+	local nObjs = #sch.cnvobj.drawn.obj
+	editor.startLabel("gone")
+	editor.key("escape")
+	eq(#sch.cnvobj.drawn.obj,nObjs,"escape: no label")
+	eq(editor.mode,"select","escape: select mode")
+	sch:undoLast()
+	eq(netOf(sch,r,"B"):name(),"N2","undo takes the label put away")
+	sch:redoLast()
 	-- delete with the key and undo
 	click(700,500)
 	click(100,0)
@@ -1447,8 +1470,10 @@ test("drawing a symbol",function()
 	rigeda.config.pin = pinConfig
 	-- texts: a property text and a plain one
 	assert(editor.startText("$(ref)"))
+	moveTo(0,30)
 	click(0,30)
 	assert(editor.startText("buf"))
+	moveTo(-10,0)
 	click(-10,0)
 	local fmt,plain
 	for _,o in ipairs(doc.cnvobj.drawn.obj) do
@@ -2082,6 +2107,73 @@ test("netlister: arrays of instances",function()
 	PMG.annotate(sch,{all = true})
 	eq(r1.ref,"R[2:1]","annotation leaves an array alone")
 	eq(r2.ref,"R3","and does not give its numbers to another")
+	sch.dirty = false
+end)
+
+test("properties: nets",function()
+	local PR = loadPhase3Plugins()
+	stdProject()
+	local sch = freshSchematic("propnets")
+	local B = builder(sch,"std")
+	local r1 = B.place("R",100,200,"R1")
+	local r2 = B.place("R",300,200,"R2")
+	local r3 = B.place("R",600,200,"R3")
+	B.ground(r1,"2") B.ground(r2,"2") B.ground(r3,"2")
+	local x1,y1 = r1:port("1"):position()
+	local x2,y2 = r2:port("1"):position()
+	local x3,y3 = r3:port("1"):position()
+	assert(sch:wire{0,600,400,600})
+	assert(sch:wire{x1,600,x1,y1})
+	assert(sch:wire{x2,600,x2,y2})
+	assert(sch:label("D[1:0]",380,600))
+	assert(sch:label("D[1]",x1,500))
+	assert(sch:wire{x3,y3,x3,y3+200})
+	local function rows(x,y)
+		local seg = assert(PR.segmentAt(sch,x,y),"a wire at "..x..","..y)
+		local out = {}
+		for _,r in ipairs(PR.netRows(sch,seg) or {}) do out[r.name] = r.value end
+		return out,seg
+	end
+	-- a tap: its signal and its bus
+	local t1 = rows(x1,550)
+	eq(t1.name,"D1","the tap's net")
+	eq(t1.buses,"D[1:0] #1","the bus it is a signal of")
+	check(t1.pins and t1.pins:find("R1.1",1,true),"its pins")
+	-- the bus
+	local tb = rows(200,600)
+	eq(tb.name,"D[1:0]","the bus")
+	eq(tb.signals,"2 (D1 D0)","its signals")
+	-- a wire without a name gets a label
+	local tn,seg3 = rows(x3,y3+100)
+	check(tn.name:match("^N%d+$"),"no label: N<number>")
+	assert(PR.setNetName(sch,seg3,"OUT"))
+	eq(rows(x3,y3+100).name,"OUT","named by a new label")
+	-- renaming renames the labels that carry the name, in one undo step
+	assert(sch:label("OUT",x3,y3+150))
+	assert(PR.setNetName(sch,seg3,"VO"))
+	local labelNames = {}
+	for _,l in ipairs(sch:labels()) do labelNames[#labelNames + 1] = l.name end
+	table.sort(labelNames)
+	eq(table.concat(labelNames,","),"D[1:0],D[1],VO,VO","every label of the name renamed")
+	sch:undoLast()
+	eq(rows(x3,y3+100).name,"OUT","undone at once")
+	-- a member by its label: D[1] is D1
+	assert(PR.setNetName(sch,PR.segmentAt(sch,x1,550),"D0"))
+	eq(rows(x1,550).name,"D0","the tap's label renamed")
+	-- "" removes the labels
+	assert(PR.setNetName(sch,seg3,""))
+	check(rows(x3,y3+100).name:match("^N%d+$"),"labels removed")
+	-- a name from a port of the schematic is not changed here
+	assert(sch:label("IN",x3,y3+200,"port"))
+	local ok,msg = PR.setNetName(sch,seg3,"X")
+	check(not ok and msg:find("rename the port",1,true),"a port's name: "..tostring(msg))
+	-- a name from a part: the ground's 0
+	local gseg
+	for _,n in ipairs(sch:nets()) do
+		if n:name() == "0" then gseg = n.segments[1] end
+	end
+	ok,msg = PR.setNetName(sch,gseg,"X")
+	check(not ok and msg:find("comes from a part",1,true),"the ground's name: "..tostring(msg))
 	sch.dirty = false
 end)
 

@@ -58,9 +58,9 @@ plugins' pages (Properties). It has:
     Light and Dark schemes. They are the application's, saved in the user configuration.
   * **Net styles**: how wires look by the names of their nets: rules of names (globs: `D*`, `CLK?`), buses only or
     plain nets only, and a color, line width and style (each from the first rule that gives it). Click a rule to edit
-    it in the fields, then Update; Add adds the fields as a new rule. The rules are the project's (saved in
-    project.lua) when it has its own, else the application's (saved in the user configuration; by default buses are
-    drawn wider). A wire's own attributes (Edit > Attributes) come first. Junctions grow with the widest wire at them.
+    it in the fields, then Update; Add adds the fields as a new rule. The project's rules (saved in project.lua)
+    come first, then the application's (saved in the user configuration; by default buses are drawn wider and blue):
+    what a project's rules do not give comes from the application's. A wire's own attributes (Edit > Attributes) come first. Junctions grow with the widest wire at them.
 * **Rulers** along the top and left of the canvas show the position on paper, in mm or inches (View menu, or click
   the corner), with the mouse marked; the status bar gives it too. One database unit is `print.mmPerUnit` mm on paper
   (0.254 by default: the 10 grid is 0.1 inch, and zoom 1:1 is about real size on a usual screen). The rulers read 0
@@ -89,7 +89,9 @@ The configuration loads these plugins:
   repeated ones. Setting a reference another component already has (or pasting one) gives a warning.
 * **properties** (`plugins/properties`): the **Properties** page shows the selected component's properties: edit a
   value, tick Show to put it on the schematic, change the Format of its text (`$(NAME)` is the value). Add and Remove
-  change the instance's own properties.
+  change the instance's own properties. A selected wire or net label shows its **net** (or bus): its name, other
+  names, signals, the buses it is in and its pins. Editing the name renames the labels that give it (one undo
+  step); a net without one gets a label on the wire; an empty name removes them.
 * **netlister** (`plugins/netlister`): Tools > Netlist (ngspice) writes `<schematic>.cir` next to the schematic;
   Tools > Show the netlist opens it in a window. Each component's library gives its netlist guidance
   (`netlist.ngspice.lua`: a template such as `$(ref) %(1) %(2) $(VALUE)?( TC1=$(TC1))`, top and bottom lines, or
@@ -172,7 +174,7 @@ Double click a component in the project manager: it follows the mouse until you 
 | Ctrl+E | attributes of the selection |
 | W | wire mode: click to start, click to bend, click on a port or wire (or right click) to end |
 | M, D | move, drag tool: the selection (or each item clicked) follows the mouse until a click; move leaves the wires, drag takes them along |
-| L, P, T | put a net label, a port (pin) or a text at the next click (in the port tool R turns the pin line) |
+| L, P, T | put a net label, a port (pin) or a text at the next click (a label or text follows the mouse until then; in the port tool R turns the pin line) |
 | Esc | abort the operation, leave the tool, clear the selection |
 | Ctrl+Z, Ctrl+Y | undo, redo |
 | ], [, F | zoom in, out, to fit |

@@ -739,6 +739,50 @@ end
 local TURN = {rotate = 90,rotateBack = 270,flipH = "h",flipV = "v"}
 
 ------------------------------------------------------------------------------------------------------------------------
+-- Texts and labels being put
+
+-- A plain text (text mode) at x,y: in a drawing a text with $( is a property text
+local function makeText(s,x,y)
+	local text = labelSpec.name
+	local d = {text = text}
+	if s.kind == "drawing" and text:find("%$%(") then
+		d.format = text
+	end
+	local o = s.cnvobj:drawObj("TEXT",{{x = x,y = y}},d)
+	s.dirty = true
+	return o
+end
+
+-- The label or text of label or text mode follows the mouse, as it will look, until a click puts it down (escape
+-- takes it away). Then the mode is select and it is selected
+local function followMouse()
+	local s = sch()
+	if not s then return end
+	local c = s.cnvobj
+	local putsLabel = mode == "label"
+	local obj
+	track(function()
+		local x,y = mouseXY()
+		local o,msg
+		if putsLabel then
+			o,msg = s:label(labelSpec.name,x,y,labelSpec.kind)
+		else
+			o,msg = makeText(s,x,y)
+		end
+		if not o then
+			return nil,msg
+		end
+		obj = o
+		return c:move({o},nil,nil,true)
+	end,{onEnd = function()
+		setMode("select")
+		if obj and c:checkObj(obj) then
+			select({{kind = putsLabel and "label" or "object",obj = obj}})
+		end
+	end})
+end
+
+------------------------------------------------------------------------------------------------------------------------
 -- Commands
 
 function busy()
@@ -779,6 +823,7 @@ function startText(text)
 	end
 	setMode("text")
 	labelSpec = {name = text}
+	followMouse()
 	return true
 end
 
@@ -981,6 +1026,7 @@ function startLabel(name,kind)
 	end
 	setMode("label")
 	labelSpec = {name = name,kind = "label"}
+	followMouse()
 	return true
 end
 
@@ -1055,6 +1101,10 @@ function key(name)
 	if name == "escape" then
 		if op then
 			abortOp()
+			-- a label or text being put is taken away with its mode
+			if mode == "label" or mode == "text" then
+				setMode("select")
+			end
 		elseif mode ~= "select" then
 			setMode("select")
 		else
@@ -1280,14 +1330,7 @@ local function onButton(button,pressed,x,y,status)
 		return
 	elseif mode == "text" then
 		if pressed == 1 and labelSpec then
-			local sx,sy = c:snap(x,y)
-			local text = labelSpec.name
-			local d = {text = text}
-			if s.kind == "drawing" and text:find("%$%(") then
-				d.format = text
-			end
-			local o = c:drawObj("TEXT",{{x = sx,y = sy}},d)
-			s.dirty = true
+			local o = makeText(s,c:snap(x,y))
 			setMode("select")
 			if o then
 				select({{kind = "object",obj = o}})

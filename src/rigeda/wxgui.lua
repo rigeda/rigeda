@@ -926,7 +926,7 @@ local function netStylesPage(book)
 	local scopeBox = wx.wxRadioBox(panel,wx.wxID_ANY,"Rules of",wx.wxDefaultPosition,wx.wxDefaultSize,
 		{prj and ("this project ("..prj.name..", saved in project.lua)") or "this project (none is open)",
 		"the application (all projects without rules of their own)"},1,wx.wxRA_SPECIFY_COLS)
-	local ownBox = wx.wxCheckBox(panel,wx.wxID_ANY,"The project has its own rules (else the application's apply)")
+	local ownBox = wx.wxCheckBox(panel,wx.wxID_ANY,"The project has rules of its own (they come before the application's)")
 	local list = wx.wxListBox(panel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(360,150))
 	local addB = wx.wxButton(panel,wx.wxID_ANY,"Add")
 	local updateB = wx.wxButton(panel,wx.wxID_ANY,"Update")
@@ -1048,9 +1048,6 @@ local function netStylesPage(book)
 	end)
 	ownBox:Connect(wx.wxEVT_COMMAND_CHECKBOX_CLICKED,function()
 		prjOwn = ownBox:GetValue()
-		if prjOwn and #prjRules == 0 then
-			prjRules = copyRules(appRules)		-- start from the application's rules
-		end
 		fill(1)
 		local i = selected()
 		if i then load(rules()[i]) end

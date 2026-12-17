@@ -2329,19 +2329,25 @@ function Schematic:nets()
 end
 
 -- Net styles (doc/Plan.md 19): how wires look, from the names of their nets. The rules are the project's
--- (project.lua netStyles) or else the configuration's (config.netStyles), an array of
+-- (project.lua netStyles) followed by the application's (config.netStyles), each an array of
 --   {match = <glob or array of globs>, bus = <true: buses only, false: plain nets only>, color = {r,g,b},
 --    width = <line width>, style = "CONTINUOUS" | "DASHED" | "DOTTED" | "DASH_DOT" | "DASH_DOT_DOT"}
 -- A rule applies to a net or a bus when one of its globs (* any text, ? one character; no match: every name) matches
 -- one of its names (a net's: its signals and its name, N<number> without labels; a bus's: its names) and bus
--- allows it. Each attribute comes
--- from the first rule that applies and gives it. The styles are only display (lua-gl setStyle): a wire's own
+-- allows it. Each attribute comes from the first rule that applies and gives it (so the project's rules come first
+-- and the application's give what they leave). The styles are only display (lua-gl setStyle): a wire's own
 -- attributes (Edit > Attributes) come first.
 
--- The net style rules for a project (default: the current one)
+-- The net style rules for a project (default: the current one): its own, then the application's
 function netStyleRules(prj)
 	prj = prj or R.project()
-	return (prj and prj.netStyles) or R.config.netStyles or {}
+	local out = {}
+	for _,list in ipairs{prj and prj.netStyles or {},R.config.netStyles or {}} do
+		for _,r in ipairs(list) do
+			out[#out + 1] = r
+		end
+	end
+	return out
 end
 
 local globCache = {}

@@ -1,5 +1,6 @@
--- Properties plugin: a panel with the properties of the selected instance. Each row is a property: its value, whether
--- the instance shows it on the schematic, and the display format of the text that shows it ($(NAME) is the value).
+-- Properties plugin: a panel with the properties of the selected instance (or of the selected wire's net). Each
+-- row is a property: its value, whether the instance shows it on the schematic, and the display format of the text
+-- that shows it ($(NAME) is the value).
 -- The rows are the reference, the properties the component defines (as its library's code defines them) and
 -- the other properties of the instance. Every change is one undo step.
 --
@@ -9,11 +10,20 @@
 --   setShown(inst, name, on[, format])
 --   setFormat(inst, name, format)   changes the text that shows the property (or adds one)
 --   addProperty(inst, name, value), removeProperty(inst, name)   (removing also removes its texts)
+-- A selected wire or net label shows its net (or bus) instead: its name (editable), its other names, its signals,
+-- the buses it is a signal of and its pins.
+--   netAt(sch, seg)                 the net or bus a wire segment is on, and true for a bus
+--   segmentAt(sch, x, y)            a wire segment through x,y (a label's anchor), or nil
+--   netRows(sch, seg)               {{name=, value=, edit=<true for the name>}, ...}, and the net or bus
+--   setNetName(sch, seg, name)      renames the labels that carry the net's name (one undo step); a net no label
+--                                   names gets a label on the segment; "" removes the labels. A name that comes from
+--                                   a port of the schematic (rename the port) or from a part (a ground symbol) is not
+--                                   changed here. true or nil,msg
 local name = ...
 
 local P = {
 	_VERSION = "0.1",
-	_DESCRIPTION = "Property editor: values of the selected instance and which of them it shows",
+	_DESCRIPTION = "Property editor: values of the selected instance and which of them it shows; the selected net",
 	requires = {},
 }
 
@@ -133,14 +143,158 @@ function P.removeProperty(inst,pname)
 end
 
 ------------------------------------------------------------------------------------------------------------------------
+-- Nets
+
+local function onSegment(seg,x,y)
+	local dx,dy = seg.end_x-seg.start_x,seg.end_y-seg.start_y
+	local px,py = x-seg.start_x,y-seg.start_y
+	if dx*py-dy*px ~= 0 then return false end
+	local t = dx*px+dy*py
+	return t >= 0 and t <= dx*dx+dy*dy
+end
+
+function P.segmentAt(sch,x,y)
+	for _,conn in ipairs(sch.cnvobj.drawn.conn) do
+		for _,seg in ipairs(conn.segments) do
+			if onSegment(seg,x,y) then
+				return seg
+			end
+		end
+	end
+end
+
+function P.netAt(sch,seg)
+	local nets,buses = sch:nets()
+	for _,b in ipairs(buses or {}) do
+		for _,sg in ipairs(b.segments) do
+			if sg == seg then return b,true end
+		end
+	end
+	for _,n in ipairs(nets) do
+		for _,sg in ipairs(n.segments or {}) do
+			if sg == seg then return n,false end
+		end
+	end
+end
+
+local function pinNames(item)
+	local out = {}
+	for _,p in ipairs(item.ports) do
+		out[#out + 1] = p:fullName()
+	end
+	table.sort(out)
+	return table.concat(out,", ")
+end
+
+function P.netRows(sch,seg)
+	local item,isBus = P.netAt(sch,seg)
+	if not item then
+		return nil
+	end
+	local rows = {}
+	local function add(n,v,edit)
+		if v and v ~= "" then
+			rows[#rows + 1] = {name = n,value = v,edit = edit}
+		end
+	end
+	if isBus then
+		rows[1] = {name = "name",value = item.name,edit = true}
+		add("names",#item.names > 1 and table.concat(item.names,", "))
+		add("signals",#item.signals.." ("..table.concat(item.signals," ")..")")
+	else
+		rows[1] = {name = "name",value = item:name(),edit = true}
+		add("names",item.names and table.concat(item.names,", "))
+		local bs = {}
+		for _,bi in ipairs(item.buses or {}) do
+			bs[#bs + 1] = bi.bus.name.." #"..bi.index
+		end
+		add("buses",table.concat(bs,", "))
+		add("problem",item.mixed and "names of different widths")
+	end
+	add("ports",table.concat(item.hierPorts,", "))
+	add("pins",pinNames(item))
+	return rows,item,isBus
+end
+
+local function signalKey(nm)
+	return table.concat(R.netnames.signals(nm),"\0")
+end
+
+function P.setNetName(sch,seg,new)
+	local item,isBus = P.netAt(sch,seg)
+	if not item then
+		return nil,"The wire is on no net"
+	end
+	new = (new or ""):match("^%s*(.-)%s*$")
+	local old = isBus and item.name or item:name()
+	if new == old then
+		return true
+	end
+	-- the labels that carry the name (as signals: D[3] is D3)
+	local key = signalKey(old)
+	local labels = {}
+	for _,l in ipairs(sch:labels()) do
+		if not l.port and signalKey(l.name) == key then
+			labels[#labels + 1] = l.obj
+		end
+	end
+	if #labels == 0 then
+		for _,hp in ipairs(item.hierPorts) do
+			if signalKey(hp) == key then
+				return nil,"The name "..old.." is the port "..hp.." of the schematic: rename the port"
+			end
+		end
+		-- a name no label gives, from a part (a ground symbol names its net)
+		if not isBus and #item.labels == 0 and item.properties.name then
+			return nil,"The name "..old.." comes from a part on the net (a ground symbol): it cannot be renamed here"
+		end
+		if new == "" then
+			return true
+		end
+		-- a label on the segment, at its middle (on the grid when that is still on it)
+		local mx,my = (seg.start_x+seg.end_x)/2,(seg.start_y+seg.end_y)/2
+		local sx,sy = sch.cnvobj:snap(mx,my)
+		if onSegment(seg,sx,sy) then
+			mx,my = sx,sy
+		end
+		local o,msg = sch:label(new,mx,my)
+		if not o then
+			return nil,msg
+		end
+		return true
+	end
+	return sch.undo:group(function()
+		for _,o in ipairs(labels) do
+			if new == "" then
+				sch.cnvobj:removeObj(o)
+			else
+				sch:renameLabel(o,new)
+			end
+		end
+		return true
+	end)
+end
+
+------------------------------------------------------------------------------------------------------------------------
 -- Panel (wx)
 
--- The instance the panel shows: the first selected instance (or the instance of a selected property text)
+-- What the panel shows: the first selected instance (or the instance of a selected property text), else the net of
+-- the first selected wire or net label (nil,seg)
 local function current()
 	local editor = require("rigeda.editor")
 	for _,s in ipairs(editor.selection) do
 		if s.inst and s.inst:alive() then
 			return s.inst
+		end
+	end
+	local sch = R.schematic()
+	if not sch or sch.kind == "drawing" then return end
+	for _,s in ipairs(editor.selection) do
+		if s.kind == "wire" and s.seg then
+			return nil,s.seg
+		elseif s.kind == "label" and s.obj and s.obj.x then
+			local seg = P.segmentAt(sch,s.obj.x[1],s.obj.y[1])
+			if seg then return nil,seg end
 		end
 	end
 end
@@ -180,27 +334,44 @@ local function panel(parent)
 	pnl:SetSizer(sizer)
 
 	local inst,rows = nil,{}
+	local seg		-- the wire segment whose net is shown (no instance selected)
 	local filling,stale = false,true
 
 	local function fill()
 		stale = false
 		filling = true
-		inst = current()
-		rows = inst and P.rows(inst) or {}
+		inst,seg = current()
+		local item,isBus
+		if inst then
+			rows = P.rows(inst)
+		elseif seg then
+			rows,item,isBus = P.netRows(R.schematic(),seg)
+			if not rows then
+				seg,rows = nil,{}
+			end
+		else
+			rows = {}
+		end
 		if grid:GetNumberRows() > 0 then
 			grid:DeleteRows(0,grid:GetNumberRows())
 		end
+		grid:AppendRows(#rows)
+		for i,r in ipairs(rows) do
+			grid:SetRowLabelValue(i-1,r.name)
+			grid:SetCellValue(i-1,0,r.value ~= nil and tostring(r.value) or "")
+			grid:SetCellValue(i-1,1,r.shown and "1" or "")
+			grid:SetCellValue(i-1,2,r.format or "")
+			-- a net's rows are information, but its name
+			grid:SetReadOnly(i-1,0,seg ~= nil and not r.edit)
+			grid:SetReadOnly(i-1,1,seg ~= nil)
+			grid:SetReadOnly(i-1,2,seg ~= nil)
+		end
 		if inst then
 			title:SetLabel((inst.ref or inst.id).."  ("..inst.lib.."/"..inst.comp.."/"..inst.rep..")")
-			grid:AppendRows(#rows)
-			for i,r in ipairs(rows) do
-				grid:SetRowLabelValue(i-1,r.name)
-				grid:SetCellValue(i-1,0,r.value ~= nil and tostring(r.value) or "")
-				grid:SetCellValue(i-1,1,r.shown and "1" or "")
-				grid:SetCellValue(i-1,2,r.format or "")
-			end
+		elseif seg then
+			title:SetLabel((isBus and "Bus " or "Net ")..(isBus and item.name or item:name()))
 		else
-			title:SetLabel("No instance selected")
+			title:SetLabel("No instance or net selected")
 		end
 		desc:SetLabel("")
 		addB:Enable(inst ~= nil)
@@ -217,12 +388,19 @@ local function panel(parent)
 	end
 
 	grid:Connect(wx.wxEVT_GRID_CELL_CHANGED,function(event)
-		if filling or not inst then return end
+		if filling or not (inst or seg) then return end
 		local row,col = event:GetRow(),event:GetCol()
 		local r = rows[row+1]
 		if not r then return end
 		local v = grid:GetCellValue(row,col)
-		if col == 0 then
+		if seg then
+			if r.edit and col == 0 then
+				guarded(function()
+					local ok,msg = P.setNetName(R.schematic(),seg,v)
+					if not ok then R.report("error",msg) end
+				end)
+			end
+		elseif col == 0 then
 			guarded(P.setValue,inst,r.name,v)
 		elseif col == 1 then
 			guarded(P.setShown,inst,r.name,v == "1")
@@ -260,7 +438,8 @@ local function panel(parent)
 		R.events.subscribe(ev,mark,name)
 	end
 	-- For scripts: the widgets
-	P.panel = {panel = pnl,grid = grid,title = title,fill = fill,instance = function() return inst end}
+	P.panel = {panel = pnl,grid = grid,title = title,fill = fill,instance = function() return inst end,
+		segment = function() return seg end}
 	pnl:Connect(wx.wxEVT_IDLE,function(event)
 		if stale and not grid:IsCellEditControlEnabled() then
 			fill()

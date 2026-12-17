@@ -31,7 +31,10 @@ function new(cnvobj,onChange)
 		onChange = onChange,
 	},meta)
 	u.hook = cnvobj:addHook("UNDOADDED",function(diff)
-		u:add({diff = diff})
+		-- an operation that changed nothing (a move back to where it started) has no diff
+		if diff then
+			u:add({diff = diff})
+		end
 	end,"rigeda undo")
 	return u
 end
