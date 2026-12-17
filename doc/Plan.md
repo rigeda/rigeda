@@ -634,7 +634,8 @@ The stack, in order. Each is a plugin; the core gains nothing it does not need.
     cursors, add measurements. That API is the base of a later **calculator / post processing plugin** (expressions on
     signals, measurements, results across runs).
   * cross probing: a click on a net in the schematic adds its signal.
-* **Switched capacitor plugin** on `switchcap` (Lua, `B:\Milind\My Work\My Programs\Lua\switchcap`; later in the rigeda
+* **Switched capacitor plugin** (first version done, in the switchcap repository's `rigeda/` folder: `library/`,
+  `plugin/`, `test.lua`) on `switchcap` (Lua, `B:\Milind\My Work\My Programs\Lua\switchcap`; later in the rigeda
   GitHub organization). The plugin and **its own library** both live in the switchcap repository, so that the parts it understands are
   exactly the ones offered: capacitors, switches with a clock phase, ideal op-amps, input sources and ground. The
   plugin turns the schematic into switchcap's states (for each phase: the nodes joined by closed switches merged, the
