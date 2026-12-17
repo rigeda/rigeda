@@ -179,6 +179,14 @@ end
 
 local frame
 
+-- The application icon on a window (wxgui is loaded when needed: it loads this module)
+local function appIcon(win)
+	local ok,G = pcall(require,"rigeda.wxgui")
+	if ok and G.setAppIcon then
+		G.setAppIcon(win)
+	end
+end
+
 function show(parent)
 	local wx = _G.wx
 	if frame then
@@ -188,6 +196,7 @@ function show(parent)
 	end
 	frame = wx.wxFrame(parent or wx.NULL,wx.wxID_ANY,"Plugin manager",wx.wxDefaultPosition,wx.wxSize(760,480),
 		wx.wxDEFAULT_FRAME_STYLE + (parent and wx.wxFRAME_FLOAT_ON_PARENT or 0))
+	appIcon(frame)
 	local panel = wx.wxPanel(frame,wx.wxID_ANY)
 	local sizer = wx.wxBoxSizer(wx.wxVERTICAL)
 	local listCtrl = wx.wxListCtrl(panel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(-1,220),
@@ -291,6 +300,7 @@ function show(parent)
 		if not r then return end
 		local dlg = wx.wxDialog(frame,wx.wxID_ANY,"Settings of "..r.name,wx.wxDefaultPosition,wx.wxSize(520,380),
 			wx.wxDEFAULT_DIALOG_STYLE + wx.wxRESIZE_BORDER)
+		appIcon(dlg)
 		local s = wx.wxBoxSizer(wx.wxVERTICAL)
 		local text = wx.wxTextCtrl(dlg,wx.wxID_ANY,R.data.serialize(r.settings or {}),wx.wxDefaultPosition,
 			wx.wxDefaultSize,wx.wxTE_MULTILINE + wx.wxTE_DONTWRAP)

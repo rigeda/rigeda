@@ -557,6 +557,7 @@ local function showText(title,text)
 	local ok,G = pcall(require,"rigeda.wxgui")
 	local parent = ok and G.frame or wx.NULL
 	local f = wx.wxFrame(parent,wx.wxID_ANY,title,wx.wxDefaultPosition,wx.wxSize(700,500))
+	if ok and G.setAppIcon then G.setAppIcon(f) end
 	local t = wx.wxTextCtrl(f,wx.wxID_ANY,text,wx.wxDefaultPosition,wx.wxDefaultSize,
 		wx.wxTE_MULTILINE + wx.wxTE_READONLY + wx.wxTE_DONTWRAP)
 	t:SetFont(wx.wxFont(9,wx.wxFONTFAMILY_TELETYPE,wx.wxFONTSTYLE_NORMAL,wx.wxFONTWEIGHT_NORMAL))

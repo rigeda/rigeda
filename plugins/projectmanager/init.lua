@@ -470,9 +470,7 @@ local function buildWindow()
 	local wxgui = require("rigeda.wxgui")
 	local image = wxgui.image
 	frame = wx.wxFrame(wxgui.frame or wx.NULL,wx.wxID_ANY,"Project manager",wx.wxDefaultPosition,wx.wxSize(420,720))
-	local icon = wx.wxIcon()
-	icon:CopyFromBitmap(image("addcomponent"))
-	frame:SetIcon(icon)
+	wxgui.setAppIcon(frame)
 	local panel = wx.wxPanel(frame,wx.wxID_ANY)
 	local sizer = wx.wxBoxSizer(wx.wxVERTICAL)
 

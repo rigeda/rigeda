@@ -12,6 +12,8 @@
 --   wxgui.askSave()     ask to save the open document when it changed; false if the user cancelled
 --   wxgui.result(ok, msg)   report an error in a message box; returns ok
 --   wxgui.image(name)   a 16 pixel wxBitmap: a file of src/rigeda/images (without .png) or a wxArtProvider id
+--   wxgui.appIcons()    the application icon (images/appicon<N>.png, drawn by tools/appicon.lua) as a wxIconBundle
+--   wxgui.setAppIcon(window)   gives a frame or dialog the application icon
 --   wxgui.zoomIn(), zoomOut(), zoomReset(), zoomFit(), fitView(cnvobj), showTerminal(), showSidePanel(on)
 
 local wx = wx
@@ -92,6 +94,30 @@ function image(name)
 	bmp = bmp or wx.wxArtProvider.GetBitmap("wxART_QUESTION",wx.wxART_TOOLBAR,wx.wxSize(16,16))
 	imageCache[name] = bmp
 	return bmp
+end
+
+-- The application icon in all its sizes: the title bars take the small one, the task bar a larger one
+local appIconBundle
+function appIcons()
+	if not appIconBundle then
+		appIconBundle = wx.wxIconBundle()
+		for _,n in ipairs{16,24,32,48,64,128,256} do
+			local file = R.files.join(imageDir,"appicon"..n..".png")
+			if R.files.isFile(file) then
+				local icon = wx.wxIcon()
+				icon:CopyFromBitmap(wx.wxBitmap(file,wx.wxBITMAP_TYPE_PNG))
+				appIconBundle:AddIcon(icon)
+			end
+		end
+	end
+	return appIconBundle
+end
+
+function setAppIcon(win)
+	if win then
+		win:SetIcons(appIcons())
+	end
+	return win
 end
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -194,7 +220,7 @@ end
 local function pinGraphic()
 	local selected = #editor.selectedPorts() > 0
 	local p = editor.pinSettings()
-	local dlg = wx.wxDialog(frame,wx.wxID_ANY,"Pin graphic")
+	local dlg = setAppIcon(wx.wxDialog(frame,wx.wxID_ANY,"Pin graphic"))
 	local sizer = wx.wxBoxSizer(wx.wxVERTICAL)
 	local grid = wx.wxFlexGridSizer(0,2,4,8)
 	local GRAPHICS = {"line","square","box","dot","circle","none"}
@@ -736,7 +762,7 @@ local function attributes()
 		return result(nil,"Select shapes, texts, labels or wires first")
 	end
 	local G = cnvobj.GRAPHICS
-	local dlg = wx.wxDialog(frame,wx.wxID_ANY,"Attributes of "..#items.." item(s)")
+	local dlg = setAppIcon(wx.wxDialog(frame,wx.wxID_ANY,"Attributes of "..#items.." item(s)"))
 	local grid = wx.wxFlexGridSizer(0,2,4,8)
 	local color
 	local colorB = wx.wxButton(dlg,wx.wxID_ANY,"Keep")
@@ -1143,8 +1169,8 @@ end
 -- The preferences dialog, opened on the page named page (default the first). Returns the pages (while open, for
 -- scripts: preferencesPages)
 local function preferences(page)
-	local dlg = wx.wxDialog(frame,wx.wxID_ANY,"Preferences",wx.wxDefaultPosition,wx.wxDefaultSize,
-		wx.wxDEFAULT_DIALOG_STYLE + wx.wxRESIZE_BORDER)
+	local dlg = setAppIcon(wx.wxDialog(frame,wx.wxID_ANY,"Preferences",wx.wxDefaultPosition,wx.wxDefaultSize,
+		wx.wxDEFAULT_DIALOG_STYLE + wx.wxRESIZE_BORDER))
 	local book = wx.wxNotebook(dlg,wx.wxID_ANY)
 	local pages = {colorsPage(book),netStylesPage(book),netsPage(book)}
 	for i,p in ipairs(pages) do
@@ -1447,7 +1473,7 @@ end
 
 function build()
 	wx.wxInitAllImageHandlers()
-	frame = wx.wxFrame(wx.NULL,wx.wxID_ANY,"rigeda",wx.wxDefaultPosition,wx.wxSize(1200,800))
+	frame = setAppIcon(wx.wxFrame(wx.NULL,wx.wxID_ANY,"rigeda",wx.wxDefaultPosition,wx.wxSize(1200,800)))
 	makeTerminal()
 	buildMenus()
 

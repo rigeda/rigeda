@@ -205,8 +205,9 @@ src/rigeda.lua           core API (require("rigeda"))
 src/rigeda/              core modules; wxgui.lua is the main window
 plugins/<name>/init.lua  plugins
 libs/basic               the basic library
-src/rigeda/images/       toolbar icons (16 px, from the lua-gl Demo and LuaAMS)
-tools/                   makebasic.lua (makes libs/basic), symbols.lua (drawings from a short description)
+src/rigeda/images/       toolbar icons (16 px, from the lua-gl Demo and LuaAMS); appicon*.png and .ico, the app icon
+tools/                   makebasic.lua (makes libs/basic), symbols.lua (drawings from a short description),
+                         appicon.lua (draws the app icon: run with wxLua)
 test/                    tests and the test library
 doc/Plan.md              the plan
 ```
