@@ -372,6 +372,13 @@ test("API help",function()
 	scan(files.abs("../plugins"))
 	eq(#unlisted,0,"every event sent is in the events list: "..table.concat(unlisted,", "))
 	check(H.text("events"):find("simulationDone(schematic, results)",1,true),"help(\"events\")")
+	local pe = H.text("projectOpened")
+	check(pe:find("^event projectOpened%(project%)") and pe:find("rigeda.events.subscribe(\"projectOpened\", "
+		.."function(project) ... end, <owner>)",1,true),"help for one event: "..pe)
+	check(H.text("editorMode"):find("function(mode, detail)",1,true),"an event's optional arguments in the listener")
+	local msg = H.text("message")
+	check(msg:find("rigeda.gui.message(text)",1,true) and msg:find("event message(level, text)",1,true),
+		"a name that is a function and an event shows both")
 end)
 
 test("events",function()

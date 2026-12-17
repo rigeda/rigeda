@@ -3,7 +3,7 @@
 --
 --   help.text([x])            the help as text: x = a function, a name ("Schematic:place", "place", "rigeda.jobs.start"),
 --                             a module, class or plugin (its table or its name: "jobs", "Schematic", "waves", "canvas"),
---                             "events", or nothing (what there is)
+--                             an event ("projectOpened"), "events", or nothing (what there is)
 --   help.find(text)           the functions whose name or description has the text (any case), as text
 --   help.catalog()            {entries = {...}, byName = {}, byFunc = {}, groups = {...}}: the functions of rigeda, its
 --                             modules and classes, the loaded plugins and the canvas (lua-gl). An entry: {name =,
@@ -359,8 +359,8 @@ end
 
 local function overview(cat)
 	local t = {"rigeda's API. help(x): x = a function, a name (\"Schematic:place\", \"place\"), a module, class or",
-		"plugin (\"jobs\", \"Schematic\", \"waves\", \"canvas\") or \"events\". find(\"text\") searches the names and",
-		"descriptions.",""}
+		"plugin (\"jobs\", \"Schematic\", \"waves\", \"canvas\"), an event (\"projectOpened\") or \"events\" (all of",
+		"them). find(\"text\") searches the names and descriptions.",""}
 	local kinds = {{"core","The core"},{"module","Modules"},{"class","Classes (rigeda.<Class>)"},{"plugin","Plugins"},
 		{"canvas","The canvas (lua-gl)"}}
 	for _,k in ipairs(kinds) do
@@ -383,6 +383,22 @@ local function eventsText()
 		t[#t + 1] = "  "..e.name.."("..e.args..")"..(e.doc ~= "" and ("  "..e.doc) or "")
 	end
 	return table.concat(t,"\n")
+end
+
+-- One event: its arguments, what it means and how to listen to it
+local function eventText(e)
+	local args = e.args:gsub("[%[%]]","")
+	local t = {"event "..e.name.."("..e.args..")"}
+	if e.doc ~= "" then t[#t + 1] = "  "..e.doc end
+	t[#t + 1] = "  rigeda.events.subscribe(\""..e.name.."\", function("..args..") ... end, <owner>)"
+	t[#t + 1] = "  (the list of events: help(\"events\"))"
+	return table.concat(t,"\n")
+end
+
+local function findEvent(name)
+	for _,e in ipairs(events()) do
+		if e.name == name then return e end
+	end
 end
 
 local function findGroup(cat,x)
@@ -412,18 +428,22 @@ function text(x)
 	if e then return entryText(e) end
 	local g = findGroup(cat,x)
 	if g then return groupText(g) end
+	local ev = findEvent(x)
 	-- the last part of the name
 	local short = x:match("[%w_]+$") or x
 	local hits = {}
 	for _,en in ipairs(cat.entries) do
 		if en.short == short then hits[#hits + 1] = en end
 	end
-	if #hits == 1 then return entryText(hits[1]) end
+	local evText = ev and eventText(ev)
+	if #hits == 1 then return entryText(hits[1])..(evText and ("\n\n"..evText) or "") end
 	if #hits > 1 then
 		local t = {#hits.." functions are called "..short..":"}
 		for _,h in ipairs(hits) do t[#t + 1] = "  "..listLine(h,118) end
+		if evText then t[#t + 1] = "" t[#t + 1] = evText end
 		return table.concat(t,"\n")
 	end
+	if evText then return evText end
 	return "Nothing is called "..x..". find(\""..x.."\") searches the descriptions too"
 end
 

@@ -2,15 +2,19 @@
 -- A listener that errors is reported and the other listeners still run.
 --
 -- Events sent by the core (arguments after the name):
---   projectOpened(project)               projectClosed(project)
---   schematicOpened(schematic)           schematicClosed(schematic)        saved(schematic)
+--   projectOpened(project)               a project was opened (it is rigeda.project())
+--   projectClosed(project)               the project was closed (before another opens)
+--   schematicOpened(schematic)           a schematic or drawing was opened on the canvas
+--   schematicClosed(schematic)           the open schematic or drawing was closed
 --   saving(schematic)                    before the file is written (schematic.modified is the new date)
---   placed(schematic, instance)          deleted(schematic, instance)
+--   saved(schematic)                     the file was written
+--   placed(schematic, instance)          an instance was placed (pasted ones too: a third argument {pasted = true})
+--   deleted(schematic, instance)         an instance was deleted
 --   schematicChanged(schematic)          after any change that can be undone, and after undo and redo
 --   canvasReset(cnvobj)                  the canvas was erased and set up again
---   selectionChanged(schematic, selection)   (the editor)
---   propertyChanged(instance, name, old, new)
---   contextMenu(instance, items)         items can be changed: added, removed, reordered
+--   selectionChanged(schematic, selection)   the editor's selection changed (editor.selection's items)
+--   propertyChanged(instance, name, old, new)   a property of an instance changed (name "ref" for the reference)
+--   contextMenu(instance, items)         its right click menu is made: items can be added, removed, reordered
 --   message(level, text)                 level: "info", "warning", "error"
 --   propertyTextsChanged(instance)       an instance's property texts were added, removed or changed
 --   netsComputed(schematic, nets, buses) the nets were worked out again (libraries name ground nets here)
