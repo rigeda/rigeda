@@ -29,6 +29,9 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
+* 2026-12-17: API help from the source (`src/rigeda/help.lua`): help() and find() in the Lua terminal, a
+  description for every public function (rigeda, its plugins, switchcap, lua-gl's canvas) and every event in the
+  events list (tested); the API reference on the website (`tools/apidoc.lua`, https://rigeda.org/docs/API_reference.html).
 * 2026-12-17: the log panel under the drawing (rigeda.log: `src/rigeda/log.lua`): rigeda's log, print and the
   simulators' output (program jobs follow an output file: ngspice's log streams in), level filter, find, the level
   recorded (saved), clear, copy, save; rigeda.log is written at once (it was buffered on Windows).

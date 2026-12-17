@@ -404,6 +404,14 @@ rectangles, junctions (dots, squares or none), the side panel and the Lua termin
 
 ## Use the API (Lua terminal or plugins)
 
+**Find a function:** in the Lua terminal (Ctrl+T), `help()` lists the modules, classes, plugins and the canvas;
+`help("Schematic:place")` (or `help("place")`, or `help(rigeda.Schematic.place)`) shows a function's parameters, what
+it does and its file and line; `help("jobs")` or `help(rigeda.jobs)` a module and its functions; `help("events")` the
+events; `find("net")` every function whose name or description has "net". The text is the comment above each
+function in the source (`rigeda.help`), so it is the running code's own, plugins included. The same text is on the
+website as the [API reference](https://rigeda.org/docs/API_reference.html) (made by `tools/apidoc.lua`). A function you
+add is in help when it has a comment above it; the tests check that every function has one.
+
 ```lua
 prj = rigeda.openProject("C:/work/amp")
 prj:addLibrary{name = "basic", path = "C:/libs/basic", pathMode = "relative", componentMode = "embedded"}
@@ -427,7 +435,7 @@ rigeda.Instance.hello = function(inst) return "I am "..inst.ref end   -- plugins
 
 | File | What it is |
 |---|---|
-| `test/run.lua` | all the automatic tests: 62 groups, about 1170 checks, headless (no window) |
+| `test/run.lua` | all the automatic tests: 63 groups, about 1180 checks, headless (no window) |
 | `test/checkglobals.lua` | finds globals in the modules that would be nil when they run |
 | `test/libs/basic` | the small library the tests use (made by `test/makelib.lua`) |
 | `test/projects/RLC` | a project to open by hand: a series RLC circuit with a step input |
@@ -440,7 +448,7 @@ The switchcap plugin has its own tests in its repository (`switchcap/rigeda/test
 1. Open a terminal in the `test` folder.
 2. Run `lua run.lua`. It takes about 10 seconds. Each group prints its name (`== netlister: hierarchy`); a check
    that fails prints `FAIL [group] what was checked (got ..., expected ...)` and the line in `run.lua`. The last
-   line is the count: `1170 passed, 0 failed`.
+   line is the count: `1184 passed, 0 failed`.
 3. Run `lua checkglobals.lua`: it should print `0 problem(s)`. (It uses the `luac` next to `lua`; give another as
    its argument.)
 4. Go back to the rigeda folder and run `luacheck src plugins tools test`: it should print `0 warnings / 0 errors`.
@@ -454,7 +462,7 @@ What they need:
 
 ### What they cover
 
-* **Core:** net names, files, data, the configuration, plugins and their reload, background jobs, the log, events,
+* **Core:** net names, files, data, the configuration, plugins and their reload, background jobs, the log, API help, events,
   projects, schematics, hierarchy, undo, placement, library updates, labels and ports, buses, net styles,
   copy and paste, instance texts, library code, the paper and printing to scale.
 * **Editing with the mouse:** the editor, dragging wires, moving, the selection rectangle, clicks down the group
@@ -498,7 +506,8 @@ src/rigeda/              core modules; wxgui.lua is the main window, jobs.lua th
 plugins/<name>/init.lua  plugins
 libs/basic, libs/sheets  the libraries
 src/rigeda/images/       toolbar icons; appicon*.png and .ico, the app icon
-tools/                   makebasic.lua, makesheets.lua, symbols.lua (drawings from a short description), appicon.lua
+tools/                   makebasic.lua, makesheets.lua, symbols.lua (drawings from a short description), appicon.lua,
+                         apidoc.lua (the website's API reference pages)
 test/                    tests, the test library, test projects (test/projects/RLC)
 doc/Plan.md              the plan
 doc/Tasks.md             the task stack (what is next)
