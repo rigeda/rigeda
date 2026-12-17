@@ -402,13 +402,72 @@ sch:save()
 rigeda.Instance.hello = function(inst) return "I am "..inst.ref end   -- plugins extend the classes directly
 ```
 
-## Run the tests
+## Tests
 
-1. `cd test`
-2. `lua run.lua`: the headless tests.
-3. `lua checkglobals.lua [luac]`: globals that would be nil inside the modules.
-4. `lua makelib.lua`: remakes the test library `test/libs/basic` (only when it changes).
-5. `cd ..`, then `luacheck src plugins tools test`: lint with `.luacheckrc`.
+### Where they are
+
+| File | What it is |
+|---|---|
+| `test/run.lua` | all the automatic tests: 61 groups, about 1150 checks, headless (no window) |
+| `test/checkglobals.lua` | finds globals in the modules that would be nil when they run |
+| `test/libs/basic` | the small library the tests use (made by `test/makelib.lua`) |
+| `test/projects/RLC` | a project to open by hand: a series RLC circuit with a step input |
+| `test/out` | where the tests write their projects; deleted at the start of every run |
+
+The switchcap plugin has its own tests in its repository (`switchcap/rigeda/test.lua`).
+
+### Run them
+
+1. Open a terminal in the `test` folder.
+2. Run `lua run.lua`. It takes about 10 seconds. Each group prints its name (`== netlister: hierarchy`); a check
+   that fails prints `FAIL [group] what was checked (got ..., expected ...)` and the line in `run.lua`. The last
+   line is the count: `1147 passed, 0 failed`.
+3. Run `lua checkglobals.lua`: it should print `0 problem(s)`. (It uses the `luac` next to `lua`; give another as
+   its argument.)
+4. Go back to the rigeda folder and run `luacheck src plugins tools test`: it should print `0 warnings / 0 errors`.
+
+What they need:
+
+* the same modules as rigeda (no wx: the tests use lua-gl's headless backend);
+* **Lanes**, for the background jobs group;
+* **ngspice**, for the real simulation in the ngspice group: set the environment variable `NGSPICE` to
+  `ngspice_con` (else that part is skipped with a message).
+
+### What they cover
+
+* **Core:** net names, files, data, the configuration, plugins and their reload, background jobs, events,
+  projects, schematics, hierarchy, undo, placement, library updates, labels and ports, buses, net styles,
+  copy and paste, instance texts, library code, the paper and printing to scale.
+* **Editing with the mouse:** the editor, dragging wires, moving, the selection rectangle, clicks down the group
+  tree, panning, pin graphics, the wire routers and blocking rectangles.
+* **Libraries:** the basic and sheets libraries, a library opened as a project, symbols made from a schematic's
+  ports.
+* **Plugins:** the project manager (its functions, the application's libraries, component settings), properties,
+  the netlister (templates, ngspice, buses, transistors, hierarchy, bus ports, arrays), ngspice, the waveforms
+  plot, the MCP server.
+
+### Add a test
+
+1. Open `test/run.lua` and add a group before the last lines (the count):
+   ```lua
+   test("my feature", function()
+       stdProject()                                         -- the test project, with the shipped basic library as std
+       local sch = freshSchematic("myfeature")              -- a new, empty schematic in it
+       local r = assert(sch:place("std", "R", nil, 0, 0))
+       eq(r.ref, "R?", "a placed part gets the reference R?")   -- got, expected, what is checked
+       check(#sch:instances() == 1, "the part is in the schematic") -- true, what is checked
+       sch.dirty = false                                    -- not saved: no question at the end
+   end)
+   ```
+2. `check(condition, text)` and `eq(got, expected, text)` count a check; the text says what is checked. An error in
+   the group is reported as `ERROR` and the next group runs.
+3. Helpers in the file (they are local: use them in groups after the line that defines them):
+   `stdProject()` (the test project with the shipped basic library as `std`), `freshSchematic(name)` (a new
+   schematic in it), `loadPhase3Plugins()` (the properties, project manager and netlister plugins),
+   `builder(sch, lib)` (place, label and ground parts in a few calls). Look at a group near yours.
+4. Groups run in order and some use what an earlier group made (the project in `test/out`): add yours after them.
+   (The test library `basic` is bare: its parts get no `R?` reference; `std` is the real basic library.)
+5. Run `lua run.lua`, then `luacheck` as above.
 
 ## Layout
 
