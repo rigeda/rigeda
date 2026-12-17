@@ -186,6 +186,66 @@ test("plugins",function()
 	check(#messages >= 6,"failures reported as messages")
 end)
 
+-- Bodies of background jobs: Lua source, run in a thread with (progress, args...)
+local jobSquare = [[
+local progress,list = ...
+local out = {}
+for i,v in ipairs(list) do
+	progress("item "..i)
+	out[i] = v*v
+end
+return out,#list
+]]
+local jobFail = [[
+local progress = ...
+progress("starting")
+error("broken on purpose",0)
+]]
+local jobLong = [[
+local progress = ...
+local t0 = os.clock()
+while os.clock() - t0 < 20 do
+	progress("working")
+end
+return "not stopped"
+]]
+
+test("background jobs",function()
+	local jobs = rigeda.jobs
+	check(jobs.threads(),"Lanes is there: jobs run in threads")
+	local seen,done = {},nil
+	rigeda.events.subscribe("jobProgress",function(_,text) seen[#seen + 1] = text end,"jobtest")
+	local job = assert(jobs.start{name = "squares",body = jobSquare,args = {{1,2,3}},
+		onDone = function(_,ok,out,n) done = {ok,out,n} end})
+	eq(job.state,"running","a job runs")
+	check(jobs.wait(job,10),"it ends")
+	eq(job.state,"done","done")
+	check(done and done[1] and done[2][3] == 9 and done[3] == 3,"its results come to onDone")
+	check(#seen >= 1 and seen[#seen] == "item 3","its progress comes as events")
+	local bad
+	local j2 = assert(jobs.start{name = "fails",body = jobFail,onDone = function(_,ok,msg) bad = {ok,msg} end})
+	jobs.wait(j2,10)
+	eq(j2.state,"error","an error ends the job")
+	check(bad and bad[1] == false and tostring(bad[2]):find("broken on purpose",1,true),"the error comes to onDone")
+	local stopped
+	local j3 = assert(jobs.start{name = "long",key = "long",body = jobLong,
+		onDone = function(_,ok,msg) stopped = {ok,msg} end})
+	check(not jobs.start{name = "long",key = "long",body = jobLong},"one running job per key")
+	j3:stop()
+	check(jobs.wait(j3,10),"a stopped job ends")
+	eq(j3.state,"stopped","its state is stopped")
+	check(stopped and stopped[1] == false and stopped[2] == "stopped","onDone hears it was stopped")
+	eq(#jobs.running(),0,"nothing runs")
+	-- a program (no wx here: it runs at once)
+	local lua = arg[-1] or "lua"
+	local pdone
+	local j4 = assert(jobs.process{name = "program",command = '"'..lua..'" -e "os.exit(0)"',
+		onDone = function(_,ok) pdone = ok end})
+	jobs.wait(j4,10)
+	check(pdone == true and j4.state == "done","a program job")
+	rigeda.events.unsubscribeOwner("jobtest")
+end)
+
 test("events",function()
 	local got = {}
 	rigeda.events.subscribe("x",function() error("bad listener") end,"badplugin")

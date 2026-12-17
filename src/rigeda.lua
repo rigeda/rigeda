@@ -10,7 +10,7 @@
 --   rigeda.Project, Library, Component, Representation, Schematic, Instance, Port, Net
 --                                           the classes: every object finds the keys of its class table, so a
 --                                           plugin adds methods by adding keys (rigeda.Port.type = function...)
---   rigeda.events, rigeda.plugins, rigeda.gui, rigeda.files, rigeda.data
+--   rigeda.events, rigeda.plugins, rigeda.gui, rigeda.jobs (background work), rigeda.files, rigeda.data
 --   rigeda.canvas                           the lua-gl canvas (made by the GUI, or headless by newCanvas)
 --   rigeda.report(level, text)              a message for the user (and the log)
 --   rigeda.trustLibrary(lib), rigeda.trust(folder), rigeda.trustAsker   whether a library's code (library.lua) runs
@@ -57,6 +57,7 @@ netnames = require("rigeda.netnames")
 events = require("rigeda.events")
 plugins = require("rigeda.plugins")
 gui = require("rigeda.gui")
+jobs = require("rigeda.jobs")
 settings = require("rigeda.settings")
 local projectM = require("rigeda.project")
 local schematicM = require("rigeda.schematic")

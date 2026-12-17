@@ -1554,8 +1554,9 @@ function build()
 	setBlockingVisible(cnvobj.viewOptions.showBlockingRect and true or false)
 	setPortsVisible((R.config.ports or {}).visible and true or false)
 
-	statusBar = frame:CreateStatusBar(2)
-	frame:SetStatusWidths({-1,300})
+	-- the message, the mouse position, the background jobs (shown while one runs)
+	statusBar = frame:CreateStatusBar(3)
+	frame:SetStatusWidths({-1,300,0})
 
 	-- Clicking the canvas gives it the keyboard
 	R.addCanvasHook("MOUSECLICKPRE",function()
@@ -1668,9 +1669,53 @@ function build()
 		message = function(text) statusBar:SetStatusText(text,0) end,
 	}
 
-	-- Mouse position and title
+	-- Background jobs (rigeda.jobs): their progress in the status bar, Tools > Stop to end them
+	local jobsShown = false
+	local function showJobs()
+		local list = R.jobs.running()
+		if #list == 0 then
+			if jobsShown then
+				frame:SetStatusWidths({-1,300,0})
+				statusBar:SetStatusText("",2)
+				jobsShown = false
+			end
+			return
+		end
+		local parts = {}
+		for _,j in ipairs(list) do
+			local secs = math.floor(R.jobs.now() - j.started)
+			parts[#parts + 1] = j.name..(j.text ~= "" and (": "..j.text) or "").." ("..secs.." s)"
+		end
+		if not jobsShown then
+			frame:SetStatusWidths({-1,300,420})
+			jobsShown = true
+		end
+		statusBar:SetStatusText(table.concat(parts,"; ").."   Tools > Stop",2)
+	end
+	R.events.subscribe("jobStarted",showJobs,"wxgui")
+	R.events.subscribe("jobDone",function(job)
+		if job.state == "stopped" then
+			R.report("info",job.name.." stopped")
+		end
+		showJobs()
+	end,"wxgui")
+	addMenuItem(menuNamed("&Tools"),"&Stop background jobs (simulations)",function()
+		local list = R.jobs.running()
+		if #list == 0 then
+			R.report("info","Nothing runs in the background")
+		end
+		R.jobs.stopAll()
+	end)
+
+	-- Mouse position and title; the background jobs
 	local timer = wx.wxTimer(frame)
+	local lastJobs = 0
 	frame:Connect(wx.wxEVT_TIMER,function()
+		R.jobs.poll()
+		if R.jobs.now() - lastJobs > 0.5 then
+			lastJobs = R.jobs.now()
+			showJobs()
+		end
 		local x,y = cnvobj:sCoor2dCoor(cnvobj:getMouseOnCanvas())
 		local px,py = paper.toPaper(R.schematic(),x,y)
 		local unitMM,unit = rulerUnit()
@@ -1687,6 +1732,7 @@ function build()
 			return
 		end
 		timer:Stop()
+		R.jobs.stopAll()
 		R.events.emit("appClosing")
 		pluginmanager.close()
 		termFrame:Destroy()
