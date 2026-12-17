@@ -2206,6 +2206,104 @@ test("properties: nets",function()
 	sch.dirty = false
 end)
 
+test("mcp server",function()
+	loadPhase3Plugins()
+	stdProject()
+	local json = require("dkjson")
+	local M = dofile("../plugins/mcpserver/init.lua")
+	M.noAutoStart = true
+	local TOKEN,ADMIN = string.rep("a",32),string.rep("b",32)
+	M.init(rigeda,{token = TOKEN,adminToken = ADMIN,port = 0})
+	local nextId = 0
+	local function rpc(method,params,admin)
+		nextId = nextId + 1
+		local out = M.handle(json.encode({jsonrpc = "2.0",id = nextId,method = method,params = params}),admin)
+		return json.decode(out)
+	end
+	local function call(name,args,admin)
+		local r = rpc("tools/call",{name = name,arguments = args},admin)
+		return r.result,r.error
+	end
+	local function textOf(res) return res and res.content and res.content[1] and res.content[1].text or "" end
+	local init = rpc("initialize",{protocolVersion = "2025-06-18",capabilities = {},clientInfo = {name = "t"}})
+	eq(init.result.protocolVersion,"2025-06-18","initialize: the protocol version")
+	eq(init.result.serverInfo.name,"rigeda","initialize: the server")
+	eq(M.handle(json.encode({jsonrpc = "2.0",method = "notifications/initialized"})),nil,"a notification: no answer")
+	eq(rpc("nosuch").error.code,-32601,"an unknown method")
+	local function names(admin)
+		local t = {}
+		for _,x in ipairs(rpc("tools/list",nil,admin).result.tools) do t[x.name] = true end
+		return t
+	end
+	check(names().place and not names().run_lua,"the editing tools, without run_lua")
+	check(names(true).run_lua,"run_lua with the admin token")
+	-- editing through the tools
+	local sch = freshSchematic("mcp1")
+	local res = call("place",{library = "std",component = "R",x = 100,y = 200,ref = "R1",properties = {VALUE = "2k"}})
+	check(res and not res.isError,"place: "..textOf(res))
+	local placed = json.decode(textOf(res))
+	eq(placed.ref,"R1","placed with its reference")
+	eq(placed.properties.VALUE,"2k","and its properties")
+	local p1,p2 = placed.pins[1],placed.pins[2]
+	check(p1.x and p2.x,"its pins' positions")
+	res = call("place",{library = "std",component = "GND",x = p2.x,y = p2.y - 60})
+	local g = json.decode(textOf(res))
+	call("wire",{points = {p2.x,p2.y,g.pins[1].x,g.pins[1].y}})
+	call("wire",{points = {p1.x,p1.y,p1.x,p1.y + 40}})
+	res = call("label",{name = "IN",x = p1.x,y = p1.y + 40})
+	check(res and not res.isError,"label: "..textOf(res))
+	local got = json.decode(textOf(call("get_schematic",{})))
+	local netNames = {}
+	for _,n in ipairs(got.nets) do netNames[n.name] = table.concat(n.pins,",") end
+	check(netNames.IN and netNames.IN:find("R1.1",1,true),"get_schematic: the net IN at R1.1")
+	check(textOf(call("netlist",{})):find("R1 IN 0 2k",1,true),"netlist through the tool")
+	-- one undo step per call
+	call("set_property",{ref = "R1",name = "VALUE",value = "5k"})
+	eq(sch:instance("R1").properties.VALUE,"5k","set_property")
+	call("undo",{})
+	eq(sch:instance("R1").properties.VALUE,"2k","undo takes the call back")
+	res = call("turn",{ref = "R1",how = "rotate"})
+	check(res and not res.isError,"turn: "..textOf(res))
+	res = call("delete",{ref = "nosuch"})
+	check(res.isError and textOf(res):find("No instance nosuch",1,true),"a tool error is a result with isError")
+	-- run_lua: only with the admin token
+	local _,err = call("run_lua",{code = "return 1+1"})
+	check(err and err.message:find("admin token",1,true),"run_lua needs the admin token")
+	res = call("run_lua",{code = "print('hi') return 1+1"},true)
+	eq(textOf(res),"hi\n2","run_lua prints and returns")
+	-- over HTTP
+	local socket = require("socket")
+	assert(M.start(0))
+	local port = M.url():match(":(%d+)/")
+	local function http(body,token,path)
+		local c = assert(socket.connect("127.0.0.1",tonumber(port)))
+		c:send("POST "..(path or "/mcp").." HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"..
+			(token and ("Authorization: Bearer "..token.."\r\n") or "").."Content-Length: "..#body.."\r\n\r\n"..body)
+		c:settimeout(0)
+		local got = ""
+		for _ = 1,200 do
+			M.poll()
+			local d,e,part = c:receive("*a")
+			got = got..(d or part or "")
+			if e == "closed" or d then break end
+			socket.sleep(0.01)
+		end
+		c:close()
+		return tonumber(got:match("^HTTP/1%.1 (%d+)")),got:match("\r\n\r\n(.*)$")
+	end
+	local ping = json.encode({jsonrpc = "2.0",id = 7,method = "ping"})
+	local code,body = http(ping,TOKEN)
+	eq(code,200,"HTTP: answered")
+	eq(json.decode(body).id,7,"HTTP: the JSON-RPC answer")
+	eq((http(ping)),401,"HTTP: no token, refused")
+	eq((http(ping,"wrong")),401,"HTTP: a wrong token, refused")
+	eq((http(ping,TOKEN,"/other")),404,"HTTP: another path")
+	eq((http(json.encode({jsonrpc = "2.0",method = "notifications/initialized"}),TOKEN)),202,"HTTP: a notification")
+	M.stop()
+	check(not M.running(),"stopped")
+	sch.dirty = false
+end)
+
 test("sheets library",function()
 	local _,PMG,NL = loadPhase3Plugins()
 	local prj = stdProject()
