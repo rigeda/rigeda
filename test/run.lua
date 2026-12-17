@@ -1664,6 +1664,40 @@ test("plugin manager",function()
 	rigeda.config = rigeda.settings.load()
 end)
 
+test("application libraries (project manager)",function()
+	local _,PMG = loadPhase3Plugins({libraries = {}})
+	rigeda.closeProject()
+	local keepUser = rigeda.config._USERFILE
+	local udir = OUT.."/applibuser"
+	files.removeTree(udir)
+	rigeda.config._USERFILE = udir.."/config.lua"
+	files.removeTree(OFFERED)
+	assert(files.copyTree(STDLIB,OFFERED))
+	-- without a project
+	check(PMG.addAppLibrary("mine",OFFERED),"a library added without a project")
+	local libNames = {}
+	for _,l in ipairs(PMG.libraries()) do libNames[#libNames + 1] = l.name end
+	eq(table.concat(libNames,","),"mine","it is offered (no project)")
+	check(#PMG.components("mine") > 0,"its components")
+	local saved = rigeda.data.load(rigeda.config._USERFILE)
+	local entry
+	for _,e in ipairs(saved and saved.plugins or {}) do if e.name == "projectmanager" then entry = e end end
+	check(entry and entry.settings.libraries[1].name == "mine","saved in the user configuration")
+	check(not PMG.addAppLibrary("mine",STDLIB),"a name once")
+	check(not PMG.addAppLibrary("other",OFFERED),"a folder once")
+	check(not PMG.addAppLibrary("none",OUT.."/no such folder"),"a folder that is not there is refused")
+	-- with a project: offered there too
+	stdProject()
+	local offered
+	for _,l in ipairs(PMG.libraries()) do if l.name == "mine" then offered = not l.inProject end end
+	check(offered,"offered in a project")
+	check(PMG.removeAppLibrary("mine") and not PMG.appLibrary("mine"),"removed")
+	saved = rigeda.data.load(rigeda.config._USERFILE)
+	for _,e in ipairs(saved.plugins) do if e.name == "projectmanager" then entry = e end end
+	eq(#entry.settings.libraries,0,"and saved")
+	rigeda.config._USERFILE = keepUser
+end)
+
 test("project manager functions",function()
 	local _,PMG = loadPhase3Plugins()
 	stdProject()

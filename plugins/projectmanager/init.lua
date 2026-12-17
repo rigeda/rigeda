@@ -7,8 +7,9 @@
 --    project); the project's components (its schematics and blocks) and their representations: open a
 --    schematic, or open a drawing (a symbol) to edit it with the drawing tools of the main window.
 --  * The libraries of the project, with how they are kept (linked or embedded, relative or absolute path): add,
---    change, remove. The libraries of the settings that the project does not have yet are offered: placing from one
---    adds it to the project.
+--    change, remove. The libraries of the settings (the application's libraries, there without a project too) that
+--    the project does not have yet are offered: placing from one adds it to the project. Add library without a
+--    project adds to the application's libraries; with a project it asks which (right click: remove from them).
 --  * Search, a preview of the selected component (property texts with the default values), its pins and properties
 --    (what its library's code says), Place.
 --  * Numbering, a convenience (the user normally gives references): Tools > Annotate gives the instances without a
@@ -25,6 +26,10 @@
 --   components(libName)              the components of one of them
 --   component(libName, compName)
 --   addToProject(libName)            add an offered library to the project (and save the project)
+--   addAppLibrary(libName, path)     add a library to the application's libraries (the settings; saved in the user
+--                                    configuration): offered in every project, and without one
+--   removeAppLibrary(libName)        take it out of them (its folder stays)
+--   appLibrary(libName)              its settings entry {name=, path=}, or nil
 --   place(libName, compName[, rep])  place interactively (adds an offered library first)
 --   newSchematic(name), newComponent(libName, name[, spec]), addSymbol(compName)   (project components)
 --   annotate(sch[, opts])            references for the instances without a number; opts.all renumbers all, opts.only
@@ -63,6 +68,57 @@ function P.libraries()
 		end
 	end
 	return out
+end
+
+-- The application's libraries: the settings' list (the plugin's entry in the configuration, saved in the user file)
+function P.appLibrary(lname)
+	for _,spec in ipairs(settings.libraries or {}) do
+		if spec.name == lname then return spec end
+	end
+end
+
+local function saveSettings()
+	-- the settings table is the configuration entry's (an entry without settings gets this one)
+	for _,e in ipairs(R.config.plugins or {}) do
+		if e.name == name and e.settings ~= settings then e.settings = settings end
+	end
+	return R.saveUserConfig({"plugins"})
+end
+
+function P.addAppLibrary(lname,path)
+	lname = tostring(lname or ""):match("^%s*(.-)%s*$")
+	if lname == "" then return nil,"A library needs a name" end
+	if not path or not R.files.isDir(path) then return nil,"No folder "..tostring(path) end
+	path = R.files.norm(R.files.abs(path))
+	for _,spec in ipairs(settings.libraries or {}) do
+		if spec.name == lname then return nil,"The application has a library named "..lname.." already" end
+		if R.resolvePath(spec.path):lower() == path:lower() then
+			return nil,"The application has this folder already, as the library "..spec.name
+		end
+	end
+	settings.libraries = settings.libraries or {}
+	table.insert(settings.libraries,{name = lname,path = path})
+	local ok,msg = saveSettings()
+	if not ok then
+		table.remove(settings.libraries)
+		return nil,msg
+	end
+	return true
+end
+
+function P.removeAppLibrary(lname)
+	for i,spec in ipairs(settings.libraries or {}) do
+		if spec.name == lname then
+			table.remove(settings.libraries,i)
+			local ok,msg = saveSettings()
+			if not ok then
+				table.insert(settings.libraries,i,spec)
+				return nil,msg
+			end
+			return true
+		end
+	end
+	return nil,"The application has no library named "..tostring(lname)
 end
 
 -- The libraries the project links its components from: those of the project (not the project itself) that are linked.
@@ -742,13 +798,27 @@ local function buildWindow()
 			result(R.openProject(l.path))
 		end
 	end
+	-- Add a library: to the project, or to the application's libraries (offered in every project, and without one)
 	local function addLibrary()
 		local prj = R.project()
-		if not prj then return result(nil,"Open a project first") end
 		local f = chooseFolder("Library folder")
 		if not f then return end
 		local n = wx.wxGetTextFromUser("Library name","Add library",R.files.name(f),frame)
 		if n == "" then return end
+		local toApp = not prj
+		if prj then
+			local w = wx.wxGetSingleChoice("Add the library "..n.." to","Add library",
+				{"this project","the application's libraries (offered in every project)"},frame)
+			if w == "" then return end
+			toApp = w ~= "this project"
+		end
+		if toApp then
+			if result(P.addAppLibrary(n,f)) then
+				R.report("info","The library "..n.." is one of the application's libraries now")
+				fill()
+			end
+			return
+		end
 		local pm = wx.wxGetSingleChoice("Store the library path","Add library",{"relative","absolute"},frame)
 		if pm == "" then return end
 		local cm = wx.wxGetSingleChoice("Components of this library are","Add library",{"linked","embedded"},frame)
@@ -821,8 +891,18 @@ local function buildWindow()
 						fill()
 					end
 				end)
-			else
+			elseif prj then
 				item("Add to the project",function() result(P.addToProject(d.lib.name)) fill() end)
+			end
+			if P.appLibrary(d.lib.name) then
+				item("Remove from the application's libraries",function()
+					local q = "Remove the library "..d.lib.name.." from the application's libraries? (Its folder stays; "..
+						"projects that have it keep it)"
+					if wx.wxMessageBox(q,"Project manager",wx.wxYES_NO,frame) == wx.wxYES then
+						result(P.removeAppLibrary(d.lib.name))
+						fill()
+					end
+				end)
 			end
 		else
 			local defRep = d.comp:defaultRepresentation()
