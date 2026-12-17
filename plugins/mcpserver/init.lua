@@ -318,6 +318,32 @@ local function simulator()
 	return NG
 end
 
+-- The switchcap plugin: named switchcap, or a loaded plugin that has its functions
+local function switchcapPlugin()
+	local SC = R.plugins.get("switchcap")
+	if SC then return SC end
+	for _,p in pairs(R.plugins.loaded or {}) do
+		if type(p) == "table" and type(p.kinds) == "function" and type(p.start) == "function" and
+				type(p.circuit) == "function" then
+			return p
+		end
+	end
+	error("The switchcap plugin is not loaded (Plugins > Plugin manager: add switchcap/rigeda/plugin as switchcap)",0)
+end
+
+-- The results of the last simulation of any simulator (simulationDone)
+local lastResults
+
+-- The answer of a simulation tool: its plots and problems
+local function plotsText(res)
+	local plots = {}
+	for _,pl in ipairs(res.plots) do
+		plots[#plots + 1] = {kind = pl.kind,name = pl.name,points = pl.points,complex = pl.complex or false,
+			signals = array(pl:names())}
+	end
+	return {text{plots = array(plots),problems = array(res.problems or {})}}
+end
+
 tool("simulate","Simulate the open schematic with ngspice (its analyses come from SPICE directive parts, e.g. "..
 	".tran 1u 1m). Returns the plots (kind, points, signal names) and any problems. It runs in the background: "..
 	"rigeda stays usable, and the answer comes when the simulation ends.",{},nil,
@@ -329,23 +355,43 @@ tool("simulate","Simulate the open schematic with ngspice (its analyses come fro
 					reply(nil,table.concat(problems or {},"\n"))
 					return
 				end
-				local plots = {}
-				for _,pl in ipairs(res.plots) do
-					plots[#plots + 1] = {kind = pl.kind,name = pl.name,points = pl.points,complex = pl.complex or false,
-						signals = array(pl:names())}
-				end
-				reply({text{plots = array(plots),problems = array(res.problems)}})
+				reply(plotsText(res))
 			end)
 		end)
 	end)
 
-tool("get_signal","A signal of the last simulation: a net's name (out is v(out)) or a variable (i(v1)), as x,y "..
+tool("simulate_switchcap","Analyse the open switched capacitor schematic (drawn with the switchcap library) with "..
+	"switchcap: the analyses its parts ask for, SCAC (AC response) and/or SCTRAN (transient, VIN's TRAN waveform). "..
+	"Returns the plots (kind, points, signal names) for get_signal. It runs in the background: rigeda stays usable, "..
+	"and the answer comes when it ends.",
+	{analysis = str("ac or tran: only that one (default: every analysis the schematic has)")},nil,
+	function(a)
+		local SC = switchcapPlugin()
+		local kind = a.analysis
+		if kind ~= nil and kind ~= "ac" and kind ~= "tran" then error("analysis is ac or tran",0) end
+		return P.later(function(reply)
+			SC.start(kind,nil,function(res,problems)
+				if not res then
+					reply(nil,table.concat(problems or {},"\n"))
+					return
+				end
+				reply(plotsText(res))
+			end)
+		end)
+	end)
+
+tool("get_signal","A signal of the last simulation (ngspice or switchcap): a net's name (out is v(out)) or a "..
+	"variable (i(v1)), as x,y "..
 	"pairs thinned to at most maxPoints (AC: magnitude in dB and phase in degrees).",
 	{name = str("Net or variable name"),plot = str("tran, ac, dc, op ... (default: the last plot)"),
 	 maxPoints = {type = "integer",description = "At most this many points (default 200)"}},{"name"},
 	function(a)
-		local res = simulator().last
-		if not res then error("No simulation yet: call simulate",0) end
+		local res = lastResults
+		if not res then
+			local NG = R.plugins.get("ngspice")
+			res = NG and NG.last
+		end
+		if not res then error("No simulation yet: call simulate or simulate_switchcap",0) end
 		local pl = res:plot(a.plot)
 		if not pl then error("No "..tostring(a.plot).." plot in the last simulation",0) end
 		local y,x = pl:get(a.name)
@@ -857,6 +903,7 @@ end
 function P.init(rigeda,s)
 	R = rigeda
 	settings = s or {}
+	R.events.subscribe("simulationDone",function(_,res) lastResults = res end,pluginName)
 	-- random tokens, made once and kept in the plugin's settings
 	local made
 	math.randomseed(os.time() + math.floor(os.clock()*1e6))

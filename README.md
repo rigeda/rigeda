@@ -251,8 +251,8 @@ charges, AC and transient. See its `rigeda/README.md`.
 
 1. The mcpserver plugin starts a server on `http://127.0.0.1:8765/mcp` (this computer only) when rigeda starts.
 2. Open Tools > MCP server and copy the `claude mcp add ...` command.
-3. Run the command in a terminal. Claude Code can now open schematics, place parts, wire, label, simulate, read
-   waveforms and take screenshots. Each change is one undo step.
+3. Run the command in a terminal. Claude Code can now open schematics, place parts, wire, label, simulate (ngspice,
+   or switchcap for switched capacitor circuits), read waveforms and take screenshots. Each change is one undo step.
 4. The second command (the admin token) also gives `run_lua`: Lua with the whole API, files included. Use it only
    when you want that.
 
