@@ -28,6 +28,8 @@ local ipairs = ipairs
 local tonumber = tonumber
 local select = select
 local xpcall = xpcall
+local pcall = pcall
+local error = error
 local debug = debug
 local rawget = rawget
 local package = package
@@ -260,8 +262,9 @@ end
 
 -- Apply the configuration colors and text style to a lua-gl canvas. lua-gl resets them when the canvas is erased,
 -- so this is done again after every erase
-function applyColors(cnvobj)
-	local col = config.colors
+-- colors: a colors table to use in place of config.colors
+function applyColors(cnvobj,colors)
+	local col = colors or config.colors
 	local function set(itemType,changes)
 		local attr = {}
 		for k,v in pairs(cnvobj.getDefVisualAttr(itemType)) do
@@ -295,6 +298,26 @@ function applyColors(cnvobj)
 		pm.color = col.port
 		cnvobj.viewOptions.portMarker = pm
 	end
+end
+
+-- Run fn(...) with the canvas in the print colors: the Light scheme (settings.lightColors), or the screen colors
+-- when config.print.colors is "screen". The screen colors come back after. Returns what fn returns; an error in fn
+-- is raised again after the colors are back
+function withPrintColors(cnvobj,fn,...)
+	if (config.print or {}).colors == "screen" then
+		return fn(...)
+	end
+	local light = {}
+	for k,v in pairs(settings.lightColors) do
+		light[k] = v
+	end
+	applyColors(cnvobj,light)
+	local res = table.pack(pcall(fn,...))
+	applyColors(cnvobj)
+	if not res[1] then
+		error(res[2],0)
+	end
+	return table.unpack(res,2,res.n)
 end
 
 -- Hooks of the canvas that stay through resets (lua-gl removes all hooks when the canvas is erased)

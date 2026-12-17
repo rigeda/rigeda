@@ -263,6 +263,24 @@ test("schematic",function()
 	eq(sch.cnvobj.getDefVisualAttr(1).color,col.component,"component color applied after erase")
 	eq(sch.cnvobj.getDefVisualAttr(4).color,col.wire,"wire color applied")
 	eq(sch.cnvobj.getDefVisualAttr(6).size,rigeda.config.text.size,"text size applied")
+	-- printing: the Light colors while printing, the screen colors after (also after an error)
+	local light = rigeda.settings.lightColors
+	local inside
+	local pr = rigeda.withPrintColors(sch.cnvobj,function(a)
+		inside = {sch.cnvobj.getDefVisualAttr(4).color,sch.cnvobj.viewOptions.backgroundColor}
+		return a + 1
+	end,1)
+	eq(pr,2,"withPrintColors returns what the function returns")
+	eq(inside[1],light.wire,"printing: the Light wire color")
+	eq(inside[2],light.background,"printing: a white background")
+	eq(sch.cnvobj.getDefVisualAttr(4).color,col.wire,"the screen wire color after printing")
+	eq(sch.cnvobj.viewOptions.backgroundColor,col.background,"the screen background after printing")
+	check(not pcall(rigeda.withPrintColors,sch.cnvobj,function() error("x") end),"an error goes through")
+	eq(sch.cnvobj.getDefVisualAttr(4).color,col.wire,"the screen colors after an error")
+	rigeda.config.print.colors = "screen"
+	rigeda.withPrintColors(sch.cnvobj,function() inside = sch.cnvobj.getDefVisualAttr(4).color end)
+	eq(inside,col.wire,"print.colors = screen prints the screen colors")
+	rigeda.config.print.colors = "light"
 	local placed = {}
 	rigeda.events.subscribe("placed",function(s,i) placed[#placed + 1] = i.id end)
 	local v = assert(sch:place("basicE","V",nil,0,100))

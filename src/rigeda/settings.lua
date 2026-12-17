@@ -12,6 +12,18 @@ local M = {}
 package.loaded[...] = M
 _ENV = M
 
+-- The colors of the Light scheme: printing uses them (unless print.colors = "screen")
+lightColors = {
+	background = {255, 255, 255},
+	grid = {200, 200, 200},
+	wire = {0, 120, 0},
+	component = {160, 0, 0},
+	componentFill = {255, 255, 200},
+	port = {0, 0, 160},
+	text = {0, 0, 0},
+	selection = {255, 0, 255},
+}
+
 defaults = {
 	plugins = {},
 	colors = {
@@ -28,7 +40,8 @@ defaults = {
 	text = {typeface = "Helvetica", size = 10},	-- the default text style of drawings
 	junction = {shape = "ELLIPSE", size = 3},	-- wire junctions: ELLIPSE (dots) or RECT (squares), size 0 for none
 	canvas = {width = 900, height = 600},
-	print = {mmPerUnit = 0.254, paper = "A4", landscape = true},	-- the scale on paper and the paper of Print to scale
+	-- the scale on paper and the paper of Print to scale; colors: "light" (the Light scheme, white paper) or "screen"
+	print = {mmPerUnit = 0.254, paper = "A4", landscape = true, colors = "light"},
 	rulers = {visible = true, unit = "mm"},		-- unit: mm or inch
 	ports = {visible = true},	-- a marker on every port (pins and wire ends to connect), on screen only
 	-- The graphic a new pin of a drawing comes with: graphic = "line" (a pin line of length, going from the pin end

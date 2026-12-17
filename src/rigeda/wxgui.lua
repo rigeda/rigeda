@@ -724,7 +724,7 @@ local function printToScale()
 		local ans = wx.wxMessageBox(warning.."\n\nPrint anyway?","Print to scale",wx.wxYES_NO + wx.wxICON_WARNING,frame)
 		if ans ~= wx.wxYES then return end
 	end
-	guarded(cnvobj.doprint,cnvobj,"rigeda "..docName(sch),opts)
+	guarded(R.withPrintColors,cnvobj,cnvobj.doprint,cnvobj,"rigeda "..docName(sch),opts)
 end
 
 local function printDocument()
@@ -736,7 +736,7 @@ local function printDocument()
 	if #m ~= 4 then
 		return result(nil,"Give the four margins: left right top bottom")
 	end
-	cnvobj:doprint("rigeda "..docName(R.schematic()),m[1],m[2],m[3],m[4])
+	R.withPrintColors(cnvobj,cnvobj.doprint,cnvobj,"rigeda "..docName(R.schematic()),m[1],m[2],m[3],m[4])
 end
 
 -- Ask a name and let the next click put a net label
@@ -855,8 +855,7 @@ local COLORNAMES = {{"background","Background"},{"grid","Grid"},{"wire","Wires"}
 	{"componentFill","Component fill"},{"port","Port markers"},{"text","Texts"},{"selection","Selection"}}
 local SCHEMES = {
 	{"Dark",nil},		-- nil: the defaults
-	{"Light",{background = {255,255,255},grid = {200,200,200},wire = {0,120,0},component = {160,0,0},
-		componentFill = {255,255,200},port = {0,0,160},text = {0,0,0},selection = {255,0,255}}},
+	{"Light",R.settings.lightColors},
 }
 
 local function copyColor(c)
