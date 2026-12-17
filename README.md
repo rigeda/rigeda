@@ -482,6 +482,7 @@ src/rigeda/images/       toolbar icons; appicon*.png and .ico, the app icon
 tools/                   makebasic.lua, makesheets.lua, symbols.lua (drawings from a short description), appicon.lua
 test/                    tests, the test library, test projects (test/projects/RLC)
 doc/Plan.md              the plan
+doc/Tasks.md             the task stack (what is next)
 ```
 
 ## License
