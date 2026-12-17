@@ -12,7 +12,9 @@
 --   plot:valueAt(signal, x)       a trace's value at x (linear between points)
 --   plot:measure(signal, kind[, a, b])   max, min, pp (peak to peak), avg, rms (over the x range shown, or a..b),
 --                                 at (the value at a), cross (the first x where it crosses the value a, rising or
---                                 falling as b says), period and freq (from its crossings of its middle level)
+--                                 falling as b says), period and freq (from its crossings of a level: the 5th
+--                                 argument, else the average of the second half of the range, where a ringing
+--                                 signal has settled)
 --   plot:addMeasure(signal, kind[, a, b])   a measurement the hosts show; plot:measurements()
 --   plot:toPixel(x, y, w, h), plot:fromPixel(px, py, w, h)   between data and a w x h drawing
 --   plot:script(w, h, theme)      the gnuplot commands (and the data blocks) of the plot
@@ -272,7 +274,7 @@ local function crossings(t,v,dir)
 	return out
 end
 
-function Plot:measure(signal,kind,a,b)
+function Plot:measure(signal,kind,a,b,level)
 	local t = findTrace(self,signal)
 	if not t or not t.x then return nil,"No trace "..tostring(signal) end
 	if kind == "at" then return interp(t,a) end
@@ -299,10 +301,24 @@ function Plot:measure(signal,kind,a,b)
 		return kind == "rms" and math.sqrt(s) or s
 	end
 	if kind == "period" or kind == "freq" then
-		-- the crossings of its middle in one direction (rising, else falling): whole periods apart
-		local mid = {x = xs,y = ys}
-		local c = crossings(mid,(mn + mx)/2,"rise")
-		if #c < 2 then c = crossings(mid,(mn + mx)/2,"fall") end
+		-- Crossings of a level in one direction (rising, else falling) are whole periods apart. The level: the one
+		-- given, else the average of the second half of the range, where a ringing signal has settled (its crossings
+		-- of its final level are exactly one damped period apart; for a steady signal any level inside its swing will
+		-- do). The halfway point of the swing would not do for a decaying ringing
+		if not level then
+			local s,n,half = 0,0,xs[1] + (xs[#xs] - xs[1])/2
+			for k = 2,#xs do
+				if xs[k] >= half then
+					s = s + (ys[k] + ys[k-1])/2*(xs[k] - xs[k-1])
+					n = n + (xs[k] - xs[k-1])
+				end
+			end
+			level = n > 0 and s/n or (mn + mx)/2
+			if level <= mn or level >= mx then level = (mn + mx)/2 end
+		end
+		local w = {x = xs,y = ys}
+		local c = crossings(w,level,"rise")
+		if #c < 2 then c = crossings(w,level,"fall") end
 		if #c < 2 then return nil,"Less than a whole period in the range" end
 		local p = (c[#c] - c[1])/(#c - 1)
 		return kind == "freq" and 1/p or p
@@ -310,15 +326,15 @@ function Plot:measure(signal,kind,a,b)
 	return nil,"Unknown measurement "..tostring(kind)
 end
 
-function Plot:addMeasure(signal,kind,a,b)
-	self.measures[#self.measures + 1] = {signal = signal,kind = kind,a = a,b = b}
+function Plot:addMeasure(signal,kind,a,b,level)
+	self.measures[#self.measures + 1] = {signal = signal,kind = kind,a = a,b = b,level = level}
 end
 
 -- The measurements with their values: {{signal=, kind=, value=, error=}, ...}
 function Plot:measurements()
 	local out = {}
 	for _,m in ipairs(self.measures) do
-		local v,err = self:measure(m.signal,m.kind,m.a,m.b)
+		local v,err = self:measure(m.signal,m.kind,m.a,m.b,m.level)
 		out[#out + 1] = {signal = m.signal,kind = m.kind,a = m.a,b = m.b,value = v,error = err}
 	end
 	return out

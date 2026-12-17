@@ -13,8 +13,8 @@
 --   waves.viewer()                  the viewer (opened when needed): {plot=, frame=, refresh(), close()}
 --   waves.add(signal[, opts]), waves.remove(signal), waves.clear()   the viewer's traces (opts as plot:add)
 --   waves.zoom(x1, x2[, y1, y2]), waves.autoscale(), waves.cursor(n, x)
---   waves.measure(signal, kind[, a, b])   a measurement shown in the viewer; returns its value now
---   waves.value(signal, kind[, a, b])     a value without adding it (kinds: plot.lua's measure)
+--   waves.measure(signal, kind[, a, b[, level]])   a measurement shown in the viewer; returns its value now
+--   waves.value(signal, kind[, a, b[, level]])     a value without adding it (kinds: plot.lua's measure)
 --   waves.new([opts])               a plot object of one's own (waves.Plot is plot.lua)
 -- Settings: autoOpen (true), followSelection (true).
 local pluginName,folder = ...
@@ -354,15 +354,15 @@ function P.zoom(...) local v = viewer() v.plot:zoom(...) v.refresh() end
 function P.autoscale() local v = viewer() v.plot:autoscale() v.refresh() end
 function P.cursor(n,x) local v = viewer() v.plot:setCursor(n,x) v.refresh() return v.plot:cursorValues(n) end
 
-function P.measure(signal,kind,a,b)
+function P.measure(signal,kind,a,b,level)
 	local v = viewer()
-	v.plot:addMeasure(signal,kind,a,b)
+	v.plot:addMeasure(signal,kind,a,b,level)
 	v.refresh()
-	return v.plot:measure(signal,kind,a,b)
+	return v.plot:measure(signal,kind,a,b,level)
 end
 
-function P.value(signal,kind,a,b)
-	return viewer().plot:measure(signal,kind,a,b)
+function P.value(signal,kind,a,b,level)
+	return viewer().plot:measure(signal,kind,a,b,level)
 end
 
 function P.new(opts)

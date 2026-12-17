@@ -2482,6 +2482,16 @@ test("waveforms: plot object and API",function()
 	near(p:measure("s","freq"),1000,1,"frequency")
 	near(p:measure("s","at",0.25e-3),1.5,1e-3,"value at a time")
 	near(p:measure("s","cross",0.5,"rise"),1e-3,1e-6,"the first rising crossing")
+	near(p:measure("s","freq",nil,nil,1.2),1000,1,"frequency at a level given")
+	-- a decaying ringing around 1 (an RLC step): its damped frequency, not a bias from the transient
+	local ring = Plot.new()
+	local rx,ry = {},{}
+	for k = 0,900 do
+		local tk = k*5e-6
+		rx[#rx + 1],ry[#ry + 1] = tk,1 - 2*math.exp(-tk/2e-3)*math.cos(2*math.pi*1583*tk)
+	end
+	ring.list = {{signal = "r",x = rx,y = ry,color = {0,0,0}}}
+	near(ring:measure("r","freq"),1583,5,"the damped frequency of a ringing")
 	-- ranges and pixels
 	local x1,x2,y1,y2 = p:ranges()
 	check(x1 == 0 and math.abs(x2 - 2e-3) < 1e-12 and y1 < -0.5 and y2 > 1.5,"the ranges hold the data")
