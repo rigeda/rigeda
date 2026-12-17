@@ -2230,13 +2230,13 @@ test("mcp server",function()
 	eq(init.result.serverInfo.name,"rigeda","initialize: the server")
 	eq(M.handle(json.encode({jsonrpc = "2.0",method = "notifications/initialized"})),nil,"a notification: no answer")
 	eq(rpc("nosuch").error.code,-32601,"an unknown method")
-	local function names(admin)
+	local function toolNames(admin)
 		local t = {}
 		for _,x in ipairs(rpc("tools/list",nil,admin).result.tools) do t[x.name] = true end
 		return t
 	end
-	check(names().place and not names().run_lua,"the editing tools, without run_lua")
-	check(names(true).run_lua,"run_lua with the admin token")
+	check(toolNames().place and not toolNames().run_lua,"the editing tools, without run_lua")
+	check(toolNames(true).run_lua,"run_lua with the admin token")
 	-- editing through the tools
 	local sch = freshSchematic("mcp1")
 	local res = call("place",{library = "std",component = "R",x = 100,y = 200,ref = "R1",properties = {VALUE = "2k"}})
@@ -2280,16 +2280,16 @@ test("mcp server",function()
 		c:send("POST "..(path or "/mcp").." HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"..
 			(token and ("Authorization: Bearer "..token.."\r\n") or "").."Content-Length: "..#body.."\r\n\r\n"..body)
 		c:settimeout(0)
-		local got = ""
+		local reply = ""
 		for _ = 1,200 do
 			M.poll()
 			local d,e,part = c:receive("*a")
-			got = got..(d or part or "")
+			reply = reply..(d or part or "")
 			if e == "closed" or d then break end
 			socket.sleep(0.01)
 		end
 		c:close()
-		return tonumber(got:match("^HTTP/1%.1 (%d+)")),got:match("\r\n\r\n(.*)$")
+		return tonumber(reply:match("^HTTP/1%.1 (%d+)")),reply:match("\r\n\r\n(.*)$")
 	end
 	local ping = json.encode({jsonrpc = "2.0",id = 7,method = "ping"})
 	local code,body = http(ping,TOKEN)
