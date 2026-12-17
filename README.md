@@ -60,7 +60,10 @@ plugins' pages (Properties). It has:
     plain nets only, and a color, line width and style (each from the first rule that gives it). Click a rule to edit
     it in the fields, then Update; Add adds the fields as a new rule. The project's rules (saved in project.lua)
     come first, then the application's (saved in the user configuration; by default buses are drawn wider and blue):
-    what a project's rules do not give comes from the application's. A wire's own attributes (Edit > Attributes) come first. Junctions grow with the widest wire at them.
+    what a project's rules do not give comes from the application's. A wire's own attributes (Edit > Attributes)
+    come first. Junctions grow with the widest wire at them.
+  * **Nets**: the prefix of the names of the nets nothing names (default `_autoN`, as in `_autoN2`). The number can
+    change when the schematic changes: a label keeps a name.
 * **Rulers** along the top and left of the canvas show the position on paper, in mm or inches (View menu, or click
   the corner), with the mouse marked; the status bar gives it too. One database unit is `print.mmPerUnit` mm on paper
   (0.254 by default: the 10 grid is 0.1 inch, and zoom 1:1 is about real size on a usual screen). The rulers read 0

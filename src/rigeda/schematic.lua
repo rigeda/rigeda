@@ -571,10 +571,14 @@ local function newNet(sch,num)
 		hierPorts = {}},R.meta.Net)
 end
 
--- The name of the net: its name property (from its labels), else N$<number> (the $ keeps it apart from names users
--- give, as N2 or a bus N[1:10])
+-- The name of the net: its name property (from its labels), else config.netPrefix and its number (_autoN2: a prefix
+-- unlike the names users give, as N2 or a bus N[1:10]). The number can change when the schematic changes
 function Net:name()
-	return self.properties.name or ("N$"..self.number)
+	local prefix = R.config.netPrefix
+	if type(prefix) ~= "string" or prefix == "" then
+		prefix = "_autoN"
+	end
+	return self.properties.name or (prefix..self.number)
 end
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -2334,7 +2338,7 @@ end
 --   {match = <glob or array of globs>, bus = <true: buses only, false: plain nets only>, color = {r,g,b},
 --    width = <line width>, style = "CONTINUOUS" | "DASHED" | "DOTTED" | "DASH_DOT" | "DASH_DOT_DOT"}
 -- A rule applies to a net or a bus when one of its globs (* any text, ? one character; no match: every name) matches
--- one of its names (a net's: its signals and its name, N$<number> without labels; a bus's: its names) and bus
+-- one of its names (a net's: its signals and its name, <netPrefix><number> without labels; a bus's: its names) and bus
 -- allows it. Each attribute comes from the first rule that applies and gives it (so the project's rules come first
 -- and the application's give what they leave). The styles are only display (lua-gl setStyle): a wire's own
 -- attributes (Edit > Attributes) come first.
@@ -2434,7 +2438,7 @@ function Schematic:applyNetStyles(nets,buses)
 		for _,l in ipairs(n.labels) do
 			names[#names + 1] = l
 		end
-		-- its name: a net without labels is N$<number>, so * applies to it too
+		-- its name: a net without labels is <netPrefix><number>, so * applies to it too
 		local nm = tostring(n:name())
 		if not tu.inArray(names,nm) then
 			names[#names + 1] = nm

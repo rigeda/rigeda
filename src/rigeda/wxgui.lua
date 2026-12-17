@@ -877,6 +877,34 @@ local function colorsPage(book)
 	end}
 end
 
+-- Nets: the name of the nets nothing names (config.netPrefix and the net's number)
+local function netsPage(book)
+	local panel = wx.wxPanel(book,wx.wxID_ANY)
+	local s = wx.wxBoxSizer(wx.wxVERTICAL)
+	local row = wx.wxBoxSizer(wx.wxHORIZONTAL)
+	row:Add(wx.wxStaticText(panel,wx.wxID_ANY,"Prefix of automatic net names:"),0,wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT,8)
+	local prefix = wx.wxTextCtrl(panel,wx.wxID_ANY,R.config.netPrefix or R.settings.defaults.netPrefix)
+	row:Add(prefix,1)
+	s:Add(row,0,wx.wxEXPAND + wx.wxALL,8)
+	s:Add(wx.wxStaticText(panel,wx.wxID_ANY,"A net that no label, port or part names is called this prefix and its "..
+		"number\n(as _autoN2). The number can change when the schematic changes: give a net a label to keep\n"..
+		"its name. Choose a prefix unlike the names you give."),0,wx.wxALL,8)
+	panel:SetSizer(s)
+	return {name = "Nets",panel = panel,prefix = prefix,apply = function()
+		local v = prefix:GetValue():match("^%s*(.-)%s*$")
+		if v == "" then
+			v = R.settings.defaults.netPrefix
+		end
+		if v ~= R.config.netPrefix then
+			R.config.netPrefix = v
+			local ok,msg = R.saveUserConfig({"netPrefix"})
+			if not ok then
+				result(nil,"The net prefix is not saved: "..tostring(msg))
+			end
+		end
+	end}
+end
+
 local function netStylesPage(book)
 	local prj = R.project()
 	local panel = wx.wxPanel(book,wx.wxID_ANY)
@@ -1118,7 +1146,7 @@ local function preferences(page)
 	local dlg = wx.wxDialog(frame,wx.wxID_ANY,"Preferences",wx.wxDefaultPosition,wx.wxDefaultSize,
 		wx.wxDEFAULT_DIALOG_STYLE + wx.wxRESIZE_BORDER)
 	local book = wx.wxNotebook(dlg,wx.wxID_ANY)
-	local pages = {colorsPage(book),netStylesPage(book)}
+	local pages = {colorsPage(book),netStylesPage(book),netsPage(book)}
 	for i,p in ipairs(pages) do
 		book:AddPage(p.panel,p.name,page == p.name or (page == nil and i == 1))
 	end

@@ -313,7 +313,7 @@ test("schematic",function()
 	er:setRef("R2")
 	eq(netSummary(sch),"#G1.G+R1.B+V1.N R1.A+V1.P R2.A R2.B","nets")
 	local n = r:port("A"):net()
-	check(n and n:name():match("^N%$%d+$"),"automatic net name")
+	check(n and n:name():match("^_autoN%d+$"),"automatic net name")
 	n.properties.name = "in"
 	eq(n:name(),"in","net name property")
 	-- extension by a plugin, seen by existing objects
@@ -607,7 +607,7 @@ test("labels and ports",function()
 	eq(n:name(),"in","the first name names it")
 	-- a label not on a wire names nothing
 	assert(sch:label("float",500,500))
-	eq(netOf(sch,r,"B"):name():match("^N%$%d+$") ~= nil,true,"unlabelled net")
+	eq(netOf(sch,r,"B"):name():match("^_autoN%d+$") ~= nil,true,"unlabelled net")
 	assert(sch:save())
 	eq(names(sch.representation:ports()),"gnd","ports of the schematic representation")
 end)
@@ -724,7 +724,7 @@ test("net styles",function()
 	assert(sch:save())
 	local text = files.readFile(sch.representation.file)
 	check(not text:find("width=4",1,true) and not text:find("width = 4",1,true),"not in the file")
-	-- * applies to a wire without a name too (its net's name N$<number>)
+	-- * applies to a wire without a name too (its net's name <netPrefix><number>)
 	prj.netStyles = {{match = "*",bus = false,color = {1,2,3}}}
 	assert(sch:wire{800,800,900,800})
 	local nw = c.drawn.conn[#c.drawn.conn]
@@ -841,7 +841,7 @@ test("editor mouse",function()
 	eq(#sch.cnvobj.drawn.obj,nObjs,"escape: no label")
 	eq(editor.mode,"select","escape: select mode")
 	sch:undoLast()
-	eq(netOf(sch,r,"B"):name(),"N$2","undo takes the label put away")
+	eq(netOf(sch,r,"B"):name(),"_autoN2","undo takes the label put away")
 	sch:redoLast()
 	-- delete with the key and undo
 	click(700,500)
@@ -1907,7 +1907,12 @@ test("netlister: buses and names",function()
 	B.ground(r5,"2")
 	text = NL.netlist(sch)
 	local n5 = text:match("\nR5 (%S+) 0")
-	check(n5 and n5:match("^N_%d+$"),"an unnamed net is written N_<number>: "..tostring(n5))
+	check(n5 and n5:match("^_autoN%d+$"),"an unnamed net is written _autoN<number>: "..tostring(n5))
+	-- the prefix is a setting
+	local prefix = rigeda.config.netPrefix
+	rigeda.config.netPrefix = "net"
+	check(NL.netlist(sch):match("\nR5 (%S+) 0"):match("^net%d+$"),"another prefix")
+	rigeda.config.netPrefix = prefix
 	check(text:find("\nR4 N2 0",1,true),"the label N2 keeps its name")
 	-- two names that SPICE writes alike are reported
 	B.label("A#B",r5,"1")
@@ -2161,7 +2166,7 @@ test("properties: nets",function()
 	eq(tb.signals,"2 (D1 D0)","its signals")
 	-- a wire without a name gets a label
 	local tn,seg3 = rows(x3,y3+100)
-	check(tn.name:match("^N%$%d+$"),"no label: N$<number>")
+	check(tn.name:match("^_autoN%d+$"),"no label: <netPrefix><number>")
 	assert(PR.setNetName(sch,seg3,"OUT"))
 	eq(rows(x3,y3+100).name,"OUT","named by a new label")
 	-- renaming renames the labels that carry the name, in one undo step
@@ -2178,7 +2183,7 @@ test("properties: nets",function()
 	eq(rows(x1,550).name,"D0","the tap's label renamed")
 	-- "" removes the labels
 	assert(PR.setNetName(sch,seg3,""))
-	check(rows(x3,y3+100).name:match("^N%$%d+$"),"labels removed")
+	check(rows(x3,y3+100).name:match("^_autoN%d+$"),"labels removed")
 	-- a name from a port of the schematic is not changed here
 	assert(sch:label("IN",x3,y3+200,"port"))
 	local ok,msg = PR.setNetName(sch,seg3,"X")
