@@ -599,7 +599,7 @@ meaning of a library lived outside the library (how could a plugin know what a g
   A pin of width w on an array of n copies, on a wire of width W: W = w gives every copy the same signals; W = n*w
   gives each copy its own slice in order (the first copy of the range the first w signals); anything else is a
   mismatch for the plugins. A plain pin is w = 1 (a single net to every copy, or one signal per copy). Annotation
-  leaves ranges alone.
+  leaves ranges alone (and does not give their numbers to other parts). **(Done.)**
 * **Net styles (done).** Rules `{match = <globs>, bus = true|false, color =, width =, style =}` in project.lua
   `netStyles`, else config `netStyles` (default: buses width 3, blue); each attribute from the first rule that applies.
   Applied after every change (lua-gl `setStyle`: display only, not saved or undone; a wire's own attributes first).

@@ -49,7 +49,9 @@ plugins' pages (Properties). It has:
   wire a bus. A wire drawn to a bus is a tap: a label on it (`D3`) picks the signal; without a label it carries the
   whole bus. Names join wherever they are. A block's port `D[7:0]` is one pin on its symbol and the pins D7 ... D0
   of its subcircuit; outside it takes a bus of the same width (by position) or a wire without names to other such
-  pins. The netlister reports pins whose width differs from their wire's, nets with several names (written under
+  pins. **Arrays**: a reference that is a range (`R[1:10]`) is that many parts in the netlist (R1 ... R10); a pin
+  gives every copy the same signals, or each copy its own slice when its wire is that many times wider. Annotation
+  leaves ranges alone. The netlister reports pins whose width differs from their wire's, nets with several names (written under
   the first) and names of different widths on one wire.
 * **Edit > Preferences**:
   * **Colors**: the drawing's colors (background, grid, wires, components, port markers, texts, selection), with

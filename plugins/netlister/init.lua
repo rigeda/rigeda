@@ -5,7 +5,8 @@
 --   template = "$(ref) %(1) %(2) $(VALUE)?( TC1=$(TC1))",  the instance's lines (several lines with \n)
 --   top = {{priority = 10, text = ".include $(COMPDIR)/models.lib"}, ...},  lines for the top of the netlist
 --   bottom = {{priority = 50, text = ".tran 1u 1m"}, ...},                    lines for the bottom
---   lua = function(inst, nets, out) ... end,  (optional) nets: pin number (and name) -> net name. It can add lines
+--   lua = function(inst, nets, out, ref) ... end,  (optional) nets: pin number (and name) -> net name; ref: the
+--         reference of the copy written (an array of instances calls it once per copy). It can add lines
 --         with out:top(priority, text) and out:bottom(priority, text), and returns the instance's lines (a string or
 --         an array of strings, written as they are) or nil to use the template
 -- Template language: $(NAME) the property NAME ($(ref), $(refnum) the number of the reference, $(COMPDIR) the
@@ -25,6 +26,9 @@
 -- several names (written under the first), names of different widths on one net, pins whose width differs from
 -- their wire's, block ports joined inside.
 -- An instance without ports and without guidance (a sheet frame) is left out quietly.
+-- Arrays of instances: a reference that is a range (R[1:10], U[3:0]) is written as that many copies (R1 ... R10),
+-- each with $(ref) its own reference. A pin of width w on n copies takes from its wire the same w signals for every
+-- copy, or n*w signals: a slice of w to each copy in order (the first copy of the range the first w signals).
 --
 -- Modes: P.modes[name] = {ext=, header(title), footer(), comment(text), netName(name), subcktBegin(name, ports),
 -- subcktEnd(name), block(ref, nets, subckt)}. The first mode is ngspice.
@@ -252,17 +256,33 @@ function P.netlist(target,modeName)
 		-- The nets of each port of an instance, in order (a pin of width w has w): from its net or its bus. A pin
 		-- of width w > 1 needs a bus of width w (its signals by position), or a wire without names between pins of
 		-- width w (a bus of its own: <net>_1 ... <net>_w). Anything else is reported and gives nil.
+		-- An array of instances: a reference that is a range (R[7:0]) is that many copies (R7 ... R0)
+		local function copiesOf(inst)
+			if inst.ref and NN.isRange(inst.ref) then
+				local list = NN.expand(inst.ref)
+				if list and #list > 1 then
+					return list
+				end
+			end
+		end
 		local pinNetsOf = {}
 		local function portNets(p)
 			local w = NN.width(p.name)
+			local copies = copiesOf(p.instance)
+			local nc = copies and #copies or 1
 			local b = busOfPort[p.id]
 			if b then
-				if #b.signals == w then
+				-- on an array: the same signals to every copy, or a slice of w to each copy
+				if #b.signals == w or (nc > 1 and #b.signals == nc*w) then
 					local out = {}
 					for i,n in ipairs(b.nets) do out[i] = written[n] end
 					return out
 				end
-				if w == 1 then
+				if nc > 1 then
+					problem(where..": "..p:fullName().." ("..w.." signal"..(w > 1 and "s" or "").." on "..nc..
+						" copies) is on the bus "..b.name.." ("..#b.signals.." signals): it needs "..w.." or "..
+						(nc*w).." signals")
+				elseif w == 1 then
 					problem(where..": "..p:fullName().." is on the bus "..b.name.." ("..#b.signals..
 						" signals): a label on its wire must pick one")
 				else
@@ -310,16 +330,31 @@ function P.netlist(target,modeName)
 			if inst:prefix() and not (inst.ref or inst:prefix()):match("^#") then
 				if not inst.ref or inst.ref == "" or inst.ref:find("?",1,true) then
 					problem(where..": "..(inst.ref or inst.id).." has no reference number (Tools > Annotate)")
-				elseif refs[inst.ref] then
-					problem(where..": the reference "..inst.ref.." is used more than once")
+				else
+					for _,r in ipairs(copiesOf(inst) or {inst.ref}) do
+						if refs[r] then
+							problem(where..": the reference "..r.." is used more than once")
+						end
+						refs[r] = true
+					end
 				end
-				if inst.ref then refs[inst.ref] = true end
 			end
+		end
+		-- The nets of a copy (number ci of nc) from a pin's nets: all of them, or its slice of w
+		local function slice(list,w,ci,nc)
+			if not list or nc == 1 or #list ~= nc*w or nc*w == w then
+				return list
+			end
+			local out = {}
+			for k = 1,w do out[k] = list[(ci-1)*w+k] end
+			return out
 		end
 		local lines = {}
 		for _,inst in ipairs(insts) do
 			local ref = inst.ref or inst.id
 			local label = where..": "..ref
+			local copies = copiesOf(inst) or {inst.ref or false}
+			local nc = #copies
 			local rep = inst:representation()
 			local sub = rep and rep:abstracted()
 			if sub then
@@ -327,19 +362,23 @@ function P.netlist(target,modeName)
 					problem(label..": the block's "..sub.name.." is not a schematic")
 				else
 					local sname = subcktName(sub)
-					local nets = {}
-					for _,sp in ipairs(sub:ports()) do
-						-- a port D[7:0] is the pins D7 ... D0 of the subcircuit
-						local p = inst:port(sp.name)
-						if not p then
-							problem(label..": the symbol has no pin for the block's port "..sp.name)
+					for ci,cref in ipairs(copies) do
+						cref = cref or ref
+						local nets = {}
+						for _,sp in ipairs(sub:ports()) do
+							-- a port D[7:0] is the pins D7 ... D0 of the subcircuit
+							local p = inst:port(sp.name)
+							if not p and ci == 1 then
+								problem(label..": the symbol has no pin for the block's port "..sp.name)
+							end
+							local sigs = NN.signals(sp.name)
+							local list = p and slice(pinNetsOf[p.id],#sigs,ci,nc)
+							for i,sg in ipairs(sigs) do
+								nets[#nets + 1] = list and list[i] or mode.netName("NC_"..cref.."_"..sg)
+							end
 						end
-						local list = p and pinNetsOf[p.id]
-						for i,s in ipairs(R.netnames.signals(sp.name)) do
-							nets[#nets + 1] = list and list[i] or mode.netName("NC_"..ref.."_"..s)
-						end
+						lines[#lines + 1] = mode.block(cref,nets,sname)
 					end
-					lines[#lines + 1] = mode.block(ref,nets,sname)
 				end
 			else
 				local comp = inst:component()
@@ -350,63 +389,67 @@ function P.netlist(target,modeName)
 						lines[#lines + 1] = mode.comment(ref.." ("..inst.lib.."/"..inst.comp.."): no netlist guidance")
 					end
 				else
-					local pinNets = {}
-					for _,p in ipairs(inst:pins()) do
-						-- a bus pin: its nets separated by spaces
-						local list = p.port and pinNetsOf[p.port.id]
-						local nm = list and table.concat(list," ")
-						if nm then
-							pinNets[p.number] = nm
-							if pinNets[p.name] == nil then pinNets[p.name] = nm end
-							if #list == 1 and count[nm] == 1 then
-								problem(label..": pin "..p.number.." ("..p.name..") is not connected")
+					for ci,cref in ipairs(copies) do
+						cref = cref or nil
+						local pinNets = {}
+						for _,p in ipairs(inst:pins()) do
+							-- a bus pin: its nets separated by spaces
+							local list = p.port and slice(pinNetsOf[p.port.id],NN.width(p.port.name),ci,nc)
+							local nm = list and table.concat(list," ")
+							if nm then
+								pinNets[p.number] = nm
+								if pinNets[p.name] == nil then pinNets[p.name] = nm end
+								-- (the copies of an array on one net connect each other)
+								if ci == 1 and nc == 1 and #list == 1 and count[nm] == 1 then
+									problem(label..": pin "..p.number.." ("..p.name..") is not connected")
+								end
 							end
 						end
-					end
-					local function value(k)
-						if k == "ref" then return inst.ref end
-						if k == "refnum" then return inst.ref and inst.ref:match("(%d+)$") end
-						if k == "COMPDIR" then return comp.folder end
-						local v = inst.properties[k]
-						if v ~= nil then return tostring(v) end
-					end
-					local function net(k)
-						return pinNets[k]
-					end
-					local function addLine(list,priority,text)
-						section(list,priority,(P.expand(text,value,net)))
-					end
-					for _,t in ipairs(g.top or {}) do addLine(tops,t.priority,t.text) end
-					for _,t in ipairs(g.bottom or {}) do addLine(bottoms,t.priority,t.text) end
-					local res
-					if type(g.lua) == "function" then
-						local out = {
-							top = function(_,priority,text) section(tops,priority,text) end,
-							bottom = function(_,priority,text) section(bottoms,priority,text) end,
-						}
-						local ok,r = pcall(g.lua,inst,pinNets,out)
-						if ok then
-							res = r
-						else
-							problem(label..": netlist lua: "..tostring(r))
+						local function value(k)
+							if k == "ref" then return cref end
+							if k == "refnum" then return cref and cref:match("(%d+)$") end
+							if k == "COMPDIR" then return comp.folder end
+							local v = inst.properties[k]
+							if v ~= nil then return tostring(v) end
 						end
-					end
-					if type(res) == "string" then
-						res = {res}
-					end
-					if type(res) ~= "table" and g.template then
-						local text,missing = P.expand(g.template,value,net)
-						if #missing > 0 then
-							problem(label..": no value for "..table.concat(missing,", "))
+						local function net(k)
+							return pinNets[k]
 						end
-						res = {}
-						for l in (text.."\n"):gmatch("(.-)\r?\n") do
-							res[#res + 1] = l
+						local function addLine(list,priority,text)
+							section(list,priority,(P.expand(text,value,net)))
 						end
-					end
-					for _,l in ipairs(res or {}) do
-						if l:match("%S") then
-							lines[#lines + 1] = l
+						for _,t in ipairs(g.top or {}) do addLine(tops,t.priority,t.text) end
+						for _,t in ipairs(g.bottom or {}) do addLine(bottoms,t.priority,t.text) end
+						local res
+						if type(g.lua) == "function" then
+							local out = {
+								top = function(_,priority,text) section(tops,priority,text) end,
+								bottom = function(_,priority,text) section(bottoms,priority,text) end,
+							}
+							local ok,r = pcall(g.lua,inst,pinNets,out,cref)
+							if ok then
+								res = r
+							else
+								problem(label..": netlist lua: "..tostring(r))
+							end
+						end
+						if type(res) == "string" then
+							res = {res}
+						end
+						if type(res) ~= "table" and g.template then
+							local text,missing = P.expand(g.template,value,net)
+							if #missing > 0 and ci == 1 then
+								problem(label..": no value for "..table.concat(missing,", "))
+							end
+							res = {}
+							for l in (text.."\n"):gmatch("(.-)\r?\n") do
+								res[#res + 1] = l
+							end
+						end
+						for _,l in ipairs(res or {}) do
+							if l:match("%S") then
+								lines[#lines + 1] = l
+							end
 						end
 					end
 				end

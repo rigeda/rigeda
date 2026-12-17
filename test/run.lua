@@ -2055,6 +2055,36 @@ test("property texts turn as one block",function()
 	sch.dirty = false
 end)
 
+test("netlister: arrays of instances",function()
+	local _,PMG,NL = loadPhase3Plugins()
+	stdProject()
+	local sch = freshSchematic("nlarr")
+	local B = builder(sch,"std")
+	-- RA[1:0] on the bus D[1:0]: a signal to each copy; RB[1:0] on X: the same net to both
+	local ra = B.place("R",0,0,"RA[1:0]")
+	local rb = B.place("R",300,0,"RB[1:0]")
+	local rc = B.place("R",600,0,"RC[1:0]")
+	local rd = B.place("R",900,0,"RB1")
+	B.label("D[1:0]",ra,"1") B.ground(ra,"2")
+	B.label("X",rb,"1") B.ground(rb,"2")
+	B.label("Y[2:0]",rc,"1") B.ground(rc,"2")
+	B.label("Z",rd,"1") B.ground(rd,"2")
+	local text,problems = NL.netlist(sch)
+	local all = table.concat(problems,"\n")
+	check(text:find("\nRA1 D1 0 1k\nRA0 D0 0 1k\n",1,true),"a slice of the bus to each copy, in order: "..text)
+	check(text:find("\nRB1 X 0 1k\nRB0 X 0 1k\n",1,true),"a plain net to every copy")
+	check(all:find("RC[1:0].1 (1 signal on 2 copies) is on the bus Y[2:0] (3 signals): it needs 1 or 2 signals",1,true),
+		"a bus of another width is reported: "..all)
+	check(all:find("the reference RB1 is used more than once",1,true),"a copy's reference used again is reported")
+	-- annotation keeps an array's reference and its numbers
+	local r1 = B.place("R",0,600,"R[2:1]")
+	local r2 = B.place("R",300,600)
+	PMG.annotate(sch,{all = true})
+	eq(r1.ref,"R[2:1]","annotation leaves an array alone")
+	eq(r2.ref,"R3","and does not give its numbers to another")
+	sch.dirty = false
+end)
+
 test("sheets library",function()
 	local _,PMG,NL = loadPhase3Plugins()
 	local prj = stdProject()

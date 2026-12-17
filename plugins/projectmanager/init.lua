@@ -167,10 +167,26 @@ function P.annotate(sch,opts)
 		used[prefix] = used[prefix] or {}
 		return prefix,inst.ref and tonumber(inst.ref:match("^"..escape(prefix).."(%d+)$"))
 	end
+	-- An array of instances (a reference that is a range, R[1:10]) keeps its reference; its copies' numbers are taken
+	local function copies(inst)
+		if inst.ref and R.netnames.isRange(inst.ref) then
+			local list = R.netnames.expand(inst.ref)
+			if list and #list > 1 then
+				return list
+			end
+		end
+	end
 	local function claim(inst)
 		local prefix,n = number(inst)
 		if n then
 			used[prefix][n] = true
+		end
+		for _,r in ipairs(copies(inst) or {}) do
+			local k = tonumber(r:match("^"..escape(prefix).."(%d+)$"))
+			if k then
+				used[prefix][k] = true
+			end
+			seen[r] = true
 		end
 		if inst.ref then
 			seen[inst.ref] = true
@@ -187,7 +203,9 @@ function P.annotate(sch,opts)
 	for _,inst in ipairs(insts) do
 		if not only or only[inst] then
 			local _,n = number(inst)
-			if n and not opts.all and not seen[inst.ref] then
+			if copies(inst) then
+				claim(inst)
+			elseif n and not opts.all and not seen[inst.ref] then
 				claim(inst)
 			else
 				todo[#todo + 1] = inst
