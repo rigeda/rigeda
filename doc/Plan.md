@@ -607,3 +607,33 @@ meaning of a library lived outside the library (how could a plugin know what a g
   the application's, in the user configuration).
 * **Order of work.** (1) name expansion and its tests; (2) stretches and bus nets in `Schematic:nets()`; (3) net
   styles and junction sizes; (4) bus ports in blocks and the netlister; (5) arrays of instances.
+
+## 20. Simulation, waveforms and switched capacitors (Dec 2026, decided with the user)
+
+The stack, in order. Each is a plugin; the core gains nothing it does not need.
+
+* **ngspice simulator plugin.** A command line run: the netlister's netlist (the analyses come from SPICE directive
+  parts on the schematic), `ngspice_con -b -r <result>.raw <deck>.cir`, the raw file read (binary and ASCII), its
+  errors shown in rigeda. The ngspice folder is a setting (here a portable ngspice-46,
+  `G:\Milind\Documents\Programs\Spice64`). Result readers are modules, so other simulators (Xyce, CSV) can be added.
+* **Waveform viewer plugin**, on luagnuplot's `wxgnuplot` (gnuplot compiled into a library, drawn in wxLua in the same
+  process; lua-plot's attribute mapping can be reused). Designed in layers so that it can grow:
+  * a **plot object** with an API: the data (waveform sets and signals by name), its traces, axes, ranges, cursors and
+    measurements, and drawing on any wx DC. It knows nothing of windows;
+  * **hosts** for a plot object: its own window, a side page, and later a **plot placed in the schematic**: a drawing
+    object attached to a net (as lua-gl Demo's netobj attaches objects to wire segments, and as rigeda's labels
+    follow their wires), set from the Lua terminal to show that net's signal;
+  * everything **scriptable from the Lua terminal** (`rigeda.waves`): open results, add and remove signals, zoom, place
+    cursors, add measurements. That API is the base of a later **calculator / post processing plugin** (expressions on
+    signals, measurements, results across runs).
+  * cross probing: a click on a net in the schematic adds its signal.
+* **Switched capacitor plugin** on `switchcap` (Lua, `B:\Milind\My Work\My Programs\Lua\switchcap`; later in the rigeda
+  GitHub organization). It has **its own library** in the switchcap repository, so that the parts it understands are
+  exactly the ones offered: capacitors, switches with a clock phase, ideal op-amps, input sources and ground. The
+  plugin turns the schematic into switchcap's states (for each phase: the nodes joined by closed switches merged, the
+  capacitors between the merged nodes) and node rules (inputs, ground, op-amp inputs as virtual grounds held by
+  their outputs), runs `freqResp` and shows the Bode plot in the waveform viewer. The demo circuit is the biquad of
+  the user's `filter.lua` (its circuit only; nothing else from that folder).
+* **Demo projects for the website**: a circuit the user chooses (candidates: a CMOS ring oscillator from an inverter
+  block used as an array, a transistor astable multivibrator, the switched capacitor biquad), shown beside its
+  waveforms in the hero picture.
