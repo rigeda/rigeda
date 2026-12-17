@@ -436,7 +436,110 @@ local function abortOp()
 	validate()
 end
 
--- Rotate or flip the items of the running drag, move or placement around x,y
+-- The box of a list of objects: xmin,ymin,xmax,ymax (texts by their text box)
+local function boxOf(c,objs)
+	local x1,y1,x2,y2
+	local function add(a,b)
+		x1,x2 = math.min(x1 or a,a),math.max(x2 or a,a)
+		y1,y2 = math.min(y1 or b,b),math.max(y2 or b,b)
+	end
+	for _,o in ipairs(objs) do
+		if o.shape == "TEXT" then
+			local a1,b1,a2,b2 = c:textBounds(o)
+			if a1 then
+				add(a1,b1)
+				add(a2,b2)
+			end
+		else
+			for k = 1,#o.x do
+				add(o.x[k],o.y[k])
+			end
+		end
+	end
+	return x1,y1,x2,y2
+end
+
+-- The property texts of each instance turning with items, as one block: its texts, their places, its box, the
+-- instance's other shapes and the gap between the block and them (when the block is beside them)
+local function textBlocks(c,items)
+	local s = sch()
+	local inItems = {}
+	for _,it in ipairs(items) do
+		inItems[it] = true
+	end
+	local blocks = {}
+	for _,inst in ipairs(s and s:instances() or {}) do
+		local texts,body = {},{}
+		for _,o in ipairs(inst:shapes()) do
+			if inItems[o] then
+				if o.shape == "TEXT" then
+					if type(o.data) == "table" and o.data.format then
+						texts[#texts + 1] = o
+					end
+				else
+					body[#body + 1] = o
+				end
+			end
+		end
+		if #texts > 0 and #body > 0 then
+			local b = {texts = texts,body = body,pos = {}}
+			for i,o in ipairs(texts) do
+				b.pos[i] = {o.x[1],o.y[1]}
+			end
+			b.box = {boxOf(c,texts)}
+			local px1,py1,px2,py2 = boxOf(c,body)
+			if b.box[1] and px1 then
+				local dx = (b.box[1]+b.box[3])/2-(px1+px2)/2
+				local dy = (b.box[2]+b.box[4])/2-(py1+py2)/2
+				local gap
+				if math.abs(dx) >= math.abs(dy) then
+					gap = dx > 0 and b.box[1]-px2 or px1-b.box[3]
+				else
+					gap = dy > 0 and b.box[2]-py2 or py1-b.box[4]
+				end
+				b.gap = gap >= 0 and gap or nil
+				blocks[#blocks + 1] = b
+			end
+		end
+	end
+	return blocks
+end
+
+-- After the turn: each block keeps its layout (the texts stay where they were to each other) and goes where its box
+-- turned to, at its gap from the instance's turned shapes on the side it is now on. Returns how far each text moved
+local function placeTextBlocks(c,blocks,para,x,y)
+	local moved = {}
+	for _,b in ipairs(blocks) do
+		local bx1,by1,bx2,by2 = b.box[1],b.box[2],b.box[3],b.box[4]
+		local xs,ys = {},{}
+		for _,p in ipairs{{bx1,by1},{bx2,by1},{bx2,by2},{bx1,by2}} do
+			xs[#xs + 1],ys[#ys + 1] = c:rotateFlip(p[1],p[2],x,y,para)
+		end
+		local w,h = bx2-bx1,by2-by1
+		local ncx = (math.min(table.unpack(xs))+math.max(table.unpack(xs)))/2
+		local ncy = (math.min(table.unpack(ys))+math.max(table.unpack(ys)))/2
+		local nx1,ny1 = ncx-w/2,ncy-h/2
+		local px1,py1,px2,py2 = boxOf(c,b.body)
+		if b.gap and px1 then
+			local dx,dy = ncx-(px1+px2)/2,ncy-(py1+py2)/2
+			if math.abs(dx) >= math.abs(dy) then
+				nx1 = dx > 0 and px2+b.gap or px1-b.gap-w
+			else
+				ny1 = dy > 0 and py2+b.gap or py1-b.gap-h
+			end
+		end
+		local ox,oy = math.floor(nx1-bx1+0.5),math.floor(ny1-by1+0.5)
+		for i,o in ipairs(b.texts) do
+			local nx,ny = b.pos[i][1]+ox,b.pos[i][2]+oy
+			moved[o] = {nx-o.x[1],ny-o.y[1]}
+			o.x[1],o.y[1] = nx,ny
+		end
+	end
+	return moved
+end
+
+-- Rotate or flip the items of the running drag, move or placement around x,y. The property texts of an instance
+-- turn as one block: their places to each other stay (a stack stays a stack), the block goes to the turned side
 local function turnOp(para,x,y)
 	local c = cnv()
 	local lop = luaglOp()
@@ -444,12 +547,19 @@ local function turnOp(para,x,y)
 		return false
 	end
 	x,y = c:snap(x,y)
+	local blocks = textBlocks(c,op.items)
 	c:rotateFlipItems(op.items,x,y,para)
+	local moved = placeTextBlocks(c,blocks,para,x,y)
 	-- lua-gl puts the first object's first point at coor1 + (mouse - ref): turn coor1 around the same point less the
 	-- current offset so that the turned items stay where they are
 	local mx,my = c:sCoor2dCoor(c:getMouseOnCanvas())
 	local dx,dy = c:snap(mx-lop.ref.x,my-lop.ref.y)
 	lop.coor1.x,lop.coor1.y = c:rotateFlip(lop.coor1.x,lop.coor1.y,x-dx,y-dy,para)
+	-- the first item moved with its block: so does the point lua-gl places it by
+	local d = moved[(lop.objList or lop.grp or op.items)[1]]
+	if d then
+		lop.coor1.x,lop.coor1.y = lop.coor1.x+d[1],lop.coor1.y+d[2]
+	end
 	return true
 end
 

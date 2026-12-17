@@ -163,7 +163,7 @@ Double click a component in the project manager: it follows the mouse until you 
 | press and move | on an item: drag the selection, exactly what is selected (wires follow) |
 | press and move on empty space | selection rectangle: what is fully inside is selected (Ctrl adds to the selection) |
 | right click | the menu of a component (Descend into a block, Delete, Update from library, plugin items) |
-| R, Shift+R, H, V | rotate, rotate back, flip (in place, or while placing or dragging) |
+| R, Shift+R, H, V | rotate, rotate back, flip (in place, or while placing or dragging); a part's property texts move as one block and stay stacked |
 | Del | delete the selection (a selected property text alone: stop showing it; other parts of a component go only with it) |
 | Ctrl+C, Ctrl+X, Ctrl+V | copy, cut, paste (the paste follows the mouse until a click; also into another schematic) |
 | Ctrl+G, Ctrl+Shift+G | group the selected shapes and groups (groups nest), ungroup (one level) |

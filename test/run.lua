@@ -2000,6 +2000,61 @@ test("netlister: bus ports",function()
 	top.dirty = false
 end)
 
+test("property texts turn as one block",function()
+	local sch = freshSchematic("textblock")
+	editor.detach()
+	editor.attach()
+	local c = sch.cnvobj
+	local r = assert(sch:place("basic","R",nil,300,300))
+	r:setRef("R[1:10]")
+	r:setProperty("VALUE","1k")
+	local texts = r:propertyTexts()
+	eq(#texts,2,"two property texts")
+	local function at()
+		local out = {}
+		for k,o in ipairs(texts) do out[k] = o.x[1]..","..o.y[1] end
+		return table.concat(out," ")
+	end
+	local function layout()
+		return (texts[2].x[1]-texts[1].x[1])..","..(texts[2].y[1]-texts[1].y[1])
+	end
+	local function overlaps()
+		local body = {}
+		for _,o in ipairs(r:shapes()) do
+			if o.shape ~= "TEXT" and o.shape ~= "BLOCKINGRECT" then body[#body + 1] = o end
+		end
+		local x1,y1,x2,y2
+		for _,o in ipairs(body) do
+			for k = 1,#o.x do
+				x1,x2 = math.min(x1 or o.x[k],o.x[k]),math.max(x2 or o.x[k],o.x[k])
+				y1,y2 = math.min(y1 or o.y[k],o.y[k]),math.max(y2 or o.y[k],o.y[k])
+			end
+		end
+		for _,o in ipairs(texts) do
+			local a1,b1,a2,b2 = c:textBounds(o)
+			if a1 < x2 and a2 > x1 and b1 < y2 and b2 > y1 then return true end
+		end
+		return false
+	end
+	local start,stack = at(),layout()
+	check(not overlaps(),"the texts are off the body")
+	editor.select({{kind = "instance",inst = r}})
+	for k = 1,4 do
+		editor.key("rotate")
+		eq(layout(),stack,"rotated "..(k*90)..": the texts keep their stacking")
+		check(not overlaps(),"rotated "..(k*90)..": the texts are off the body")
+	end
+	eq(at(),start,"four turns: back where they were")
+	editor.key("flipH")
+	eq(layout(),stack,"flipped: the stacking stays")
+	check(not overlaps(),"flipped: off the body")
+	editor.key("flipH")
+	eq(at(),start,"flipped back")
+	sch:undoLast()
+	eq(layout(),stack,"undo keeps the stacking")
+	sch.dirty = false
+end)
+
 test("sheets library",function()
 	local _,PMG,NL = loadPhase3Plugins()
 	local prj = stdProject()
