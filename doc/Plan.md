@@ -621,8 +621,9 @@ The stack, in order. Each is a plugin; the core gains nothing it does not need.
   * a **plot object** with an API: the data (waveform sets and signals by name), its traces, axes, ranges, cursors and
     measurements, and drawing on any wx DC. It knows nothing of windows;
   * **hosts** for a plot object: its own window, a side page, and later a **plot placed in the schematic**: a drawing
-    object attached to a net (as lua-gl Demo's netobj attaches objects to wire segments, and as rigeda's labels
-    follow their wires), set from the Lua terminal to show that net's signal;
+    object placed anywhere on the sheet on its own, or optionally attached to a net (as lua-gl Demo's netobj attaches
+    objects to wire segments, and as rigeda's labels follow their wires); set from the Lua terminal to show any
+    signal, by default its net's when attached;
   * everything **scriptable from the Lua terminal** (`rigeda.waves`): open results, add and remove signals, zoom, place
     cursors, add measurements. That API is the base of a later **calculator / post processing plugin** (expressions on
     signals, measurements, results across runs).
