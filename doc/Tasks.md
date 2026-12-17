@@ -5,18 +5,14 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Stack
 
-1. **DNS**: point rigeda.org at GitHub Pages (the user: A records for @ to GitHub Pages' four addresses, a
-   CNAME for www to rigeda.github.io; then the site gets a CNAME file with rigeda.org, the custom domain is set in
-   the repository's Pages settings, and the docs' BASEURL in `tools/luatiddly/Config.lua` becomes
-   https://rigeda.org/docs).
-2. **Windows package**: many2one bundles the Lua, srlua makes the exe (with the app icon), Inno Setup the
+1. **Windows package**: many2one bundles the Lua, srlua makes the exe (with the app icon), Inno Setup the
    installer. rigeda needs a rule for its application folder when it runs bundled. Ship Lanes (`lanes.lua`,
    `lanes_core.dll`).
-3. **Linux package**.
-4. **Plots on the schematic**: a plot placed like a component, resizable, optionally attached to a net (by its wire)
+2. **Linux package**.
+3. **Plots on the schematic**: a plot placed like a component, resizable, optionally attached to a net (by its wire)
    as a probe and redrawn after every simulation (Plan 20).
-5. **Calculator plugin**: post-processing of waveforms on the plot object (`plugins/waves/plot.lua`).
-6. **Hierarchy editor plugin**: per simulation setup and per instance (by the path of instance ids), which file of
+4. **Calculator plugin**: post-processing of waveforms on the plot object (`plugins/waves/plot.lua`).
+5. **Hierarchy editor plugin**: per simulation setup and per instance (by the path of instance ids), which file of
    a component details it; overrides the netlisters' traversal lists (Plan 21).
 
 ## For the user to try
@@ -33,6 +29,8 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
+* 2026-12-17: the site on rigeda.org (DNS: A records for @ to GitHub Pages, www a CNAME to rigeda.github.io; the
+  custom domain set in rigeda/webforRigeda's Pages settings; the docs' links on https://rigeda.org/docs).
 * 2026-12-17: the documentation on the site, https://rigeda.github.io/webforRigeda/docs/Documentation.html: eight
   pages made from the README (`tools/readme2tw.lua`) into `wiki/rigeda.html`, published by LuaTiddly
   (`tools/luatiddly/`) into `docs/`; the home page's Documentation cards link them.
