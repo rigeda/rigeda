@@ -218,8 +218,11 @@ function P.simulate(sch)
 	if not ok then return nil,{err} end
 	os.remove(raw)
 	os.remove(log)
-	local cmd = string.format('"%s" -b -r "%s" -o "%s" "%s"',prog,raw,log,deck)
-	if package.config:sub(1,1) == "\\" then
+	-- what ngspice prints goes nowhere (its messages are in the log)
+	local windows = package.config:sub(1,1) == "\\"
+	local cmd = string.format('"%s" -b -r "%s" -o "%s" "%s" %s',prog,raw,log,deck,
+		windows and ">nul 2>&1" or ">/dev/null 2>&1")
+	if windows then
 		cmd = '"'..cmd..'"'		-- cmd /c takes away the outer quotes
 	end
 	os.execute(cmd)
