@@ -1,4 +1,5 @@
--- Example plugin: shows the plugin interface.
+-- Instances plugin: the instances of the open schematic (a side page, Tools > List instances, Describe on the right
+-- click). It is also an example of the plugin interface:
 --  * extends a core class (Instance:describe)
 --  * adds a menu item, a right click menu item and a side panel
 --  * listens to core events
@@ -6,7 +7,7 @@ local name = ...
 
 local P = {
 	_VERSION = "0.1",
-	_DESCRIPTION = "Example: instance list panel and descriptions",
+	_DESCRIPTION = "Instances: the instances of the schematic, in a side page and described one by one",
 	requires = {},
 }
 

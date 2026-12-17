@@ -14,7 +14,7 @@ return {
 		}},
 		{name = "netlister", path = "plugins/netlister", settings = {}},
 		{name = "properties", path = "plugins/properties", settings = {}},
-		{name = "example", path = "plugins/example", settings = {}},
+		{name = "instances", path = "plugins/instances", settings = {}},
 		-- AI clients (Claude Code) control rigeda over HTTP on this computer; Tools > MCP server shows how to connect
 		{name = "mcpserver", path = "plugins/mcpserver", settings = {port = 8765, autoStart = true}},
 	},

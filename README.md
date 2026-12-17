@@ -111,7 +111,9 @@ The configuration loads these plugins:
   (`netlist.ngspice.lua`: a template such as `$(ref) %(1) %(2) $(VALUE)?( TC1=$(TC1))`, top and bottom lines, or
   Lua). Hierarchical blocks become `.subckt`s. It reports references without a number or repeated, unconnected pins,
   components without guidance and missing values; the netlist is written anyway.
-* **example**: an example of the plugin interface (an Instances page, Tools > List instances).
+* **instances** (`plugins/instances`): the Instances page lists the instances of the open schematic, one line each
+  (reference, component, properties); Tools > List instances prints them and the right click menu has Describe. It
+  is also an example of the plugin interface.
 
 ## Libraries carry their meaning
 

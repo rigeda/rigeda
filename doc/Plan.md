@@ -420,7 +420,7 @@ Done:
   right click menu event), GUI extension points.
 * `src/rigeda/wxgui.lua` and `src/main.lua`: main window, project tree (double click opens a schematic or places a
   drawing at the middle of the view), canvas, zoom, Lua terminal, right click menu, plugin menus, tools and panels.
-* `plugins/example`: extends Instance, adds a menu item, a right click item and a panel.
+* `plugins/instances` (was `plugins/example`): extends Instance, adds a menu item, a right click item and a panel.
 * `test/run.lua`: headless tests of the core (102 checks); `test/checkglobals.lua` finds globals that are nil in the
   modules; `test/makelib.lua` makes the test library.
 
