@@ -4,12 +4,17 @@
 --   <project>/project.lua                 {name=, libraries = {{name=, path=, pathMode=, componentMode=}, ...}, data=,
 --                                          netStyles= (see Schematic:applyNetStyles)}
 --   <library>/library.lua                 (optional) the library's code: what the library means (see below)
---   <library>/<component>/component.lua   {representations = {{name=, file=, abstracts=}, ...}, default=, ...}
---   <library>/<component>/*.dia           drawings (lua-gl save strings); *.sch schematics (see schematic.lua)
+--   <library>/<component>/component.lua   {default = <the representation placed>, description=, prefix=, pins=,
+--                                          properties=, ...; representations = {{name=, file=}, ...} (optional)}
+--   <library>/<component>/*.dia           drawings (lua-gl save strings); *.sch schematics (see schematic.lua);
+--                                          any other files (datasheets, models, spreadsheets ...) belong to it too
+-- A component is its folder: every file in it describes the same component. Its representations are its drawings
+-- and schematics (any of them can be placed or opened); default says which one is placed. What a placed part's
+-- details are (a schematic, a model) is for the netlisters to find in the folder (their traversal lists).
 -- The project folder is itself a library (named after the project), always linked. A library folder without a
 -- project.lua opens as a project as well, to edit the library (openProject).
--- A component.lua without a representations list gets one representation per .dia and .sch file, named after the
--- file without its extension.
+-- The representations: those a component.lua lists, then every other .dia and .sch file of the folder, named after
+-- the file without its extension (with the extension when that name is taken).
 -- component.lua, project.lua and schematics are data: they run without globals.
 --
 -- Library code. library.lua runs (only when rigeda.trustLibrary allows it) with the library
@@ -53,14 +58,21 @@ local function newRepresentation(comp,spec)
 		component = comp,
 		name = spec.name,
 		file = files.join(comp.folder,spec.file),
-		abstracts = spec.abstracts,
 		spec = spec,
 	},R.meta.Representation)
 end
 
--- "schematic" for a .sch file, "drawing" otherwise
+-- "schematic" for a .sch file, "drawing" for a .dia file, else "file"
 function Representation:kind()
-	return files.ext(self.file):lower() == "sch" and "schematic" or "drawing"
+	local e = files.ext(self.file):lower()
+	if e == "sch" then return "schematic" end
+	if e == "dia" then return "drawing" end
+	return "file"
+end
+
+-- The file's name in the component's folder
+function Representation:fileName()
+	return files.name(self.file)
 end
 
 -- The text of the file
@@ -122,23 +134,6 @@ function Representation:ports()
 	return out
 end
 
--- The representation this one abstracts (the schematic behind a symbol), or nil
-function Representation:abstracted()
-	if self.abstracts then
-		return self.component:representation(self.abstracts)
-	end
-end
-
--- The representations that abstract this one
-function Representation:abstractions()
-	local out = {}
-	for _,r in ipairs(self.component:representations()) do
-		if r.abstracts == self.name then
-			out[#out + 1] = r
-		end
-	end
-	return out
-end
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Component
@@ -165,14 +160,22 @@ function Component:representations()
 		return self._reps
 	end
 	local reps = {}
-	local specs = self.manifest.representations
-	if type(specs) ~= "table" then
-		specs = {}
-		for _,f in ipairs(files.list(self.folder,"file")) do
-			local e = files.ext(f):lower()
-			if e == "dia" or e == "sch" then
-				specs[#specs + 1] = {name = f:sub(1,-#e-2),file = f}
-			end
+	local specs = {}
+	local names,used = {},{}
+	for _,spec in ipairs(type(self.manifest.representations) == "table" and self.manifest.representations or {}) do
+		specs[#specs + 1] = spec
+		names[spec.name] = true
+		used[tostring(spec.file):lower()] = true
+	end
+	local found = files.list(self.folder,"file")
+	table.sort(found)
+	for _,f in ipairs(found) do
+		local e = files.ext(f):lower()
+		if (e == "dia" or e == "sch") and not used[f:lower()] then
+			local n = f:sub(1,-#e-2)
+			if names[n] then n = f end
+			names[n] = true
+			specs[#specs + 1] = {name = n,file = f}
 		end
 	end
 	for _,spec in ipairs(specs) do
@@ -180,6 +183,17 @@ function Component:representations()
 	end
 	self._reps = reps
 	return reps
+end
+
+-- The component's schematics (its .sch representations), the one named "schematic" first
+function Component:schematics()
+	local out = {}
+	for _,r in ipairs(self:representations()) do
+		if r:kind() == "schematic" then
+			if r.name == "schematic" then table.insert(out,1,r) else out[#out + 1] = r end
+		end
+	end
+	return out
 end
 
 function Component:representation(name)
@@ -268,7 +282,7 @@ function Library:refresh()
 end
 
 -- Make a new component in the library: a folder with component.lua and the empty representation files.
--- spec = {representations = {{name=, file=, abstracts=}, ...}, default=, ...any other manifest fields}; without
+-- spec = {representations = {{name=, file=}, ...}, default=, ...any other manifest fields}; without
 -- representations it gets one drawing, symbol.dia. Returns the component or nil,msg
 function Library:newComponent(name,spec)
 	if type(name) ~= "string" or not name:match("^[%w_%-%.]+$") then
@@ -308,7 +322,7 @@ function Library:newComponent(name,spec)
 	return self:component(name)
 end
 
--- Add a representation to a component: spec = {name=, file=, abstracts=}. The file is made empty if it is not there.
+-- Add a representation to a component: spec = {name=, file=}. The file is made empty if it is not there.
 -- Returns the representation or nil,msg
 function Component:addRepresentation(spec)
 	if type(spec) ~= "table" or type(spec.name) ~= "string" or type(spec.file) ~= "string" then
@@ -324,7 +338,7 @@ function Component:addRepresentation(spec)
 			m.representations[#m.representations + 1] = r.spec
 		end
 	end
-	m.representations[#m.representations + 1] = {name = spec.name,file = spec.file,abstracts = spec.abstracts}
+	m.representations[#m.representations + 1] = {name = spec.name,file = spec.file}
 	local f = files.join(self.folder,spec.file)
 	if not files.isFile(f) then
 		local ok,msg = files.writeFile(f,"")

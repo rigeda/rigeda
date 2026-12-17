@@ -17,7 +17,7 @@
 --    number one (R? -> R3), Annotate all again renumbers all, Check references lists the repeated ones. A reference
 --    set that another instance of the schematic has (typed, or pasted) is reported (settings.checkReferences).
 --  * New schematic, new component (in the project or a library), a representation added to a component, a symbol
---    for a schematic (a drawing that abstracts it).
+--    for a schematic (a drawing beside it, placed by default).
 --
 -- Settings: libraries = {{name=, path=}, ...} (paths relative to the configuration file), openAtStart (true),
 --   checkReferences (true).
@@ -486,7 +486,7 @@ function P.symbolDrawing(ports,title)
 	return require("tableUtils").t2sr(drawn)
 end
 
--- A symbol for a schematic of the project: a drawing that abstracts the schematic, made the default representation.
+-- A symbol for a schematic of the project: a drawing beside the schematic, made the default representation.
 -- It is made from the schematic's ports (P.symbolDrawing) when it has some. Returns the representation (open it to
 -- change the symbol)
 function P.addSymbol(cname)
@@ -503,7 +503,7 @@ function P.addSymbol(cname)
 		return nil,cname.." has no schematic"
 	end
 	local rep
-	rep,msg = comp:addRepresentation{name = "symbol",file = "symbol.dia",abstracts = "schematic"}
+	rep,msg = comp:addRepresentation{name = "symbol",file = "symbol.dia"}
 	if not rep then
 		return nil,msg
 	end
@@ -856,7 +856,7 @@ local function buildWindow()
 				local ci = tr:AppendItem(li,c.name..(desc ~= "" and ("  - "..desc) or "")..(c.error and " (error)" or ""))
 				data[ci:GetValue()] = {kind = "component",lib = l,comp = c}
 				for _,rep in ipairs(c:representations()) do
-					local t = rep.name.." ["..rep:kind().."]"..(rep.abstracts and (" abstracts "..rep.abstracts) or "")
+					local t = rep.name.." ["..rep:kind().."]"
 					local ri = tr:AppendItem(ci,t)
 					data[ri:GetValue()] = {kind = "representation",lib = l,comp = c,rep = rep}
 				end

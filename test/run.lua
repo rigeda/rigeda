@@ -296,7 +296,7 @@ test("project",function()
 	eq(rigeda.project(),prj,"current project")
 end)
 
--- A symbol for the schematic amp of the project: amp/symbol.dia abstracts amp/schematic.sch
+-- A symbol for the schematic amp of the project: amp/symbol.dia beside amp/schematic.sch
 local function addAmpSymbol(prj)
 	local comp = assert(prj:newSchematic("amp"))
 	symbols.write(comp:path("symbol.dia"),{
@@ -305,7 +305,7 @@ local function addAmpSymbol(prj)
 		texts = {{0,40,"$(ref)"}},
 	})
 	local m = comp.manifest
-	m.representations[#m.representations + 1] = {name = "symbol",file = "symbol.dia",abstracts = "schematic"}
+	m.representations[#m.representations + 1] = {name = "symbol",file = "symbol.dia"}
 	m.default = "symbol"
 	assert(data.save(comp:path("component.lua"),m))
 	prj:ownLibrary():refresh()
@@ -429,14 +429,14 @@ test("hierarchy",function()
 	local amp = addAmpSymbol(prj)
 	eq(names(amp:representations()),"schematic,symbol","amp representations")
 	local sym = amp:representation("symbol")
-	eq(sym:abstracted(),amp:representation("schematic"),"symbol abstracts schematic")
-	eq(names(amp:representation("schematic"):abstractions()),"symbol","abstractions")
+	eq(sym:kind(),"drawing","the symbol is a drawing")
+	eq(amp:schematics()[1],amp:representation("schematic"),"the component's schematic")
 	local sch = assert(rigeda.openSchematic("top"))
 	local a = assert(sch:place("proj","amp",nil,400,300))
 	eq(a.rep,"symbol","default representation placed")
 	eq(a:descend().file,amp:representation("schematic").file,"descend gives the schematic")
 	eq(names(a:ports()),"IN,OUT,G","block ports")
-	check(not sch:place("proj","amp","schematic",0,0),"a schematic cannot be placed")
+
 	-- context menu
 	local items = sch:contextMenu(a)
 	eq(names(items,"id"),"descend,delete,update","core items")
@@ -1768,7 +1768,7 @@ test("project manager functions",function()
 	sch:label("OUT",100,0,"port")
 	assert(sch:save())
 	local rep = assert(PMG.addSymbol("blk"))
-	eq(rep.abstracts,"schematic","the symbol abstracts the schematic")
+	eq(own:component("blk"):schematics()[1].name,"schematic","the symbol's component has the schematic")
 	eq(own:component("blk"):defaultRepresentation().name,"symbol","the symbol is placed by default")
 	check(not PMG.addSymbol("blk"),"no second symbol")
 	local doc = assert(rigeda.openSchematic(rep))
@@ -2142,6 +2142,32 @@ test("netlister: hierarchy",function()
 	-- the netlist of a schematic that is not open
 	text = NL.netlist(amp)
 	check(text:find("R1 IN OUT 1k",1,true),"netlist of a component's schematic")
+	-- the block placed as its schematic: the same subcircuit (the traversal list: the placed file is a schematic)
+	local u3 = assert(top:place("proj","nlamp","schematic",0,800))
+	u3:setRef("U3")
+	B.label("o2",u3,"IN") B.label("o3",u3,"OUT")
+	text = NL.netlist(top)
+	check(text:find("XU3 o2 o3 nlamp",1,true) and select(2,text:gsub("%.subckt nlamp","")) == 1,
+		"a placed schematic is the same block: "..text)
+	-- a second schematic in the folder: schematic.sch comes first in the default list
+	assert(files.copyFile(files.join(amp.folder,"schematic.sch"),files.join(amp.folder,"alt.sch")))
+	own:refresh()
+	local res = NL.resolve(u1,"ngspice")
+	eq(res and res.file,"schematic.sch","schematic.sch first")
+	-- a traversal list that resolves nothing is reported; several matches of a glob are warned about
+	NL.init(rigeda,{traversal = {ngspice = {"symbol.dia"}}})
+	local _,noRes = NL.netlist(top)
+	check(table.concat(noRes,"; "):find("U1 (proj/nlamp) has no ngspice netlist: nothing in the traversal list",1,true),
+		"nothing resolves: reported")
+	NL.init(rigeda,{traversal = {ngspice = {"*.sch"}}})
+	local warned
+	res = NL.resolve(u1,"ngspice",function(t) warned = t end)
+	check(res and res.file == "alt.sch" and warned and warned:find("several files match",1,true),
+		"a glob with several matches: the first by name, with a warning")
+	NL.init(rigeda,{})
+	os.remove(files.join(amp.folder,"alt.sch"))
+	own:refresh()
+	top.dirty = false
 end)
 
 test("netlister: bus ports",function()

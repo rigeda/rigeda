@@ -15,7 +15,15 @@
 --
 -- The top lines of all instances are written first in priority order (lower first; the same line once), then the
 -- blocks, then the instances of the schematic, then the bottom lines and the mode's footer.
--- Hierarchy: an instance whose representation abstracts a schematic is a block: the schematic becomes a subcircuit
+-- What an instance is: the traversal list of the mode (setting traversal = {<mode> = {...}}; default
+-- {"(placed)", "schematic.sch", "*.sch"}) names files of the instance's component folder, in order: "(placed)" is the
+-- file it was
+-- placed with, other entries are file names or globs (* and ?; several matches: the first by name, with a warning).
+-- The first file that resolves is used: a file the component's netlist guidance covers (guidance.files: a list of
+-- file names or globs; without it the guidance covers the placed file) gives the instance's lines from the guidance;
+-- otherwise a schematic (.sch) makes the instance a block. Nothing resolving is reported. So a part (a symbol with
+-- guidance) is written from its guidance, and a block (a symbol, or a schematic placed as it is) from its schematic.
+-- Hierarchy: the block's schematic becomes a subcircuit
 -- (once, named after its component) with the schematic's ports as its pins in their order, and the instance a call
 -- of it with the nets at the block's ports of the same names. A port of several signals (D[7:0]) is that many pins
 -- of the subcircuit (D7 ... D0); the pin of the same name on the symbol takes a bus of the same width (its signals
@@ -40,6 +48,8 @@
 --                                    file and the problems
 --   expand(template, value, net)     the template language: value(name) and net(pin) give strings or nil; returns
 --                                    the text and the array of the missing $() and %()
+--   resolve(inst, mode[, warn])      what an instance is for a mode (the traversal list): {guide=, file=} or
+--                                    {sub = <schematic representation>, file=}, or nil and why
 local _ = ...		-- the plugin name
 
 local P = {
@@ -49,6 +59,70 @@ local P = {
 }
 
 local R
+local settings = {}
+
+local DEFAULT_TRAVERSAL = {"(placed)","schematic.sch","*.sch"}
+
+-- A glob (* and ?) as a Lua pattern, case insensitive
+local function globMatch(glob,name)
+	local p = "^"..glob:lower():gsub("[%^%$%(%)%%%.%[%]%+%-]","%%%0"):gsub("%*",".*"):gsub("%?",".").."$"
+	return name:lower():match(p) ~= nil
+end
+
+-- What an instance resolves to for a mode: {guide = <guidance>, file = } or {sub = <schematic representation>,
+-- file = }, or nil and the problem. warn(text) reports a warning
+function P.resolve(inst,modeName,warn)
+	local comp = inst:component()
+	if not comp then return nil,"its component is missing" end
+	local placed = inst:representation()
+	local placedName = placed and placed:fileName()
+	local list = (settings.traversal or {})[modeName] or DEFAULT_TRAVERSAL
+	local guide = comp:ask("netlist",modeName)
+	local function covered(f)
+		if type(guide) ~= "table" then return false end
+		if type(guide.files) ~= "table" then return f == placedName end
+		for _,g in ipairs(guide.files) do
+			if globMatch(g,f) then return true end
+		end
+		return false
+	end
+	local found = R.files.list(comp.folder,"file")
+	table.sort(found)
+	local tried = {}
+	for _,entry in ipairs(list) do
+		local cands = {}
+		if entry == "(placed)" then
+			cands = {placedName}
+		else
+			for _,f in ipairs(found) do
+				if globMatch(entry,f) then cands[#cands + 1] = f end
+			end
+		end
+		for _,f in ipairs(cands) do
+			tried[#tried + 1] = f
+			local res
+			if covered(f) then
+				res = {guide = guide,file = f}
+			elseif R.files.ext(f):lower() == "sch" then
+				for pass = 1,2 do
+					for _,r in ipairs(comp:representations()) do
+						if r:fileName():lower() == f:lower() and r:kind() == "schematic" then res = {sub = r,file = f} end
+					end
+					if res then break end
+					comp._reps = nil		-- the file is newer than the list: read the folder again
+				end
+			end
+			if res then
+				if #cands > 1 and warn then
+					warn("several files match "..entry.." ("..table.concat(cands,", ").."): "..f.." is used")
+				end
+				return res
+			end
+		end
+	end
+	return nil,"nothing in the traversal list ("..table.concat(list,", ")..") resolves"..
+		(#tried > 0 and (": tried "..table.concat(tried,", ")) or "")
+end
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Template language
@@ -367,8 +441,8 @@ function P.netlist(target,modeName)
 			local label = where..": "..ref
 			local copies = copiesOf(inst) or {inst.ref or false}
 			local nc = #copies
-			local rep = inst:representation()
-			local sub = rep and rep:abstracted()
+			local resolved,why = P.resolve(inst,modeName,function(t) problem(label..": "..t) end)
+			local sub = resolved and resolved.sub
 			if sub then
 				if sub:kind() ~= "schematic" then
 					problem(label..": the block's "..sub.name.." is not a schematic")
@@ -394,11 +468,11 @@ function P.netlist(target,modeName)
 				end
 			else
 				local comp = inst:component()
-				local g = comp and comp:ask("netlist",modeName)
+				local g = resolved and resolved.guide
 				if type(g) ~= "table" then
 					if #inst:ports() > 0 then
-						problem(label.." ("..inst.lib.."/"..inst.comp..") has no "..modeName.." netlist guidance")
-						lines[#lines + 1] = mode.comment(ref.." ("..inst.lib.."/"..inst.comp.."): no netlist guidance")
+						problem(label.." ("..inst.lib.."/"..inst.comp..") has no "..modeName.." netlist: "..tostring(why))
+						lines[#lines + 1] = mode.comment(ref.." ("..inst.lib.."/"..inst.comp.."): no netlist")
 					end
 				else
 					for ci,cref in ipairs(copies) do
@@ -565,8 +639,9 @@ local function showText(title,text)
 	return f
 end
 
-function P.init(rigeda)
+function P.init(rigeda,s)
 	R = rigeda
+	settings = s or {}
 	for mname in pairs(P.modes) do
 		R.gui.addMenu("&Tools","&Netlist ("..mname..")",function()
 			local file,problems = P.write(nil,mname)

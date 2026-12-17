@@ -238,13 +238,17 @@ function Instance:representation()
 	return comp:representation(self.rep)
 end
 
--- The representation this instance's representation abstracts (the schematic of a hierarchical block), or nil
+-- The schematic to descend into (the inside of a block): the placed representation when it is a schematic, else the
+-- component's schematic (the one named schematic first). nil when the component has none
 function Instance:descend()
 	local rep,msg = self:representation()
 	if not rep then
 		return nil,msg
 	end
-	return rep:abstracted()
+	if rep:kind() == "schematic" then
+		return rep
+	end
+	return rep.component:schematics()[1]
 end
 
 function Instance:ports()
@@ -985,8 +989,8 @@ end
 
 -- The drawing of a representation as a table, its string, and the port names in file order
 local function readDrawing(rep)
-	if rep:kind() ~= "drawing" then
-		return nil,"Only drawings can be placed; "..rep.name.." is a schematic"
+	if rep:kind() == "file" then
+		return nil,"Only drawings and schematics can be placed; "..rep.name.." is neither"
 	end
 	local str,msg = rep:drawing()
 	if not str then
@@ -2508,8 +2512,7 @@ function Schematic:contextMenu(inst)
 			end
 		end},
 	}
-	local rep = inst:representation()
-	if rep and rep:abstracted() then
+	if inst:descend() then
 		table.insert(items,1,{id = "descend",label = "Descend",action = function(i)
 			local r = i:descend()
 			if r then
