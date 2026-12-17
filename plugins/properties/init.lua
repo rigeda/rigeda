@@ -381,13 +381,12 @@ local function panel(parent)
 			grid:DeleteRows(0,grid:GetNumberRows())
 		end
 		grid:AppendRows(#rows)
-		-- a net's row spans the three columns (it has no Show or Format), its text broken into lines to fit
-		local spanWidth = grid:GetColSize(0) + grid:GetColSize(1) + grid:GetColSize(2) - 8
+		-- a net's values are broken into lines to fit the Value column
+		local valueWidth = grid:GetColSize(0) - 8
 		for i,r in ipairs(rows) do
 			local value = r.value ~= nil and tostring(r.value) or ""
 			grid:SetRowLabelValue(i-1,r.name)
-			grid:SetCellSize(i-1,0,1,seg and 3 or 1)
-			grid:SetCellValue(i-1,0,(seg and not r.edit) and wrap(value,spanWidth) or value)
+			grid:SetCellValue(i-1,0,(seg and not r.edit) and wrap(value,valueWidth) or value)
 			grid:SetCellValue(i-1,1,r.shown and "1" or "")
 			grid:SetCellValue(i-1,2,r.format or "")
 			-- a net's rows are information, but its name
@@ -472,7 +471,8 @@ local function panel(parent)
 	-- For scripts: the widgets
 	P.panel = {panel = pnl,grid = grid,title = title,fill = fill,instance = function() return inst end,
 		segment = function() return seg end}
-	grid:Connect(wx.wxEVT_SIZE,function(event)
+	-- the Value column made wider or narrower: the lines again
+	grid:Connect(wx.wxEVT_GRID_COL_SIZE,function(event)
 		if seg then stale = true end
 		event:Skip()
 	end)
