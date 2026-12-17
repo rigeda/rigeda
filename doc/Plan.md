@@ -624,13 +624,17 @@ The stack, in order. Each is a plugin; the core gains nothing it does not need.
     object placed anywhere on the sheet on its own, or optionally attached to a net (as lua-gl Demo's netobj attaches
     objects to wire segments, and as rigeda's labels follow their wires); set from the Lua terminal to show any
     signal. Attached to a net it is a **probe**: a small plot beside the net that shows that net's waveform and is
-    redrawn after every simulation (it follows the net when the net is renamed or the wire is dragged);
+    redrawn after every simulation (it follows the net when the net is renamed or the wire is dragged). A plot on the
+    schematic is its own kind of object that behaves like a component (selected, moved, turned, deleted, undone, its
+    properties in the Properties page, saved with the schematic) and can also be resized. The simulator sends an event
+    with each run's results, and the probes redraw from it; a probe keeps its wire, not a net name, and finds the
+    wire's net name at each run (automatic names change);
   * everything **scriptable from the Lua terminal** (`rigeda.waves`): open results, add and remove signals, zoom, place
     cursors, add measurements. That API is the base of a later **calculator / post processing plugin** (expressions on
     signals, measurements, results across runs).
   * cross probing: a click on a net in the schematic adds its signal.
 * **Switched capacitor plugin** on `switchcap` (Lua, `B:\Milind\My Work\My Programs\Lua\switchcap`; later in the rigeda
-  GitHub organization). It has **its own library** in the switchcap repository, so that the parts it understands are
+  GitHub organization). The plugin and **its own library** both live in the switchcap repository, so that the parts it understands are
   exactly the ones offered: capacitors, switches with a clock phase, ideal op-amps, input sources and ground. The
   plugin turns the schematic into switchcap's states (for each phase: the nodes joined by closed switches merged, the
   capacitors between the merged nodes) and node rules (inputs, ground, op-amp inputs as virtual grounds held by
