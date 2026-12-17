@@ -1,0 +1,537 @@
+-- The plot object of the waveform viewer (doc/Plan.md 20): its data, traces, axes, cursors and measurements, drawn on
+-- any wx DC by gnuplot (luagnuplot's gnuplot module: commands in, drawing commands out, rendered here). It knows no
+-- window: hosts (the viewer window, later a plot on the schematic) give it a DC and a size.
+--
+--   local plot = Plot.new{title=, xlog=, ylog=}
+--   plot:setData(results)         the results of a simulation (the ngspice plugin's): the traces find their signals
+--   plot:add(signal[, opts])      a trace: opts.plot (tran, ac, dc ...; default the last plot), opts.part for complex
+--                                 values (db (default), mag, phase, real, imag), opts.color ({r,g,b}), opts.label
+--   plot:remove(signal), plot:clear(), plot:traces()
+--   plot:zoom(x1, x2[, y1, y2]), plot:autoscale(), plot:ranges()   (x1, x2, y1, y2 in use)
+--   plot:setCursor(n, x), plot:cursorValues(n)   the cursors (1 and 2) and each trace's value there
+--   plot:valueAt(signal, x)       a trace's value at x (linear between points)
+--   plot:measure(signal, kind[, a, b])   max, min, pp (peak to peak), avg, rms (over the x range shown, or a..b),
+--                                 at (the value at a), cross (the first x where it crosses the value a, rising or
+--                                 falling as b says), period and freq (from its crossings of its middle level)
+--   plot:addMeasure(signal, kind[, a, b])   a measurement the hosts show; plot:measurements()
+--   plot:toPixel(x, y, w, h), plot:fromPixel(px, py, w, h)   between data and a w x h drawing
+--   plot:script(w, h, theme)      the gnuplot commands (and the data blocks) of the plot
+--   plot:draw(dc, w, h, theme)    draws it (wx; gnuplot): theme = {background=, text=, grid=, cursor=} {r,g,b} each
+local M = {}
+
+local Plot = {}
+Plot.__index = Plot
+
+-- The plot area of a w x h drawing, as fractions of it (so that data and pixels map without asking gnuplot)
+local MARGIN = {left = 0.09,right = 0.97,bottom = 0.12,top = 0.93}
+local PALETTE = {{31,111,178},{214,96,45},{31,138,76},{178,58,46},{122,83,170},{184,140,20},{30,150,160},{90,90,90}}
+
+function M.new(opts)
+	opts = opts or {}
+	return setmetatable({title = opts.title,xlog = opts.xlog,ylog = opts.ylog,list = {},cursors = {},
+		measures = {},data = nil},Plot)
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Data and traces
+
+local function partOf(v,part)
+	if type(v) ~= "table" then return v end
+	local re,im = v[1],v[2]
+	if part == "real" then return re end
+	if part == "imag" then return im end
+	if part == "phase" then return math.deg(math.atan(im,re)) end
+	local m = math.sqrt(re*re + im*im)
+	if part == "mag" then return m end
+	return 20*math.log(math.max(m,1e-300),10)		-- db
+end
+
+-- Find a trace's values in the data: x and y arrays (numbers), or nil,msg
+local function resolve(self,t)
+	local res = self.data
+	if not res then return nil,"No results" end
+	local pl = res.plot and res:plot(t.plot) or (res.plots and res.plots[#res.plots])
+	if not pl then return nil,"No "..tostring(t.plot or "").." plot in the results" end
+	local y,x = pl:get(t.signal)
+	if not y then return nil,"No signal "..t.signal.." in the "..tostring(pl.kind).." plot" end
+	local xs,ys = {},{}
+	for k = 1,#y do
+		xs[k] = type(x[k]) == "table" and x[k][1] or x[k]
+		ys[k] = partOf(y[k],t.part)
+	end
+	t.complex = type(y[1]) == "table"
+	t.kind = pl.kind
+	return xs,ys
+end
+
+function Plot:setData(results)
+	self.data = results
+	for _,t in ipairs(self.list) do
+		t.x,t.y,t.error = nil,nil,nil
+		local x,y = resolve(self,t)
+		if x then t.x,t.y = x,y else t.error = y end
+	end
+	-- an AC plot is shown on a log frequency axis unless told otherwise
+	if self.xlog == nil and self.list[1] and self.list[1].kind == "ac" then
+		self.autoXlog = true
+	end
+	return self
+end
+
+function Plot:add(signal,opts)
+	opts = opts or {}
+	for _,t in ipairs(self.list) do
+		if t.signal == signal and t.plot == opts.plot and t.part == opts.part then return t end
+	end
+	local t = {signal = signal,plot = opts.plot,part = opts.part,label = opts.label,
+		color = opts.color or PALETTE[(#self.list % #PALETTE) + 1]}
+	local x,y = resolve(self,t)
+	if x then
+		t.x,t.y = x,y
+	elseif self.data then
+		return nil,y		-- not in the results (without results yet it waits for them)
+	else
+		t.error = y
+	end
+	if t.kind == "ac" and self.xlog == nil then self.autoXlog = true end
+	self.list[#self.list + 1] = t
+	return t
+end
+
+function Plot:remove(signal)
+	for i = #self.list,1,-1 do
+		if self.list[i].signal == signal then table.remove(self.list,i) end
+	end
+end
+
+function Plot:clear()
+	self.list,self.measures = {},{}
+end
+
+function Plot:traces()
+	return self.list
+end
+
+function Plot:isXlog()
+	if self.xlog ~= nil then return self.xlog end
+	return self.autoXlog or false
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Ranges
+
+-- The x and y extents of the traces (y only over x1..x2 when given)
+local function extents(self,x1,x2)
+	local xa,xb,ya,yb
+	for _,t in ipairs(self.list) do
+		if t.x then
+			for k = 1,#t.x do
+				local x,y = t.x[k],t.y[k]
+				xa,xb = math.min(xa or x,x),math.max(xb or x,x)
+				if y and y == y and (not x1 or (x >= x1 and x <= x2)) then
+					ya,yb = math.min(ya or y,y),math.max(yb or y,y)
+				end
+			end
+		end
+	end
+	return xa,xb,ya,yb
+end
+
+function Plot:zoom(x1,x2,y1,y2)
+	if x1 and x2 and x1 > x2 then x1,x2 = x2,x1 end
+	if y1 and y2 and y1 > y2 then y1,y2 = y2,y1 end
+	self.xr = x1 and {x1,x2} or nil
+	self.yr = y1 and {y1,y2} or nil
+end
+
+function Plot:autoscale()
+	self.xr,self.yr = nil,nil
+end
+
+-- The ranges in use: x1, x2, y1, y2 (the zoom, else the data with a margin above and below)
+function Plot:ranges()
+	local xa,xb = extents(self)
+	local x1,x2 = xa or 0,xb or 1
+	if self.xr then x1,x2 = self.xr[1],self.xr[2] end
+	if x1 == x2 then x1,x2 = x1 - 0.5,x2 + 0.5 end
+	if self.yr then return x1,x2,self.yr[1],self.yr[2] end
+	local _,_,ya,yb = extents(self,x1,x2)
+	ya,yb = ya or 0,yb or 1
+	if ya == yb then ya,yb = ya - 0.5,yb + 0.5 end
+	local m = (yb - ya)*0.06
+	return x1,x2,ya - m,yb + m
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Mapping
+
+local function axis(v,a,b,log)
+	if log then
+		v,a,b = math.log(math.max(v,1e-300),10),math.log(math.max(a,1e-300),10),math.log(math.max(b,1e-300),10)
+	end
+	return (v - a)/(b - a)
+end
+
+local function unaxis(f,a,b,log)
+	if log then
+		a,b = math.log(math.max(a,1e-300),10),math.log(math.max(b,1e-300),10)
+		return 10^(a + f*(b - a))
+	end
+	return a + f*(b - a)
+end
+
+function Plot:toPixel(x,y,w,h)
+	local x1,x2,y1,y2 = self:ranges()
+	local px = w*MARGIN.left + axis(x,x1,x2,self:isXlog())*w*(MARGIN.right - MARGIN.left)
+	local py = h*(1 - MARGIN.bottom) - axis(y,y1,y2,self.ylog)*h*(MARGIN.top - MARGIN.bottom)
+	return px,py
+end
+
+function Plot:fromPixel(px,py,w,h)
+	local x1,x2,y1,y2 = self:ranges()
+	local fx = (px - w*MARGIN.left)/(w*(MARGIN.right - MARGIN.left))
+	local fy = (h*(1 - MARGIN.bottom) - py)/(h*(MARGIN.top - MARGIN.bottom))
+	return unaxis(fx,x1,x2,self:isXlog()),unaxis(fy,y1,y2,self.ylog)
+end
+
+-- true when px,py is in the plot area of a w x h drawing
+function Plot:inArea(px,py,w,h)
+	return px >= w*MARGIN.left and px <= w*MARGIN.right and py >= h*(1 - MARGIN.top) and py <= h*(1 - MARGIN.bottom)
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Values, cursors and measurements
+
+local function findTrace(self,signal)
+	if type(signal) == "table" then return signal end
+	for _,t in ipairs(self.list) do
+		if t.signal == signal then return t end
+	end
+end
+
+local function interp(t,x)
+	local xs,ys = t.x,t.y
+	if not xs or #xs == 0 then return nil end
+	if x <= xs[1] then return ys[1] end
+	if x >= xs[#xs] then return ys[#ys] end
+	local lo,hi = 1,#xs
+	while hi - lo > 1 do
+		local mid = (lo + hi)//2
+		if xs[mid] <= x then lo = mid else hi = mid end
+	end
+	local f = (x - xs[lo])/(xs[hi] - xs[lo])
+	return ys[lo] + f*(ys[hi] - ys[lo])
+end
+
+function Plot:valueAt(signal,x)
+	local t = findTrace(self,signal)
+	return t and interp(t,x)
+end
+
+function Plot:setCursor(n,x)
+	self.cursors[n] = x
+end
+
+-- The values of the traces at cursor n: {{signal=, value=}, ...}, and its x
+function Plot:cursorValues(n)
+	local x = self.cursors[n]
+	if not x then return nil end
+	local out = {}
+	for _,t in ipairs(self.list) do
+		out[#out + 1] = {signal = t.label or t.signal,value = interp(t,x)}
+	end
+	return out,x
+end
+
+-- The points of a trace between a and b (default: the x range shown)
+local function window(self,t,a,b)
+	if not a then
+		local x1,x2 = self:ranges()
+		a,b = x1,x2
+	end
+	local xs,ys = {},{}
+	for k = 1,#(t.x or {}) do
+		if t.x[k] >= a and t.x[k] <= b then
+			xs[#xs + 1],ys[#ys + 1] = t.x[k],t.y[k]
+		end
+	end
+	return xs,ys
+end
+
+-- The x where the trace crosses value v (dir: "rise", "fall" or nil: either), the n-th time (default the first)
+local function crossings(t,v,dir)
+	local out = {}
+	local xs,ys = t.x or {},t.y or {}
+	for k = 2,#xs do
+		local a,b = ys[k-1] - v,ys[k] - v
+		local rise,fall = a < 0 and b >= 0,a > 0 and b <= 0
+		if (rise and dir ~= "fall") or (fall and dir ~= "rise") then
+			out[#out + 1] = xs[k-1] + (xs[k] - xs[k-1])*(-a)/(b - a)
+		end
+	end
+	return out
+end
+
+function Plot:measure(signal,kind,a,b)
+	local t = findTrace(self,signal)
+	if not t or not t.x then return nil,"No trace "..tostring(signal) end
+	if kind == "at" then return interp(t,a) end
+	if kind == "cross" then
+		return crossings(t,a,b)[1]
+	end
+	local xs,ys = window(self,t,a,b)
+	if #ys == 0 then return nil,"No points in the range" end
+	local mn,mx = math.huge,-math.huge
+	for _,y in ipairs(ys) do mn,mx = math.min(mn,y),math.max(mx,y) end
+	if kind == "max" then return mx end
+	if kind == "min" then return mn end
+	if kind == "pp" then return mx - mn end
+	if kind == "avg" or kind == "rms" then
+		if #xs == 1 then return kind == "avg" and ys[1] or math.abs(ys[1]) end
+		-- trapezoids, as the points are not evenly spaced
+		local s = 0
+		for k = 2,#xs do
+			local y1,y2 = ys[k-1],ys[k]
+			if kind == "rms" then y1,y2 = y1*y1,y2*y2 end
+			s = s + (y1 + y2)/2*(xs[k] - xs[k-1])
+		end
+		s = s/(xs[#xs] - xs[1])
+		return kind == "rms" and math.sqrt(s) or s
+	end
+	if kind == "period" or kind == "freq" then
+		-- the crossings of its middle in one direction (rising, else falling): whole periods apart
+		local mid = {x = xs,y = ys}
+		local c = crossings(mid,(mn + mx)/2,"rise")
+		if #c < 2 then c = crossings(mid,(mn + mx)/2,"fall") end
+		if #c < 2 then return nil,"Less than a whole period in the range" end
+		local p = (c[#c] - c[1])/(#c - 1)
+		return kind == "freq" and 1/p or p
+	end
+	return nil,"Unknown measurement "..tostring(kind)
+end
+
+function Plot:addMeasure(signal,kind,a,b)
+	self.measures[#self.measures + 1] = {signal = signal,kind = kind,a = a,b = b}
+end
+
+-- The measurements with their values: {{signal=, kind=, value=, error=}, ...}
+function Plot:measurements()
+	local out = {}
+	for _,m in ipairs(self.measures) do
+		local v,err = self:measure(m.signal,m.kind,m.a,m.b)
+		out[#out + 1] = {signal = m.signal,kind = m.kind,a = m.a,b = m.b,value = v,error = err}
+	end
+	return out
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- gnuplot
+
+local PREFIX = {[-5] = "f",[-4] = "p",[-3] = "n",[-2] = "u",[-1] = "m",[0] = "",[1] = "k",[2] = "M",[3] = "G",
+	[4] = "T"}
+
+-- An engineering number: 1.5m, 500u, 2.2k
+function M.eng(v)
+	if type(v) ~= "number" then return tostring(v) end
+	if v == 0 then return "0" end
+	if v ~= v or v == math.huge or v == -math.huge then return tostring(v) end
+	local e = math.floor(math.log(math.abs(v),10)/3)
+	e = math.max(-5,math.min(4,e))
+	local m = v/10^(3*e)
+	if math.abs(m) >= 999.95 and e < 4 then m,e = m/1000,e + 1 end
+	return string.format("%.4g",m)..PREFIX[e]
+end
+
+-- Ticks of a linear axis from a to b: about n of them at 1, 2 or 5 times a power of ten, labelled in engineering
+-- notation (the gnuplot list: ("1m" 0.001, ...))
+local function ticks(a,b,n)
+	local raw = (b - a)/(n or 8)
+	if raw <= 0 then return nil end
+	local p10 = 10^math.floor(math.log(raw,10))
+	local step = p10
+	for _,m in ipairs{1,2,5,10} do
+		if m*p10 >= raw then step = m*p10 break end
+	end
+	local out = {}
+	local k = math.ceil(a/step - 1e-9)
+	while k*step <= b + step*1e-9 and #out < 50 do
+		local v = k*step
+		if math.abs(v) < step*1e-9 then v = 0 end
+		out[#out + 1] = string.format('"%s" %.12g',M.eng(v),v)
+		k = k + 1
+	end
+	return "("..table.concat(out,", ")..")"
+end
+
+local function hex(c)
+	return string.format("#%02x%02x%02x",c[1],c[2],c[3])
+end
+
+local function quote(s)
+	return '"'..tostring(s):gsub('"',"'")..'"'
+end
+
+-- The gnuplot commands of the plot (a list) and its data blocks ({name = text})
+function Plot:script(w,h,theme)
+	theme = theme or {}
+	local x1,x2,y1,y2 = self:ranges()
+	local text = hex(theme.text or {0,0,0})
+	local cmds = {
+		"reset",
+		string.format("set terminal luacmd size %d,%d",w,h),
+		string.format("set lmargin at screen %g",MARGIN.left),string.format("set rmargin at screen %g",MARGIN.right),
+		string.format("set bmargin at screen %g",MARGIN.bottom),string.format("set tmargin at screen %g",MARGIN.top),
+		string.format("set xrange [%.17g:%.17g]",x1,x2),string.format("set yrange [%.17g:%.17g]",y1,y2),
+		"set border lc rgb "..quote(text),
+		"set tics textcolor rgb "..quote(text),
+		"set grid lc rgb "..quote(hex(theme.grid or {200,200,200})).." lw 1",
+		"set key top right textcolor rgb "..quote(text),
+	}
+	-- linear axes: ticks of our own, labelled 500u, 1m...; log axes: gnuplot's decades as 10, 100, 1k
+	if self:isXlog() then
+		cmds[#cmds + 1] = "set logscale x"
+		cmds[#cmds + 1] = "set format x '%.0s%c'"
+	else
+		local tx = ticks(x1,x2,math.max(3,math.floor(w/110)))
+		if tx then cmds[#cmds + 1] = "set xtics "..tx end
+	end
+	if self.ylog then
+		cmds[#cmds + 1] = "set logscale y"
+		cmds[#cmds + 1] = "set format y '%.0s%c'"
+	else
+		local ty = ticks(y1,y2,math.max(3,math.floor(h/60)))
+		if ty then cmds[#cmds + 1] = "set ytics "..ty end
+	end
+	if self.title then cmds[#cmds + 1] = "set title "..quote(self.title).." textcolor rgb "..quote(text) end
+	local blocks,parts = {},{}
+	for i,t in ipairs(self.list) do
+		if t.x then
+			local rows = {}
+			for k = 1,#t.x do
+				if t.y[k] == t.y[k] then rows[#rows + 1] = string.format("%.10g %.10g",t.x[k],t.y[k]) end
+			end
+			local name = "$T"..i
+			blocks[name] = table.concat(rows,"\n")
+			parts[#parts + 1] = name.." with lines lw 2 lc rgb "..quote(hex(t.color)).." title "..
+				quote(t.label or (t.signal..(t.complex and (" ("..(t.part or "db")..")") or "")))
+		end
+	end
+	if #parts == 0 then
+		cmds[#cmds + 1] = "set label 1 'No signals: add some' at graph 0.5,0.5 center textcolor rgb "..quote(text)
+		cmds[#cmds + 1] = "plot 1/0 notitle"
+	else
+		cmds[#cmds + 1] = "plot "..table.concat(parts,", ")
+	end
+	return cmds,blocks
+end
+
+-- Render luacmd drawing commands on a DC (after luagnuplot's wxgnuplot renderer, drawing on the DC it is given)
+local CMD = {MOVE = 0,VECTOR = 1,TEXT = 2,COLOR = 3,LINEWIDTH = 4,LINETYPE = 5,POINT = 6,FILLBOX = 7,ANGLE = 9,
+	JUSTIFY = 10}
+
+local function render(dc,commands)
+	local gc = wx.wxGraphicsContext.Create(dc)
+	gc:SetAntialiasMode(wx.wxANTIALIAS_DEFAULT)
+	local colour = wx.wxColour(0,0,0)
+	local width,style = 1,wx.wxPENSTYLE_SOLID
+	local justify,angle = 0,0
+	local font = wx.wxFont(9,wx.wxFONTFAMILY_SWISS,wx.wxFONTSTYLE_NORMAL,wx.wxFONTWEIGHT_NORMAL)
+	local pts = {}
+	local function colourOf(v)
+		return wx.wxColour((v >> 16) & 255,(v >> 8) & 255,v & 255)
+	end
+	local function flush()
+		if #pts > 1 then
+			local path = gc:CreatePath()
+			path:MoveToPoint(pts[1][1],pts[1][2])
+			for k = 2,#pts do path:AddLineToPoint(pts[k][1],pts[k][2]) end
+			local pen = wx.wxPen(colour,width,style)
+			pen:SetCap(wx.wxCAP_ROUND)
+			pen:SetJoin(wx.wxJOIN_ROUND)
+			gc:SetPen(pen)
+			gc:StrokePath(path)
+		end
+		pts = {}
+	end
+	for _,c in ipairs(commands) do
+		local t = c.type
+		if t == CMD.MOVE then
+			flush()
+			pts = {{c.x,c.y}}
+		elseif t == CMD.VECTOR then
+			pts[#pts + 1] = {c.x,c.y}
+		else
+			flush()
+			if t == CMD.TEXT and c.text then
+				gc:SetFont(font,colour)
+				local tw,th = gc:GetTextExtent(c.text)
+				local dx = justify == 2 and -tw or justify == 1 and -tw/2 or 0
+				local dy = -th/2
+				local x,y = c.x,c.y
+				if angle ~= 0 then
+					local r = math.rad(angle)
+					x,y = x + dx*math.cos(r) + dy*math.sin(r),y - dx*math.sin(r) + dy*math.cos(r)
+					gc:DrawText(c.text,x,y,r)
+				else
+					gc:DrawText(c.text,x + dx,y + dy)
+				end
+			elseif t == CMD.COLOR and c.color then
+				colour = colourOf(c.color)
+			elseif t == CMD.LINEWIDTH then
+				width = math.max(1,math.floor(c.value or 1))
+			elseif t == CMD.LINETYPE then
+				local lt = c.x or 0
+				style = (lt == -1 or lt == 2) and wx.wxPENSTYLE_DOT or lt == 1 and wx.wxPENSTYLE_LONG_DASH or
+					lt == 3 and wx.wxPENSTYLE_SHORT_DASH or wx.wxPENSTYLE_SOLID
+			elseif t == CMD.POINT then
+				gc:SetPen(wx.wxPen(colour,1,wx.wxPENSTYLE_SOLID))
+				gc:SetBrush(wx.wxBrush(colour,wx.wxBRUSHSTYLE_SOLID))
+				gc:DrawEllipse(c.x - 2,c.y - 2,4,4)
+			elseif t == CMD.FILLBOX then
+				local fill = c.color and colourOf(c.color) or colour
+				gc:SetPen(wx.wxPen(fill,1,wx.wxPENSTYLE_SOLID))
+				gc:SetBrush(wx.wxBrush(fill,wx.wxBRUSHSTYLE_SOLID))
+				gc:DrawRectangle(c.x,c.y,c.x2,c.y2)
+			elseif t == CMD.JUSTIFY then
+				justify = c.x
+			elseif t == CMD.ANGLE then
+				angle = c.value or 0
+			end
+		end
+	end
+	flush()
+	gc:delete()
+end
+
+local gnuplot
+function Plot:draw(dc,w,h,theme)
+	theme = theme or {}
+	gnuplot = gnuplot or require("gnuplot")
+	if not gnuplot.is_initialized() then gnuplot.init() end
+	local bg = theme.background or {255,255,255}
+	dc:SetBackground(wx.wxBrush(wx.wxColour(bg[1],bg[2],bg[3]),wx.wxBRUSHSTYLE_SOLID))
+	dc:Clear()
+	local cmds,blocks = self:script(w,h,theme)
+	for name,text in pairs(blocks) do gnuplot.set_datablock(name,text) end
+	for _,c in ipairs(cmds) do gnuplot.cmd(c) end
+	local res = gnuplot.get_commands()
+	if res and res.commands then render(dc,res.commands) end
+	-- the cursors over the plot
+	local cc = theme.cursor or {242,177,52}
+	local gc = wx.wxGraphicsContext.Create(dc)
+	for n = 1,2 do
+		local x = self.cursors[n]
+		if x then
+			local px = self:toPixel(x,0,w,h)
+			gc:SetPen(wx.wxPen(wx.wxColour(cc[1],cc[2],cc[3]),2,n == 1 and wx.wxPENSTYLE_SOLID or wx.wxPENSTYLE_SHORT_DASH))
+			gc:StrokeLine(px,h*(1 - MARGIN.top),px,h*(1 - MARGIN.bottom))
+			gc:SetFont(wx.wxFont(9,wx.wxFONTFAMILY_SWISS,wx.wxFONTSTYLE_NORMAL,wx.wxFONTWEIGHT_BOLD),
+				wx.wxColour(cc[1],cc[2],cc[3]))
+			gc:DrawText(tostring(n),px + 4,h*(1 - MARGIN.top) + 2)
+		end
+	end
+	gc:delete()
+end
+
+M.MARGIN = MARGIN
+return M

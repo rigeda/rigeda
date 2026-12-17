@@ -1,0 +1,410 @@
+-- Waveform viewer plugin (doc/Plan.md 20): plots of simulation results, scriptable from the Lua terminal.
+-- The plot itself is an object (plot.lua: traces, ranges, cursors, measurements, drawn on any DC by gnuplot through
+-- luagnuplot); the viewer window is one host of it. After every simulation (the ngspice plugin's simulationDone) the
+-- open viewers show the new results, and the first simulation opens one (setting autoOpen). Selecting a wire or a
+-- net label adds its net's signal to the viewer (setting followSelection).
+--
+-- The viewer: the signals of the results on the left (tick to show; the plot kind to choose), the plot, and the
+-- readout of the cursors and the measurements. Mouse: click puts cursor 1, Shift+click cursor 2, drag zooms into an x
+-- range, the wheel zooms x around the mouse, double click shows everything.
+--
+-- The API, rigeda.waves (also rigeda.plugins.get("waves")):
+--   waves.results()                 the last simulation's results
+--   waves.viewer()                  the viewer (opened when needed): {plot=, frame=, refresh(), close()}
+--   waves.add(signal[, opts]), waves.remove(signal), waves.clear()   the viewer's traces (opts as plot:add)
+--   waves.zoom(x1, x2[, y1, y2]), waves.autoscale(), waves.cursor(n, x)
+--   waves.measure(signal, kind[, a, b])   a measurement shown in the viewer; returns its value now
+--   waves.value(signal, kind[, a, b])     a value without adding it (kinds: plot.lua's measure)
+--   waves.new([opts])               a plot object of one's own (waves.Plot is plot.lua)
+-- Settings: autoOpen (true), followSelection (true).
+local pluginName,folder = ...
+
+local P = {
+	_VERSION = "0.1",
+	_DESCRIPTION = "Waveforms: plots of simulation results, cursors and measurements, from the Lua terminal too",
+	requires = {},
+}
+
+local R
+local settings = {}
+local Plot = dofile((folder or "plugins/waves").."/plot.lua")
+P.Plot = Plot
+
+local lastResults
+local viewerObj		-- the open viewer
+
+------------------------------------------------------------------------------------------------------------------------
+-- Numbers
+
+P.eng = Plot.eng		-- an engineering number: 1.5m, 500u, 2.2k
+
+------------------------------------------------------------------------------------------------------------------------
+-- The viewer window
+
+local function theme()
+	local c = R.config.colors or {}
+	local bg = c.background or {255,255,255}
+	local light = bg[1]*0.3 + bg[2]*0.59 + bg[3]*0.11 > 128
+	return {background = bg,text = c.text or (light and {0,0,0} or {230,230,230}),
+		grid = light and {215,215,215} or {60,64,72},cursor = light and {184,120,0} or {242,177,52}}
+end
+
+-- The net of the selected wire or net label, or nil
+local function selectedNet()
+	local ok,editor = pcall(require,"rigeda.editor")
+	local sch = R.schematic()
+	if not ok or not sch or sch.kind == "drawing" then return nil end
+	for _,s in ipairs(editor.selection) do
+		if s.kind == "label" and s.obj and s.obj.data then
+			return s.obj.data.text
+		elseif s.kind == "wire" and s.conn then
+			local seg = type(s.seg) == "number" and s.conn.segments[s.seg] or s.seg
+			for _,n in ipairs(sch:nets()) do
+				for _,sg in ipairs(n.segments or {}) do
+					if sg == seg then return n:name() end
+				end
+			end
+		end
+	end
+end
+
+local function openViewer()
+	if viewerObj then
+		viewerObj.frame:Raise()
+		return viewerObj
+	end
+	local v = {plot = Plot.new()}
+	if lastResults then v.plot:setData(lastResults) end
+	local okG,G = pcall(require,"rigeda.wxgui")
+	local frame = wx.wxFrame(okG and G.frame or wx.NULL,wx.wxID_ANY,"Waveforms",wx.wxDefaultPosition,
+		wx.wxSize(980,620))
+	if okG and G.setAppIcon then G.setAppIcon(frame) end
+	v.frame = frame
+	local split = wx.wxSplitterWindow(frame,wx.wxID_ANY)
+	local left = wx.wxPanel(split,wx.wxID_ANY)
+	local ls = wx.wxBoxSizer(wx.wxVERTICAL)
+	local kind = wx.wxChoice(left,wx.wxID_ANY)
+	local list = wx.wxCheckListBox(left,wx.wxID_ANY)
+	ls:Add(wx.wxStaticText(left,wx.wxID_ANY,"Plot"),0,wx.wxLEFT + wx.wxTOP,4)
+	ls:Add(kind,0,wx.wxEXPAND + wx.wxALL,4)
+	ls:Add(wx.wxStaticText(left,wx.wxID_ANY,"Signals"),0,wx.wxLEFT,4)
+	ls:Add(list,1,wx.wxEXPAND + wx.wxALL,4)
+	left:SetSizer(ls)
+	local right = wx.wxPanel(split,wx.wxID_ANY)
+	local rs = wx.wxBoxSizer(wx.wxVERTICAL)
+	local bar = wx.wxBoxSizer(wx.wxHORIZONTAL)
+	local function button(label,tip,f)
+		local b = wx.wxButton(right,wx.wxID_ANY,label,wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxBU_EXACTFIT)
+		b:SetToolTip(tip)
+		b:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
+			local ok,err = pcall(f)
+			if not ok then R.report("error",err) end
+		end)
+		bar:Add(b,0,wx.wxRIGHT,4)
+	end
+	local canvas = wx.wxPanel(right,wx.wxID_ANY)
+	canvas:SetBackgroundStyle(wx.wxBG_STYLE_PAINT)
+	local readout = wx.wxTextCtrl(right,wx.wxID_ANY,"",wx.wxDefaultPosition,wx.wxSize(-1,110),
+		wx.wxTE_MULTILINE + wx.wxTE_READONLY + wx.wxTE_DONTWRAP)
+	readout:SetFont(wx.wxFont(9,wx.wxFONTFAMILY_TELETYPE,wx.wxFONTSTYLE_NORMAL,wx.wxFONTWEIGHT_NORMAL))
+	rs:Add(bar,0,wx.wxALL,4)
+	rs:Add(canvas,1,wx.wxEXPAND)
+	rs:Add(readout,0,wx.wxEXPAND + wx.wxTOP,4)
+	right:SetSizer(rs)
+	split:SplitVertically(left,right,200)
+	split:SetMinimumPaneSize(120)
+
+	local cache,cw,ch			-- the plot drawn (gnuplot is asked again only when the plot changed)
+	local drag					-- {x0, x} while dragging a zoom
+	local filling = false
+
+	-- the plot kinds of the results and the signals of the chosen one
+	local function plotKind()
+		local i = kind:GetSelection()
+		return i >= 0 and v.kinds and v.kinds[i+1] or nil
+	end
+	local function fillSignals()
+		filling = true
+		list:Clear()
+		local res = v.plot.data
+		local pl = res and res.plot and res:plot(plotKind())
+		v.signals = {}
+		for _,name in ipairs(pl and pl:names() or {}) do
+			if name ~= pl.vars[1].name then
+				v.signals[#v.signals + 1] = name
+				list:Append(name)
+				for _,t in ipairs(v.plot:traces()) do
+					local tn = t.signal:lower()
+					if (tn == name:lower() or "v("..tn..")" == name:lower()) and (t.plot == nil or t.plot == pl.kind) then
+						list:Check(#v.signals - 1,true)
+					end
+				end
+			end
+		end
+		filling = false
+	end
+	local function fillKinds()
+		kind:Clear()
+		v.kinds = {}
+		local res = v.plot.data
+		for _,pl in ipairs(res and res.plots or {}) do
+			v.kinds[#v.kinds + 1] = pl.kind
+			kind:Append(pl.name or pl.kind)
+		end
+		if #v.kinds > 0 then kind:SetSelection(#v.kinds - 1) end
+		fillSignals()
+	end
+
+	local function showReadout()
+		local lines = {}
+		for n = 1,2 do
+			local vals,x = v.plot:cursorValues(n)
+			if vals then
+				local parts = {}
+				for _,e in ipairs(vals) do parts[#parts + 1] = e.signal.." = "..P.eng(e.value) end
+				lines[#lines + 1] = "Cursor "..n..": x = "..P.eng(x).."   "..table.concat(parts,"   ")
+			end
+		end
+		local a,b = v.plot.cursors[1],v.plot.cursors[2]
+		if a and b then
+			lines[#lines + 1] = "Delta: dx = "..P.eng(b - a)..(b ~= a and ("   1/dx = "..P.eng(1/math.abs(b - a))) or "")
+		end
+		for _,m in ipairs(v.plot:measurements()) do
+			lines[#lines + 1] = m.kind.."("..m.signal..(m.a and (", "..P.eng(m.a)) or "")..") = "..
+				(m.value and P.eng(m.value) or ("? "..tostring(m.error)))
+		end
+		readout:SetValue(table.concat(lines,"\n"))
+	end
+
+	function v.refresh()
+		cache = nil
+		canvas:Refresh(false)
+		showReadout()
+	end
+
+	function v.reload()		-- new results: the lists again, then the plot
+		fillKinds()
+		v.refresh()
+	end
+
+	canvas:Connect(wx.wxEVT_PAINT,function()
+		local dc = wx.wxPaintDC(canvas)
+		local w,h = canvas:GetClientSizeWH()
+		if w > 40 and h > 40 then
+			if not cache or cw ~= w or ch ~= h then
+				cache,cw,ch = wx.wxBitmap(w,h,24),w,h
+				local mdc = wx.wxMemoryDC()
+				mdc:SelectObject(cache)
+				local ok,err = pcall(v.plot.draw,v.plot,mdc,w,h,theme())
+				mdc:SelectObject(wx.wxNullBitmap)
+				mdc:delete()
+				if not ok then R.report("error","Waveforms: "..tostring(err)) end
+			end
+			dc:DrawBitmap(cache,0,0,false)
+			if drag then
+				dc:SetPen(wx.wxPen(wx.wxColour(120,120,120),1,wx.wxPENSTYLE_DOT))
+				dc:SetBrush(wx.wxTRANSPARENT_BRUSH)
+				local x1,x2 = math.min(drag.x0,drag.x),math.max(drag.x0,drag.x)
+				dc:DrawRectangle(x1,math.floor(h*(1 - Plot.MARGIN.top)),x2 - x1,
+					math.floor(h*(Plot.MARGIN.top - Plot.MARGIN.bottom)))
+			end
+		end
+		dc:delete()
+	end)
+	canvas:Connect(wx.wxEVT_SIZE,function(e) canvas:Refresh(false) e:Skip() end)
+	canvas:Connect(wx.wxEVT_LEFT_DOWN,function(e)
+		drag = {x0 = e:GetX(),x = e:GetX(),shift = e:ShiftDown()}
+		canvas:CaptureMouse()
+	end)
+	canvas:Connect(wx.wxEVT_MOTION,function(e)
+		if drag and e:LeftIsDown() then
+			drag.x = e:GetX()
+			canvas:Refresh(false)
+		end
+	end)
+	canvas:Connect(wx.wxEVT_LEFT_UP,function(e)
+		if canvas:HasCapture() then canvas:ReleaseMouse() end
+		if not drag then return end
+		local d = drag
+		drag = nil
+		local w,h = canvas:GetClientSizeWH()
+		if math.abs(d.x - d.x0) > 5 then
+			local xa = v.plot:fromPixel(d.x0,0,w,h)
+			local xb = v.plot:fromPixel(d.x,0,w,h)
+			v.plot:zoom(xa,xb)
+		else
+			local x = v.plot:fromPixel(e:GetX(),e:GetY(),w,h)
+			v.plot:setCursor(d.shift and 2 or 1,x)
+		end
+		v.refresh()
+	end)
+	canvas:Connect(wx.wxEVT_LEFT_DCLICK,function()
+		v.plot:autoscale()
+		v.refresh()
+	end)
+	canvas:Connect(wx.wxEVT_MOUSEWHEEL,function(e)
+		local w,h = canvas:GetClientSizeWH()
+		local x1,x2 = v.plot:ranges()
+		local xm = v.plot:fromPixel(e:GetX(),0,w,h)
+		local f = e:GetWheelRotation() > 0 and 0.8 or 1.25
+		if v.plot:isXlog() then
+			local l1,l2,lm = math.log(x1,10),math.log(x2,10),math.log(xm,10)
+			v.plot:zoom(10^(lm - (lm - l1)*f),10^(lm + (l2 - lm)*f))
+		else
+			v.plot:zoom(xm - (xm - x1)*f,xm + (x2 - xm)*f)
+		end
+		v.refresh()
+	end)
+
+	kind:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,function() fillSignals() end)
+	list:Connect(wx.wxEVT_COMMAND_CHECKLISTBOX_TOGGLED,function(e)
+		if filling then return end
+		local i = e:GetInt()
+		local name = v.signals[i+1]
+		if not name then return end
+		if list:IsChecked(i) then
+			v.plot:add(name,{plot = plotKind()})
+		else
+			v.plot:remove(name)
+		end
+		v.refresh()
+	end)
+
+	button("Measure...","Add a measurement of a trace",function()
+		local traces = v.plot:traces()
+		if #traces == 0 then return R.report("warning","Show a signal first") end
+		local names = {}
+		for _,t in ipairs(traces) do names[#names + 1] = t.signal end
+		local si = wx.wxGetSingleChoiceIndex("Signal","Measure",names,frame)
+		if si < 0 then return end
+		local kinds = {"max","min","pp","avg","rms","period","freq","at","cross"}
+		local ki = wx.wxGetSingleChoiceIndex("Measurement (over the x range shown; at and cross ask a value)","Measure",
+			kinds,frame)
+		if ki < 0 then return end
+		local k,a,b = kinds[ki+1]
+		if k == "at" or k == "cross" then
+			a = tonumber(wx.wxGetTextFromUser(k == "at" and "x" or "Level","Measure","",frame))
+			if not a then return end
+			b = k == "cross" and "rise" or nil
+		end
+		v.plot:addMeasure(names[si+1],k,a,b)
+		showReadout()
+	end)
+	button("Fit","Show everything (double click)",function() v.plot:autoscale() v.refresh() end)
+	button("Clear cursors","",function() v.plot.cursors = {} v.refresh() end)
+	button("Add the selected net","The net of the selected wire or label",function()
+		local n = selectedNet()
+		if not n then return R.report("warning","Select a wire or a net label in the schematic") end
+		v.plot:add(n,{plot = plotKind()})
+		fillSignals()
+		v.refresh()
+	end)
+
+	function v.close()
+		if v.frame then
+			local f = v.frame
+			v.frame = nil
+			f:Destroy()
+		end
+		if viewerObj == v then viewerObj = nil end
+	end
+	frame:Connect(wx.wxEVT_CLOSE_WINDOW,function(e)
+		v.frame = nil
+		if viewerObj == v then viewerObj = nil end
+		e:Skip()
+	end)
+	viewerObj = v
+	fillKinds()
+	frame:Show(true)
+	v.refresh()
+	return v
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- The API
+
+local headless		-- without wx: a viewer that is only its plot (tests and scripts)
+
+function P.results()
+	return lastResults
+end
+
+function P.viewer()
+	if wx and not P.headless then return openViewer() end
+	if not headless then
+		headless = {plot = Plot.new(),refresh = function() end,reload = function() end,
+			close = function() headless = nil end}
+		if lastResults then headless.plot:setData(lastResults) end
+	end
+	return headless
+end
+
+local function viewer() return P.viewer() end
+
+function P.add(signal,opts)
+	local v = viewer()
+	local t,err = v.plot:add(signal,opts)
+	v.reload()
+	return t,err
+end
+
+function P.remove(signal) local v = viewer() v.plot:remove(signal) v.reload() end
+function P.clear() local v = viewer() v.plot:clear() v.reload() end
+function P.zoom(...) local v = viewer() v.plot:zoom(...) v.refresh() end
+function P.autoscale() local v = viewer() v.plot:autoscale() v.refresh() end
+function P.cursor(n,x) local v = viewer() v.plot:setCursor(n,x) v.refresh() return v.plot:cursorValues(n) end
+
+function P.measure(signal,kind,a,b)
+	local v = viewer()
+	v.plot:addMeasure(signal,kind,a,b)
+	v.refresh()
+	return v.plot:measure(signal,kind,a,b)
+end
+
+function P.value(signal,kind,a,b)
+	return viewer().plot:measure(signal,kind,a,b)
+end
+
+function P.new(opts)
+	local p = Plot.new(opts)
+	if lastResults then p:setData(lastResults) end
+	return p
+end
+
+------------------------------------------------------------------------------------------------------------------------
+
+function P.unload()
+	if viewerObj then viewerObj.close() end
+	headless = nil
+	if R and R.waves == P then R.waves = nil end
+end
+
+function P.init(rigeda,s)
+	R = rigeda
+	settings = s or {}
+	R.waves = P
+	R.events.subscribe("simulationDone",function(_,res)
+		lastResults = res
+		local v = viewerObj or headless
+		if not v and wx and not P.headless and settings.autoOpen ~= false then
+			v = openViewer()
+		end
+		if v then
+			v.plot:setData(res)
+			v.reload()
+		end
+	end,pluginName)
+	R.events.subscribe("selectionChanged",function()
+		if settings.followSelection == false or not viewerObj then return end
+		local n = selectedNet()
+		if n then
+			viewerObj.plot:add(n)
+			viewerObj.reload()
+		end
+	end,pluginName)
+	R.gui.addMenu("&Tools","&Waveforms",function()
+		if wx then openViewer() end
+	end)
+end
+
+return P

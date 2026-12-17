@@ -15,6 +15,8 @@ return {
 		{name = "netlister", path = "plugins/netlister", settings = {}},
 		-- ngspice: the ngspice_con program or its folder (default: ngspice_con on the PATH)
 		{name = "ngspice", path = "plugins/ngspice", settings = {}},
+		-- the waveform viewer: opens with the first simulation, adds the net of a selected wire or label
+		{name = "waves", path = "plugins/waves", settings = {autoOpen = true, followSelection = true}},
 		{name = "properties", path = "plugins/properties", settings = {}},
 		{name = "instances", path = "plugins/instances", settings = {}},
 		-- AI clients (Claude Code) control rigeda over HTTP on this computer; Tools > MCP server shows how to connect

@@ -616,8 +616,9 @@ The stack, in order. Each is a plugin; the core gains nothing it does not need.
   parts on the schematic), `ngspice_con -b -r <result>.raw <deck>.cir`, the raw file read (binary and ASCII), its
   errors shown in rigeda. The ngspice folder is a setting (here a portable ngspice-46,
   `G:\Milind\Documents\Programs\Spice64`). Result readers are modules, so other simulators (Xyce, CSV) can be added.
-* **Waveform viewer plugin**, on luagnuplot's `wxgnuplot` (gnuplot compiled into a library, drawn in wxLua in the same
-  process; lua-plot's attribute mapping can be reused). Designed in layers so that it can grow:
+* **Waveform viewer plugin** (`plugins/waves`, first version done: the plot object, the viewer window, cursors,
+  measurements, `rigeda.waves`), on luagnuplot's `gnuplot` module (gnuplot compiled into a library; its drawing
+  commands rendered on any wx DC by plot.lua). Designed in layers so that it can grow:
   * a **plot object** with an API: the data (waveform sets and signals by name), its traces, axes, ranges, cursors and
     measurements, and drawing on any wx DC. It knows nothing of windows;
   * **hosts** for a plot object: its own window, a side page, and later a **plot placed in the schematic**: a drawing

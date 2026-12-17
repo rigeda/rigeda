@@ -2446,6 +2446,91 @@ test("plugin reload",function()
 	rigeda.config.plugins,rigeda.config._DIR,rigeda.config._USERFILE = keep.plugins,keep.dir,keep.user
 end)
 
+test("waveforms: plot object and API",function()
+	loadPhase3Plugins()
+	local NG = loadfile("../plugins/ngspice/init.lua")("ngspice","../plugins/ngspice")
+	NG.init(rigeda,{})
+	-- a 1 kHz sine of amplitude 1 around 0.5, two periods, and an AC plot
+	local rows = {"Title: * w","Date: x","Plotname: Transient Analysis","Flags: real","No. Variables: 2",
+		"No. Points: 401","Variables:","\t0\ttime\ttime","\t1\tv(s)\tvoltage","Values:"}
+	for k = 0,400 do
+		local tk = k*5e-6
+		rows[#rows + 1] = k.."\t\t"..string.format("%.15e",tk)
+		rows[#rows + 1] = "\t"..string.format("%.15e",0.5 + math.sin(2*math.pi*1000*tk))
+	end
+	rows[#rows + 1] = ""
+	for _,l in ipairs{"Title: * w","Date: x","Plotname: AC Analysis","Flags: complex","No. Variables: 2",
+		"No. Points: 2","Variables:","\t0\tfrequency\tfrequency","\t1\tv(s)\tvoltage","Values:",
+		"0\t\t1.0e+01,0.0e+00","\t1.0e+00,0.0e+00","1\t\t1.0e+04,0.0e+00","\t0.0e+00,1.0e-01",""} do rows[#rows + 1] = l end
+	local plots = NG.readRaw(table.concat(rows,"\n"))
+	local results = {plots = plots,plot = function(self,kind)
+		for k = #self.plots,1,-1 do if not kind or self.plots[k].kind == kind then return self.plots[k] end end
+	end}
+	local Plot = loadfile("../plugins/waves/plot.lua")()
+	local p = Plot.new()
+	p:setData(results)
+	local tr,err = p:add("s",{plot = "tran"})
+	check(tr and tr.x and #tr.x == 401,"a trace from the results: "..tostring(err))
+	check(not p:add("nosuch",{plot = "tran"}),"a signal not in the results is not added")
+	local function near(a,b,tol,msg) check(a and math.abs(a - b) <= tol,msg..": "..tostring(a)) end
+	near(p:measure("s","max"),1.5,1e-3,"max")
+	near(p:measure("s","min"),-0.5,1e-3,"min")
+	near(p:measure("s","pp"),2,2e-3,"peak to peak")
+	near(p:measure("s","avg"),0.5,1e-3,"average")
+	near(p:measure("s","rms"),math.sqrt(0.25 + 0.5),1e-3,"rms")
+	near(p:measure("s","period"),1e-3,1e-6,"period")
+	near(p:measure("s","freq"),1000,1,"frequency")
+	near(p:measure("s","at",0.25e-3),1.5,1e-3,"value at a time")
+	near(p:measure("s","cross",0.5,"rise"),1e-3,1e-6,"the first rising crossing")
+	-- ranges and pixels
+	local x1,x2,y1,y2 = p:ranges()
+	check(x1 == 0 and math.abs(x2 - 2e-3) < 1e-12 and y1 < -0.5 and y2 > 1.5,"the ranges hold the data")
+	local px,py = p:toPixel(1e-3,0.5,800,500)
+	local bx,by = p:fromPixel(px,py,800,500)
+	near(bx,1e-3,1e-12,"pixels back to x") near(by,0.5,1e-9,"pixels back to y")
+	p:zoom(1e-3,0.5e-3)
+	local z1,z2 = p:ranges()
+	check(z1 == 0.5e-3 and z2 == 1e-3,"zoom (in either order)")
+	near(p:measure("s","max"),0.5,1e-3,"measured over the range shown (0.5 to 1 ms: 0.5 down to -0.5 and back)")
+	p:autoscale()
+	p:setCursor(1,0.25e-3)
+	local vals,cx = p:cursorValues(1)
+	near(vals[1].value,1.5,1e-3,"the value at the cursor") eq(cx,0.25e-3,"the cursor's x")
+	local cmds,blocks = p:script(800,500)
+	local all = table.concat(cmds,"\n")
+	check(all:find("set terminal luacmd size 800,500",1,true) and all:find("set xrange",1,true) and blocks["$T1"],
+		"the gnuplot script and its data")
+	check(not all:find("logscale",1,true),"a transient plot is linear")
+	-- AC: in dB on a log frequency axis
+	local q = Plot.new()
+	q:setData(results)
+	local at = q:add("s",{plot = "ac"})
+	near(at.y[1],0,1e-9,"0 dB") near(at.y[2],-20,1e-9,"-20 dB")
+	check(table.concat(q:script(800,500),"\n"):find("set logscale x",1,true),"AC on a log axis")
+	near(Plot.new():setData(results):add("s",{plot = "ac",part = "phase"}).y[2],90,1e-9,"the phase")
+	-- the plugin's API, without a window
+	local W = loadfile("../plugins/waves/init.lua")("waves","../plugins/waves")
+	W.headless = true
+	W.init(rigeda,{})
+	eq(rigeda.waves,W,"rigeda.waves")
+	rigeda.events.emit("simulationDone",nil,results)
+	eq(W.results(),results,"it keeps the last results")
+	W.add("s",{plot = "tran"})
+	near(W.measure("s","pp"),2,2e-3,"waves.measure")
+	near(W.value("s","freq"),1000,1,"waves.value")
+	eq(#W.viewer().plot:measurements(),1,"the measurement is kept")
+	local cval = W.cursor(1,0.75e-3)
+	near(cval[1].value,-0.5,1e-3,"waves.cursor")
+	eq(W.eng(1.5e-3),"1.5m","engineering numbers")
+	eq(W.eng(0.0005).."|"..W.eng(2200).."|"..W.eng(0).."|"..W.eng(-3e-9),"500u|2.2k|0|-3n","engineering numbers")
+	p:zoom(0,1e-3)
+	local zs = table.concat(p:script(880,500),"\n")
+	check(zs:find('"200u" 0.0002,',1,true) and zs:find('"1m" 0.001)',1,true),"ticks labelled 200u ... 1m")
+	W.unload()
+	eq(rigeda.waves,nil,"unloaded")
+	rigeda.events.unsubscribeOwner("waves")
+end)
+
 test("sheets library",function()
 	local _,PMG,NL = loadPhase3Plugins()
 	local prj = stdProject()

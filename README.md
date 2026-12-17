@@ -105,8 +105,16 @@ The configuration loads these plugins:
 * **ngspice** (`plugins/ngspice`): Tools > Simulate (ngspice) (F9) writes the netlist, runs ngspice in batch mode and
   reads the results; the analyses come from SPICE directive parts (`.tran 10u 3m`). The files go to `sim/` in the
   schematic's folder. ngspice's errors and warnings are reported. Its setting `ngspice` names ngspice_con (or its
-  folder) when it is not on the PATH. Plugins get the results with the `simulationDone` event (the waveform viewer
-  comes next).
+  folder) when it is not on the PATH. Plugins get the results with the `simulationDone` event.
+* **waves** (`plugins/waves`): the waveform viewer (Tools > Waveforms). It opens with the first simulation and shows
+  each new one. Tick the signals to show (and choose the plot: transient, AC...); selecting a wire or a net label in
+  the schematic adds its net. Click puts cursor 1, Shift+click cursor 2 (the readout gives each signal's value and
+  the difference); drag zooms into a range, the wheel zooms around the mouse, double click shows all; Measure adds
+  max, min, pp, avg, rms, period, freq, a value at a time or a crossing. AC results are in dB on a log frequency
+  axis. Everything is scriptable from the Lua terminal through `rigeda.waves`: `waves.add("out")`,
+  `waves.cursor(1, 1e-3)`, `waves.measure("out", "rms")`, `waves.value("in", "freq")`, `waves.zoom(0, 2e-3)`.
+  The plot is an object (`plugins/waves/plot.lua`) drawn by gnuplot through luagnuplot, so that other hosts (a plot
+  placed on the schematic) can show it too.
 * **mcpserver** (`plugins/mcpserver`): an MCP server, so that AI clients such as Claude Code control rigeda: it
   listens on `http://127.0.0.1:8765/mcp` (this computer only) from when the plugin loads. Tools > MCP server shows the
   `claude mcp add` command to connect, a Start/Stop button and the calls. The tools: status, list_components,
