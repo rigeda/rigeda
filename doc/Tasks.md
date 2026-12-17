@@ -35,8 +35,9 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
-* 2026-12-17: the hero image, `images/hero.png` in rigeda/webforRigeda: the switched capacitor biquad with a 4 kHz
-  sine, input and output, and a 20 us zoom of the clock steps (rendered by rigeda).
+* 2026-12-17: the hero image, `images/hero.png` in rigeda/webforRigeda: rigeda's schematic editor (the biquad_tran
+  schematic, the user's colors) and the waveform viewer (a 40 kHz sine and the output, stepping with the 1 MHz
+  clock) on a mirror surface (`tools/mirror.lua`; sources in `images/hero-src`).
 * 2026-12-17: switchcap moved to https://github.com/rigeda/switchcap (public, MIT); the waveform viewer's mouse
   checked by the user.
 * 2026-12-17: component settings dialog; a component is its folder (no `abstracts`, any drawing or schematic
