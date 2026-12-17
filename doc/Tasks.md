@@ -23,12 +23,9 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 8. **Calculator plugin**: post-processing of waveforms on the plot object (`plugins/waves/plot.lua`).
 9. **Hierarchy editor plugin**: per simulation setup and per instance (by the path of instance ids), which file of
    a component details it; overrides the netlisters' traversal lists (Plan 21).
-10. **switchcap repository**: move it to the rigeda organization on GitHub and push (its Bitbucket remote refuses
-    the push: authentication).
 
 ## For the user to try
 
-* The waveform viewer's mouse: click and Shift+click cursors, drag to zoom, wheel, double click.
 * The dialogs: Add a library (with and without a project), Component settings, Open in the system's program, Add a
   file.
 
@@ -41,6 +38,8 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
+* 2026-12-17: switchcap moved to https://github.com/rigeda/switchcap (public, MIT); the waveform viewer's mouse
+  checked by the user.
 * 2026-12-17: component settings dialog; a component is its folder (no `abstracts`, any drawing or schematic
   placed, the netlisters' traversal lists); every file of a component in the project manager; README as steps
   with a tests section; MCP simulate_switchcap.

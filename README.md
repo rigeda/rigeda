@@ -244,8 +244,8 @@ waves.zoom(0, 2e-3)
 
 ### Switched capacitor circuits
 
-The switchcap plugin and library (in the switchcap repository) analyse switched capacitor circuits from their
-charges, AC and transient. See its `rigeda/README.md`.
+The switchcap plugin and library ([rigeda/switchcap](https://github.com/rigeda/switchcap)) analyse switched
+capacitor circuits from their charges, AC and transient. See its `rigeda/README.md`.
 
 ## Control rigeda from Claude Code (MCP)
 
