@@ -5,20 +5,18 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Stack
 
-1. **Website skeleton** on GitHub Pages with GitHub Actions (repository rigeda/webforRigeda): the home page from the
-   mockup, leading with "schematic editor, fully customizable", MIT, the hero image (`images/hero.png`). Push the waiting commit (the
-   docs wiki and its videos).
-2. **Docs**: publish `wiki/rigeda.html` (TiddlyWiki Classic) with LuaTiddly, with its own rigeda configuration and
-   template.
-3. **DNS**: point rigeda.org at GitHub Pages (the user).
-4. **Windows package**: many2one bundles the Lua, srlua makes the exe (with the app icon), Inno Setup the
+1. **Docs**: publish `wiki/rigeda.html` (TiddlyWiki Classic) with LuaTiddly, with its own rigeda configuration and
+   template, and link it from the site's Documentation section (today it links the README).
+2. **DNS**: point rigeda.org at GitHub Pages (the user: A records to GitHub Pages; then the site gets a CNAME file
+   with rigeda.org and the custom domain is set in the repository's Pages settings).
+3. **Windows package**: many2one bundles the Lua, srlua makes the exe (with the app icon), Inno Setup the
    installer. rigeda needs a rule for its application folder when it runs bundled. Ship Lanes (`lanes.lua`,
    `lanes_core.dll`).
-5. **Linux package**.
-6. **Plots on the schematic**: a plot placed like a component, resizable, optionally attached to a net (by its wire)
+4. **Linux package**.
+5. **Plots on the schematic**: a plot placed like a component, resizable, optionally attached to a net (by its wire)
    as a probe and redrawn after every simulation (Plan 20).
-7. **Calculator plugin**: post-processing of waveforms on the plot object (`plugins/waves/plot.lua`).
-8. **Hierarchy editor plugin**: per simulation setup and per instance (by the path of instance ids), which file of
+6. **Calculator plugin**: post-processing of waveforms on the plot object (`plugins/waves/plot.lua`).
+7. **Hierarchy editor plugin**: per simulation setup and per instance (by the path of instance ids), which file of
    a component details it; overrides the netlisters' traversal lists (Plan 21).
 
 ## For the user to try
@@ -35,6 +33,8 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
+* 2026-12-17: the website on GitHub Pages, https://rigeda.github.io/webforRigeda/ (rigeda/webforRigeda: the new home
+  page from the mockup, with the hero image; published by its workflow on every push).
 * 2026-12-17: the hero image, `images/hero.png` in rigeda/webforRigeda: rigeda's schematic editor (the biquad_tran
   schematic, the user's colors) and the waveform viewer (a 40 kHz sine and the output, stepping with the 1 MHz
   clock) on a mirror surface (`tools/mirror.lua`; sources in `images/hero-src`).
