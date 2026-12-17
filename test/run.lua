@@ -723,6 +723,12 @@ test("net styles",function()
 	assert(sch:save())
 	local text = files.readFile(sch.representation.file)
 	check(not text:find("width=4",1,true) and not text:find("width = 4",1,true),"not in the file")
+	-- * applies to a wire without a name too (its net's name N<number>)
+	prj.netStyles = {{match = "*",bus = false,color = {1,2,3}}}
+	assert(sch:wire{800,800,900,800})
+	local nw = c.drawn.conn[#c.drawn.conn]
+	ts = styleOf(nw.segments[1])
+	check(ts and ts.color[3] == 3,"* styles a new wire without a name")
 	prj.netStyles = {}
 	sch:applyNetStyles()
 	check(c.styles == nil or next(c.styles) == nil,"no rules: no styles")
@@ -827,14 +833,30 @@ test("editor mouse",function()
 	rclick(100,0)
 	eq(shown and shown.inst,v,"context menu of V")
 	check(shown and #shown.items >= 2,"with items")
-	-- right click ends a wire without a menu
+	-- right click ends a wire without a menu; the wire gets its net style at once (a redraw after the change)
 	shown = nil
+	local prj = rigeda.project()
+	local oldStyles = prj.netStyles
+	prj.netStyles = {{match = "*",bus = false,color = {1,2,3}}}
+	local cv = sch.cnvobj
+	local refreshes = 0
+	cv.refresh = function(...)
+		refreshes = refreshes + 1
+		return getmetatable(cv).__index.refresh(...)
+	end
 	editor.key("wire")
 	moveTo(600,300)
 	click(600,300)
 	moveTo(700,300)
+	refreshes = 0
 	rclick(700,300)
 	eq(shown,nil,"no menu when ending a wire")
+	local st = cv.styles and cv.styles[cv.drawn.conn[#cv.drawn.conn].segments[1]]
+	check(st and st.color[3] == 3,"a wire drawn with the mouse is styled")
+	check(refreshes > 0,"and redrawn")
+	cv.refresh = nil
+	prj.netStyles = oldStyles
+	sch:applyNetStyles()
 	editor.showContextMenu = nil
 	editor.key("escape")
 end)

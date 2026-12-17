@@ -705,6 +705,8 @@ function open(rep,cnvobj,project,read)
 		sch.dirty = true
 		if R.schematic() == sch then
 			sch:applyNetStyles()
+			-- lua-gl does not redraw after every operation (a wire just drawn): show the new looks
+			cnvobj:refresh()
 		end
 		R.events.emit("schematicChanged",sch)
 	end)
@@ -2331,7 +2333,8 @@ end
 --   {match = <glob or array of globs>, bus = <true: buses only, false: plain nets only>, color = {r,g,b},
 --    width = <line width>, style = "CONTINUOUS" | "DASHED" | "DOTTED" | "DASH_DOT" | "DASH_DOT_DOT"}
 -- A rule applies to a net or a bus when one of its globs (* any text, ? one character; no match: every name) matches
--- one of its names (a net's: its signals and its name; a bus's: its names) and bus allows it. Each attribute comes
+-- one of its names (a net's: its signals and its name, N<number> without labels; a bus's: its names) and bus
+-- allows it. Each attribute comes
 -- from the first rule that applies and gives it. The styles are only display (lua-gl setStyle): a wire's own
 -- attributes (Edit > Attributes) come first.
 
@@ -2424,8 +2427,10 @@ function Schematic:applyNetStyles(nets,buses)
 		for _,l in ipairs(n.labels) do
 			names[#names + 1] = l
 		end
-		if n.properties.name and not tu.inArray(names,n.properties.name) then
-			names[#names + 1] = tostring(n.properties.name)
+		-- its name: a net without labels is N<number>, so * applies to it too
+		local nm = tostring(n:name())
+		if not tu.inArray(names,nm) then
+			names[#names + 1] = nm
 		end
 		apply(n,names,false)
 	end
