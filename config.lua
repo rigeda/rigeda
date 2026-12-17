@@ -41,6 +41,9 @@ return {
 	-- colors: "light" prints with the Light scheme (white paper), "screen" with the colors on screen
 	print = {mmPerUnit = 0.254, paper = "A4", landscape = true, colors = "light"},
 	rulers = {visible = true, unit = "mm"},				-- unit: mm or inch
+	-- The log: level = what is recorded in the log panel and rigeda.log (DEBUG, INFO, WARN, ERROR), lines = how many
+	-- lines the panel keeps, panel = shown under the drawing (View > Log panel), height = its height in pixels
+	log = {level = "INFO", lines = 5000, panel = true, height = 160},
 	defaults = {pathMode = "relative", componentMode = "linked"},	-- for libraries added to a project
 	-- trustedLibraries = {"C:/libs/mylib"},	-- folders whose library.lua (the library's code) runs without asking;
 	--											the libraries under the rigeda folder always run. The GUI asks and adds

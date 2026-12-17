@@ -13,6 +13,8 @@
 --   rigeda.events, rigeda.plugins, rigeda.gui, rigeda.jobs (background work), rigeda.files, rigeda.data
 --   rigeda.canvas                           the lua-gl canvas (made by the GUI, or headless by newCanvas)
 --   rigeda.report(level, text)              a message for the user (and the log)
+--   rigeda.log                              the log: rigeda.log.add(level, text[, source]), its level, its lines
+--                                           (rigeda/log.lua); rigeda.logger is its LuaLogging logger
 --   rigeda.trustLibrary(lib), rigeda.trust(folder), rigeda.trustAsker   whether a library's code (library.lua) runs
 --
 -- Libraries carry their own meaning: a library's library.lua is its code (see project.lua). The core passes questions
@@ -58,21 +60,28 @@ events = require("rigeda.events")
 plugins = require("rigeda.plugins")
 gui = require("rigeda.gui")
 jobs = require("rigeda.jobs")
+log = require("rigeda.log")
+log.watchJobs()
 settings = require("rigeda.settings")
 local projectM = require("rigeda.project")
 local schematicM = require("rigeda.schematic")
 
 config = settings.load()
-logger = nil		-- a LuaLogging logger, given by the application
+logger = nil		-- a LuaLogging logger, given by the application (log.open)
+
+-- The log's settings of the configuration
+local function applyLogConfig(cfg)
+	local l = cfg.log or {}
+	log.setLevel(l.level or "INFO")
+	log.setMax(l.lines or 5000)
+end
+applyLogConfig(config)
 canvas = nil		-- the lua-gl canvas
 local currentProject,currentSchematic
 
 -- Report a message to the user and the log. level: "info", "warning", "error"
 function report(level,text)
-	if logger then
-		local f = level == "error" and logger.error or level == "warning" and logger.warn or logger.info
-		f(logger,tostring(text))
-	end
+	log.add(level == "error" and "ERROR" or level == "warning" and "WARN" or "INFO",tostring(text))
 	events.emit("message",level,text)
 end
 events.setReporter(report)
@@ -85,6 +94,7 @@ function loadConfig(file,userFile)
 	cfg._FILE = file
 	cfg._USERFILE = userFile
 	config = cfg
+	applyLogConfig(cfg)
 	return cfg
 end
 
@@ -257,7 +267,7 @@ function canvasParameters()
 		snapGrid = g.snap,
 		gridVisibility = g.visible,
 		backgroundColor = config.colors.background,
-		logger = logger,
+		logger = log.fileLogger(),
 	}
 end
 
@@ -529,6 +539,7 @@ function reset()
 	plugins.reset()
 	events.clear()
 	events.setReporter(report)
+	log.watchJobs()
 	gui.reset()
 end
 

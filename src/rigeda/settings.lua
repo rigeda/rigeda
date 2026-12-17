@@ -53,6 +53,9 @@ defaults = {
 	netStyles = {{bus = true, width = 3, color = {70, 140, 255}}},
 	netPrefix = "_autoN",	-- the name of a net nothing names: this prefix and the net's number
 	splash = true,		-- the splash screen while rigeda starts
+	-- The log: level = what is recorded, in the log panel and in rigeda.log (DEBUG, INFO, WARN, ERROR); lines = how
+	-- many lines the log panel keeps; panel = the log panel shown under the drawing, height its height in pixels
+	log = {level = "INFO", lines = 5000, panel = true, height = 160},
 }
 
 local function isArray(t)

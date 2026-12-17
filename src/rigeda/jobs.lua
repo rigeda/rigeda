@@ -11,15 +11,18 @@
 --       an error to onDone(job, false, message); a stopped job to onDone(job, false, "stopped") with job.state
 --       "stopped". Without Lanes the body runs at once, in the GUI's thread (jobs.threads() is false)
 --   jobs.process(spec)      a program run without waiting for it (the wx GUI); stop kills it
---       spec = {name =, key =, command = <command line>, onDone = function(job, ok, exitCode)}
---       Without wx the program runs at once (os.execute)
+--       spec = {name =, key =, command = <command line>, onDone = function(job, ok, exitCode),
+--               output = <optional: a file the program writes as it runs>, onOutput = function(job, line)}
+--       The output file is read as it grows: each new line goes to onOutput and the jobOutput event (a file that
+--       starts again shorter is read from its start). Without wx the program runs at once (os.execute) and its
+--       output file is read when it ends
 --   job:stop()              stop the job; jobs.stopAll() stops every job
 --   jobs.running()          the running jobs
 --   jobs.poll()             passes on the progress and ends finished jobs: the GUI's timer calls it
 --   jobs.wait(job[, secs])  poll until the job ends (no GUI: scripts and tests); true when it ended
 --   jobs.threads()          true when jobs run in threads (Lanes)
 --   jobs.now()              seconds on the wall clock (job.started is one)
--- Events (rigeda.events): jobStarted(job), jobProgress(job, text), jobDone(job, ok).
+-- Events (rigeda.events): jobStarted(job), jobProgress(job, text), jobOutput(job, line), jobDone(job, ok).
 -- A job: {name =, key =, kind = "lua"|"process", state = "running"|"done"|"error"|"stopped", text = <last progress>,
 --         started = <now() of the start>, error = <message>}
 
@@ -55,6 +58,7 @@ local type = type
 local tostring = tostring
 local table = table
 local os = os
+local io = io
 local ipairs = ipairs
 local rawget = rawget
 local _G = _G
@@ -114,7 +118,45 @@ end
 local Job = {}
 Job.__index = Job
 
+-- The new lines of a process job's output file (final: also the last line without its end)
+local function readOutput(job,final)
+	if not job.output then return end
+	local f = io.open(job.output,"rb")
+	if f then
+		local size = f:seek("end")
+		if size < job.outPos then		-- written again from its start
+			job.outPos,job.partial = 0,""
+		end
+		if size > job.outPos then
+			f:seek("set",job.outPos)
+			local data = f:read(size - job.outPos)
+			job.outPos = size
+			job.partial = job.partial..data:gsub("\r","")
+		end
+		f:close()
+	end
+	local text = job.partial
+	local lines = {}
+	local pos = 1
+	while true do
+		local nl = text:find("\n",pos,true)
+		if not nl then break end
+		lines[#lines + 1] = text:sub(pos,nl - 1)
+		pos = nl + 1
+	end
+	job.partial = text:sub(pos)
+	if final and job.partial ~= "" then
+		lines[#lines + 1] = job.partial
+		job.partial = ""
+	end
+	for _,line in ipairs(lines) do
+		events.emit("jobOutput",job,line)
+		if job.onOutput then job.onOutput(job,line) end
+	end
+end
+
 local function finish(job,ok,...)
+	readOutput(job,true)
 	for i,j in ipairs(list) do
 		if j == job then
 			table.remove(list,i)
@@ -150,7 +192,8 @@ end
 
 local function newJob(spec,kind)
 	local job = setmetatable({name = spec.name or "job",key = spec.key,kind = kind,state = "running",text = "",
-		started = now(),onDone = spec.onDone,onProgress = spec.onProgress},Job)
+		started = now(),onDone = spec.onDone,onProgress = spec.onProgress,output = spec.output,onOutput = spec.onOutput,
+		outPos = 0,partial = ""},Job)
 	return job
 end
 
@@ -272,6 +315,7 @@ function poll()
 				finish(job,false,"stopped")
 			end
 		elseif job.ended then
+			readOutput(job)
 			if job.result then
 				-- ran at once (no threads or no GUI): the pcall results, or the os.execute result
 				local r = job.result
@@ -286,6 +330,7 @@ function poll()
 				finish(job,not job.stopRequested,job.exitCode)
 			end
 		elseif job.pid then
+			readOutput(job)
 			-- no end event (yet): the process is gone
 			local wx = rawget(_G,"wx")
 			if not wx.wxProcess.Exists(job.pid) then

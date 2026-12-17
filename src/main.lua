@@ -16,15 +16,8 @@ require("wx")	-- before lua-gl so that lua-gl uses its wx backend
 rigeda = require("rigeda")
 local files = rigeda.files
 
--- Log file next to the program
-local logging = require("logging")
-require("logging.file")
-logger = logging.file{
-	filename = "rigeda.log",
-	logPattern = "%date %level %message\n",
-	timestampPattern = "%H:%M:%S",
-}
-logger:setLevel(logger.INFO)
+-- Log file next to the program (rigeda.log: also kept in memory for the log panel)
+logger = assert(rigeda.log.open("rigeda.log"))
 logger:info("===== rigeda started =====")
 rigeda.logger = logger
 

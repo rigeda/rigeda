@@ -14,7 +14,7 @@ everything else in plugins. The design is in [doc/Plan.md](doc/Plan.md).
 3. A splash screen shows the version and what is loading. It closes when the main window is up (or on a click).
 
 The version is `major.year.month.day.build` (`1.2026.12.16.01`). The log, `rigeda.log`, is written in the folder
-rigeda is started from.
+rigeda is started from; the log panel under the drawing shows it (see [The log](#the-log)).
 
 ### The configuration
 
@@ -247,6 +247,24 @@ waves.zoom(0, 2e-3)
 The switchcap plugin and library ([rigeda/switchcap](https://github.com/rigeda/switchcap)) analyse switched
 capacitor circuits from their charges, AC and transient. See its `rigeda/README.md`.
 
+## The log
+
+The log panel under the drawing shows what rigeda reports, what is printed (`print` in plugins and the Lua terminal)
+and the simulators' output as they run (ngspice's lines, switchcap's start and end), each line with its time, level
+and source. Errors are red, warnings orange, debug lines grey.
+
+1. Show or hide it: View > Log panel, or the button on the right bar.
+2. Show only some levels: tick or untick **Errors**, **Warnings**, **Info**, **Debug**.
+3. Find lines: type in **Find** (any case; the source counts, so `ngspice` shows ngspice's lines).
+4. **Record** sets the lowest level kept, in the panel and in `rigeda.log` (DEBUG shows the simulators' progress too).
+   It is saved in your user file.
+5. **Clear** empties the panel (`rigeda.log` keeps its lines), **Copy** copies the selected text or every line shown,
+   **Save...** writes the lines shown to a text file.
+
+`rigeda.log` gets rigeda's own lines only. The configuration's `log` sets the level, how many lines the panel keeps
+(`lines`, 5000) and whether it is shown (`panel`) and its height. From Lua: `rigeda.log.add("WARN", "text", "myplugin")`
+adds a line, `rigeda.log.entries{levels = {ERROR = true}}` gives the lines kept, `rigeda.log.setLevel("DEBUG")`.
+
 ## Control rigeda from Claude Code (MCP)
 
 1. The mcpserver plugin starts a server on `http://127.0.0.1:8765/mcp` (this computer only) when rigeda starts.
@@ -304,7 +322,8 @@ local job = rigeda.jobs.start{
 ```
 
 `rigeda.jobs.process{name =, command =, onDone =}` runs a program the same way. Tools > Stop background jobs stops
-them.
+them. Give it `output = <a file the program writes>` and its lines go to the log panel as they are written (and to
+`onOutput = function(job, line)`). A job's start, end and progress are in the log too.
 
 ## Libraries
 
@@ -408,7 +427,7 @@ rigeda.Instance.hello = function(inst) return "I am "..inst.ref end   -- plugins
 
 | File | What it is |
 |---|---|
-| `test/run.lua` | all the automatic tests: 61 groups, about 1150 checks, headless (no window) |
+| `test/run.lua` | all the automatic tests: 62 groups, about 1170 checks, headless (no window) |
 | `test/checkglobals.lua` | finds globals in the modules that would be nil when they run |
 | `test/libs/basic` | the small library the tests use (made by `test/makelib.lua`) |
 | `test/projects/RLC` | a project to open by hand: a series RLC circuit with a step input |
@@ -421,7 +440,7 @@ The switchcap plugin has its own tests in its repository (`switchcap/rigeda/test
 1. Open a terminal in the `test` folder.
 2. Run `lua run.lua`. It takes about 10 seconds. Each group prints its name (`== netlister: hierarchy`); a check
    that fails prints `FAIL [group] what was checked (got ..., expected ...)` and the line in `run.lua`. The last
-   line is the count: `1147 passed, 0 failed`.
+   line is the count: `1170 passed, 0 failed`.
 3. Run `lua checkglobals.lua`: it should print `0 problem(s)`. (It uses the `luac` next to `lua`; give another as
    its argument.)
 4. Go back to the rigeda folder and run `luacheck src plugins tools test`: it should print `0 warnings / 0 errors`.
@@ -435,7 +454,7 @@ What they need:
 
 ### What they cover
 
-* **Core:** net names, files, data, the configuration, plugins and their reload, background jobs, events,
+* **Core:** net names, files, data, the configuration, plugins and their reload, background jobs, the log, events,
   projects, schematics, hierarchy, undo, placement, library updates, labels and ports, buses, net styles,
   copy and paste, instance texts, library code, the paper and printing to scale.
 * **Editing with the mouse:** the editor, dragging wires, moving, the selection rectangle, clicks down the group
@@ -475,7 +494,7 @@ What they need:
 config.lua               the application's configuration
 src/main.lua             the application
 src/rigeda.lua           the core API (require("rigeda"))
-src/rigeda/              core modules; wxgui.lua is the main window, jobs.lua the background jobs
+src/rigeda/              core modules; wxgui.lua is the main window, jobs.lua the background jobs, log.lua the log
 plugins/<name>/init.lua  plugins
 libs/basic, libs/sheets  the libraries
 src/rigeda/images/       toolbar icons; appicon*.png and .ico, the app icon

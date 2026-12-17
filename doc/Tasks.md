@@ -29,6 +29,9 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
+* 2026-12-17: the log panel under the drawing (rigeda.log: `src/rigeda/log.lua`): rigeda's log, print and the
+  simulators' output (program jobs follow an output file: ngspice's log streams in), level filter, find, the level
+  recorded (saved), clear, copy, save; rigeda.log is written at once (it was buffered on Windows).
 * 2026-12-17: the site on rigeda.org (DNS: A records for @ to GitHub Pages, www a CNAME to rigeda.github.io; the
   custom domain set in rigeda/webforRigeda's Pages settings; the docs' links on https://rigeda.org/docs).
 * 2026-12-17: the documentation on the site, https://rigeda.github.io/webforRigeda/docs/Documentation.html: eight

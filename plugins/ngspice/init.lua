@@ -267,7 +267,8 @@ function P.start(sch,onDone)
 		if onDone then onDone(nil,problems) end
 		return nil,problems
 	end
-	local job,msg = R.jobs.process{name = "ngspice",key = "ngspice",command = run.command,onDone = function(job)
+	local job,msg = R.jobs.process{name = "ngspice",key = "ngspice",command = run.command,output = run.log,
+		onDone = function(job)
 		if job.state == "stopped" then
 			if onDone then onDone(nil,{"The simulation was stopped",stopped = true}) end
 			return

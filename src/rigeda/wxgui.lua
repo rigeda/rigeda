@@ -15,6 +15,8 @@
 --   wxgui.appIcons()    the application icon (images/appicon<N>.png, drawn by tools/appicon.lua) as a wxIconBundle
 --   wxgui.setAppIcon(window)   gives a frame or dialog the application icon
 --   wxgui.zoomIn(), zoomOut(), zoomReset(), zoomFit(), fitView(cnvobj), showTerminal(), showSidePanel(on)
+--   wxgui.showLogPanel([on])   the log panel under the drawing (rigeda.log: rigeda's log, print and the
+--                       simulators' output) on or off, or toggled; wxgui.logView its controls
 
 local wx = wx
 local require = require
@@ -25,7 +27,6 @@ local type = type
 local table = table
 local string = string
 local math = math
-local print = print
 local package = package
 local _G = _G
 
@@ -40,6 +41,8 @@ local pluginmanager = require("rigeda.pluginmanager")
 local paper = require("rigeda.paper")
 
 local frame,menuBar,splitter,notebook,canvasPanel,statusBar,termFrame
+local vsplit,logPanel			-- the drawing and side panel above, the log panel below
+local termPrint					-- the terminal's own print (print also goes to the log)
 -- The tool bars: top (file, edit and view), left (drawing tools: modes, wires, shapes), right (plugin tools). Each is
 -- {panel=, sizer=, vertical=}; toolButton and separator add to the current one (bar)
 local bars = {}
@@ -311,8 +314,15 @@ local function makeTerminal()
 	termFrame = wx.wxFrame(wx.NULL,wx.wxID_ANY,"rigeda Lua terminal",wx.wxDefaultPosition,wx.wxSize(700,400))
 	termFrame:SetIcon((function() local i = wx.wxIcon() i:CopyFromBitmap(image("term")) return i end)())
 	local term
-	term,_G.print,_G.io.write,_G.io.read = LT.newTerm(termFrame,_G,true)
-	print = _G.print
+	term,termPrint,_G.io.write,_G.io.read = LT.newTerm(termFrame,_G,true)
+	-- print shows in the terminal and goes to the log
+	_G.print = function(...)
+		termPrint(...)
+		local n = _G.select("#",...)
+		local parts = {}
+		for i = 1,n do parts[i] = tostring((_G.select(i,...))) end
+		R.log.add("INFO",table.concat(parts,"\t"),"print")
+	end
 	local sizer = wx.wxBoxSizer(wx.wxVERTICAL)
 	sizer:Add(term.term,1,wx.wxEXPAND)
 	termFrame:SetSizer(sizer)
@@ -329,6 +339,161 @@ end
 function showTerminal()
 	termFrame:Show(true)
 	termFrame:Raise()
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- The log panel: rigeda.log's lines, colored by level, with a filter by level and text, the level recorded, and
+-- clear, copy and save
+
+local LEVEL_COLORS = {ERROR = {200,30,30},WARN = {185,105,0},DEBUG = {125,125,125}}
+logView = {}		-- the log panel's controls: text =, checks = {level = checkbox}, search =, levelChoice =, shown = <lines>
+
+local function logFilter()
+	local levels = {}
+	for _,l in ipairs(R.log.LEVELS) do
+		levels[l] = logView.checks[l]:GetValue()
+	end
+	return {levels = levels,text = logView.search:GetValue()}
+end
+
+-- Append lines to the view: runs of one level are one append
+local function appendLog(entries)
+	local t = logView.text
+	local i = 1
+	while i <= #entries do
+		local level = entries[i].level
+		local parts = {}
+		while i <= #entries and entries[i].level == level do
+			parts[#parts + 1] = R.log.format(entries[i])
+			i = i + 1
+		end
+		local c = LEVEL_COLORS[level]
+		local attr = wx.wxTextAttr(c and wx.wxColour(c[1],c[2],c[3]) or wx.wxSystemSettings.GetColour(wx.wxSYS_COLOUR_WINDOWTEXT))
+		t:SetDefaultStyle(attr)
+		t:AppendText(table.concat(parts,"\n").."\n")
+		logView.shown = logView.shown + #parts
+	end
+end
+
+local function refillLog()
+	if not logView.text then return end
+	logView.text:Freeze()
+	logView.text:Clear()
+	logView.shown = 0
+	appendLog(R.log.entries(logFilter()))
+	logView.text:Thaw()
+	logView.text:ShowPosition(logView.text:GetLastPosition())
+end
+
+-- The lines shown (a filter applied to what is kept)
+local function shownLog()
+	return R.log.entries(logFilter())
+end
+
+local function copyLog()
+	local text = logView.text:GetStringSelection()
+	if text == "" then
+		local lines = {}
+		for _,e in ipairs(shownLog()) do lines[#lines + 1] = R.log.format(e) end
+		text = table.concat(lines,"\n")
+	end
+	if wx.wxTheClipboard:Open() then
+		wx.wxTheClipboard:SetData(wx.wxTextDataObject(text))
+		wx.wxTheClipboard:Close()
+	end
+end
+
+local function saveLog()
+	local dlg = wx.wxFileDialog(frame,"Save the log lines shown","","rigeda-log.txt","Text files (*.txt)|*.txt|All files|*",
+		wx.wxFD_SAVE + wx.wxFD_OVERWRITE_PROMPT)
+	if dlg:ShowModal() == wx.wxID_OK then
+		result(R.log.save(dlg:GetPath(),shownLog()))
+	end
+	dlg:Destroy()
+end
+
+local function makeLogPanel(parent)
+	local panel = wx.wxPanel(parent,wx.wxID_ANY)
+	local sizer = wx.wxBoxSizer(wx.wxVERTICAL)
+	local row = wx.wxBoxSizer(wx.wxHORIZONTAL)
+	logView.checks = {}
+	local labels = {ERROR = "Errors",WARN = "Warnings",INFO = "Info",DEBUG = "Debug"}
+	for _,l in ipairs{"ERROR","WARN","INFO","DEBUG"} do
+		local c = wx.wxCheckBox(panel,wx.wxID_ANY,labels[l])
+		c:SetValue(true)
+		c:SetToolTip("Show the "..labels[l]:lower().." lines")
+		panel:Connect(c:GetId(),wx.wxEVT_COMMAND_CHECKBOX_CLICKED,function() guarded(refillLog) end)
+		logView.checks[l] = c
+		row:Add(c,0,wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT,8)
+	end
+	row:Add(wx.wxStaticText(panel,wx.wxID_ANY,"Find:"),0,wx.wxALIGN_CENTER_VERTICAL + wx.wxLEFT + wx.wxRIGHT,4)
+	logView.search = wx.wxTextCtrl(panel,wx.wxID_ANY,"",wx.wxDefaultPosition,wx.wxSize(180,-1))
+	logView.search:SetToolTip("Show only the lines with this text (any case; the source counts)")
+	panel:Connect(logView.search:GetId(),wx.wxEVT_COMMAND_TEXT_UPDATED,function() guarded(refillLog) end)
+	row:Add(logView.search,0,wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT,12)
+	row:Add(wx.wxStaticText(panel,wx.wxID_ANY,"Record:"),0,wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT,4)
+	logView.levelChoice = wx.wxChoice(panel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,R.log.LEVELS)
+	logView.levelChoice:SetStringSelection(R.log.level())
+	logView.levelChoice:SetToolTip("The lowest level recorded, here and in rigeda.log (saved in your configuration)")
+	panel:Connect(logView.levelChoice:GetId(),wx.wxEVT_COMMAND_CHOICE_SELECTED,function()
+		guarded(function()
+			local l = logView.levelChoice:GetStringSelection()
+			R.log.setLevel(l)
+			R.config.log = R.config.log or {}
+			R.config.log.level = l
+			R.saveUserConfig({"log"})
+			R.log.add("INFO","The log records "..l.." and above")
+		end)
+	end)
+	row:Add(logView.levelChoice,0,wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT,12)
+	row:AddStretchSpacer(1)
+	for _,b in ipairs{{"Clear","Forget the lines shown here (rigeda.log keeps them)",function() R.log.clear() end},
+			{"Copy","Copy the selected text, or every line shown",copyLog},
+			{"Save...","Save the lines shown to a text file",saveLog}} do
+		local btn = wx.wxButton(panel,wx.wxID_ANY,b[1],wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxBU_EXACTFIT)
+		btn:SetToolTip(b[2])
+		panel:Connect(btn:GetId(),wx.wxEVT_COMMAND_BUTTON_CLICKED,function() guarded(b[3]) end)
+		row:Add(btn,0,wx.wxALIGN_CENTER_VERTICAL + wx.wxLEFT,4)
+	end
+	sizer:Add(row,0,wx.wxEXPAND + wx.wxALL,3)
+	logView.text = wx.wxTextCtrl(panel,wx.wxID_ANY,"",wx.wxDefaultPosition,wx.wxDefaultSize,
+		wx.wxTE_MULTILINE + wx.wxTE_READONLY + wx.wxTE_RICH2 + wx.wxTE_DONTWRAP + wx.wxTE_NOHIDESEL)
+	logView.text:SetFont(wx.wxFont(9,wx.wxFONTFAMILY_TELETYPE,wx.wxFONTSTYLE_NORMAL,wx.wxFONTWEIGHT_NORMAL))
+	sizer:Add(logView.text,1,wx.wxEXPAND)
+	panel:SetSizer(sizer)
+	logView.shown = 0
+	-- New lines: appended when they pass the filter; the view is filled again when it holds far more than is kept
+	R.events.subscribe("logged",function(entry)
+		if not logView.text then return end
+		if not R.log.matches(entry,logFilter()) then return end
+		local max = (R.config.log or {}).lines or 5000
+		if logView.shown > max + 500 then
+			refillLog()
+		else
+			appendLog({entry})
+		end
+	end,"wxgui")
+	R.events.subscribe("logCleared",function() refillLog() end,"wxgui")
+	refillLog()
+	return panel
+end
+
+function showLogPanel(on)
+	if on == nil then
+		on = not vsplit:IsSplit()
+	end
+	if on and not vsplit:IsSplit() then
+		logPanel:Show(true)
+		vsplit:SplitHorizontally(splitter,logPanel,-(((R.config.log or {}).height) or 160))
+	elseif not on and vsplit:IsSplit() then
+		vsplit:Unsplit(logPanel)
+	end
+	R.config.log = R.config.log or {}
+	if R.config.log.panel ~= on then
+		R.config.log.panel = on
+		R.saveUserConfig({"log"})
+	end
+	if toggles.log then toggles.log:SetValue(on) end
 end
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1376,6 +1541,7 @@ local function buildMenus()
 	addMenuItem(view,"Ruler origin &back to 0,0",originReset)
 	view:AppendSeparator()
 	addMenuItem(view,"Side &panel",function() showSidePanel() end)
+	addMenuItem(view,"&Log panel",function() showLogPanel() end)
 	addMenuItem(view,"Lua &terminal",showTerminal,"Ctrl+T")
 
 	local pl = wx.wxMenu()
@@ -1501,6 +1667,7 @@ local function buildToolbar()
 	toolButton("zoomFit","Zoom to fit (F)",zoomFit)
 	separator()
 	toggles.side = toolButton("hide_AccTree","Show or hide the side panel",function(on) showSidePanel(on) end,true)
+	toggles.log = toolButton("details","Show or hide the log panel",function(on) showLogPanel(on) end,true)
 	toolButton("term","Lua terminal (Ctrl+T)",showTerminal)
 end
 
@@ -1517,8 +1684,9 @@ function build()
 	main:Add(bars.top.panel,0,wx.wxEXPAND + wx.wxALL,1)
 	local middle = wx.wxBoxSizer(wx.wxHORIZONTAL)
 
-	-- Canvas and the side notebook of the plugins' panels
-	splitter = wx.wxSplitterWindow(frame,wx.wxID_ANY)
+	-- Canvas and the side notebook of the plugins' panels, above the log panel
+	vsplit = wx.wxSplitterWindow(frame,wx.wxID_ANY)
+	splitter = wx.wxSplitterWindow(vsplit,wx.wxID_ANY)
 	canvasPanel = wx.wxPanel(splitter,wx.wxID_ANY)
 	canvasPanel:SetSizer(wx.wxBoxSizer(wx.wxVERTICAL))
 	notebook = wx.wxNotebook(splitter,wx.wxID_ANY)
@@ -1543,12 +1711,23 @@ function build()
 	splitter:SetMinimumPaneSize(100)
 	splitter:SetSashGravity(1)
 	splitter:SplitVertically(canvasPanel,notebook,-300)
+	logPanel = makeLogPanel(vsplit)
+	vsplit:SetMinimumPaneSize(60)
+	vsplit:SetSashGravity(1)
+	local logConfig = R.config.log or {}
+	if logConfig.panel == false then
+		vsplit:Initialize(splitter)
+		logPanel:Show(false)
+	else
+		vsplit:SplitHorizontally(splitter,logPanel,-(logConfig.height or 160))
+	end
 	middle:Add(bars.left.panel,0,wx.wxEXPAND + wx.wxALL,1)
-	middle:Add(splitter,1,wx.wxEXPAND)
+	middle:Add(vsplit,1,wx.wxEXPAND)
 	middle:Add(bars.right.panel,0,wx.wxEXPAND + wx.wxALL,1)
 	main:Add(middle,1,wx.wxEXPAND)
 	frame:SetSizer(main)
 	toggles.side:SetValue(true)
+	toggles.log:SetValue(logConfig.panel ~= false)
 	setSnap(R.config.grid.snap ~= false)
 	setGridVisible(R.config.grid.visible ~= false)
 	setBlockingVisible(cnvobj.viewOptions.showBlockingRect and true or false)
@@ -1653,7 +1832,8 @@ function build()
 	R.events.subscribe("message",function(level,text)
 		statusBar:SetStatusText((level == "info" and "" or (level..": "))..tostring(text):match("[^\n]*"),0)
 		if level ~= "info" then
-			print(level..": "..tostring(text))
+			-- in the terminal only: it is in the log already
+			termPrint(level..": "..tostring(text))
 		end
 	end,"wxgui")
 

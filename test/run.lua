@@ -246,6 +246,83 @@ test("background jobs",function()
 	rigeda.events.unsubscribeOwner("jobtest")
 end)
 
+test("the log",function()
+	local log = rigeda.log
+	local jobs = rigeda.jobs
+	log.setLevel("INFO")
+	log.clear()
+	local got = {}
+	rigeda.events.subscribe("logged",function(e) got[#got + 1] = e end,"logtest")
+	rigeda.report("warning","a warning")
+	rigeda.report("info","two\nlines")
+	log.add("DEBUG","not recorded at INFO")
+	log.add("error","an error","myplugin")
+	local all = log.entries()
+	eq(#all,4,"report and add keep their lines, a DEBUG line is left out at INFO")
+	eq(#got,4,"each line is sent with the logged event")
+	check(all[1].level == "WARN" and all[1].source == "rigeda" and all[1].text == "a warning","a warning report")
+	check(all[2].text == "two" and all[3].text == "lines","text with a line end is two lines")
+	check(all[4].level == "ERROR" and all[4].source == "myplugin","a line with its own source")
+	eq(#log.entries({levels = {ERROR = true}}),1,"the filter by level")
+	eq(#log.entries({levels = {ERROR = true,WARN = true,INFO = true,DEBUG = true},text = "MYPLUGIN"}),1,
+		"the filter by text finds the source too, any case")
+	check(log.format(all[4]):find("ERROR [myplugin] an error",1,true),"a line as text: "..log.format(all[4]))
+	check(log.setLevel("DEBUG") and log.level() == "DEBUG","the level changes")
+	log.add("DEBUG","recorded now")
+	eq(log.entries()[#log.entries()].text,"recorded now","a DEBUG line at DEBUG")
+	check(not log.setLevel("LOUD"),"an unknown level is refused")
+	-- save
+	local file = files.join(OUT,"log.txt")
+	check(log.save(file),"the lines saved")
+	local text = files.readFile(file)
+	check(text and select(2,text:gsub("\n","")) == 5,"one line of text each")
+	-- the most kept
+	log.setMax(3)
+	for k = 1,10 do log.add("INFO","line "..k) end
+	local kept = log.entries()
+	check(#kept == 3 and kept[3].text == "line 10" and kept[1].text == "line 8","only the last 3 lines are kept")
+	log.setMax(5000)
+	local cleared
+	rigeda.events.subscribe("logCleared",function() cleared = true end,"logtest")
+	log.clear()
+	check(cleared and #log.entries() == 0,"clear forgets the lines and says so")
+	-- a program's output file, read as it grows (no wx: when the program ends) and the job's lines
+	local outFile = files.join(OUT,"prog.log")
+	local script = files.join(OUT,"prog.lua")
+	files.writeFile(script,"local f = io.open(arg[1],'w') f:write('Circuit: test\\nWarning: a floating node\\n"
+		.."Error: no such model\\nlast line without an end') f:close()")
+	local lua = arg[-1] or "lua"
+	local lines = {}
+	local j = assert(jobs.process{name = "prog",command = '"'..lua..'" "'..script..'" "'..outFile..'"',output = outFile,
+		onOutput = function(_,line) lines[#lines + 1] = line end})
+	jobs.wait(j,10)
+	eq(#lines,4,"onOutput hears every line of the output file, the last one too")
+	local levels,texts = {},{}
+	for _,e in ipairs(log.entries()) do
+		if e.source == "prog" then
+			levels[#levels + 1] = e.level
+			texts[#texts + 1] = e.text
+		end
+	end
+	eq(table.concat(levels,","),"INFO,INFO,WARN,ERROR,INFO,INFO",
+		"the job's lines in the log: started, the output by its words, done ("..table.concat(texts," | ")..")")
+	check(texts[#texts]:find("^prog done in"),"the job's end: "..tostring(texts[#texts]))
+	-- the log file
+	local logFile = files.join(OUT,"test-rigeda.log")
+	local logger = log.open(logFile)
+	log.setLevel("INFO")
+	rigeda.report("error","to the file")
+	logger:debug("left out")
+	check((files.readFile(logFile) or ""):find("ERROR to the file",1,true),"rigeda's lines go to the log file")
+	check(not (files.readFile(logFile) or ""):find("left out",1,true),"below the level: not in the file")
+	log.add("INFO","printed","print")
+	check(not (files.readFile(logFile) or ""):find("printed",1,true),"other sources stay out of the file")
+	log.fileLogger():info("from lua-gl")
+	check((files.readFile(logFile) or ""):find("from lua-gl",1,true),"the library logger writes to the file")
+	check(log.entries()[#log.entries()].text ~= "from lua-gl","and not to the log panel's lines")
+	rigeda.events.unsubscribeOwner("logtest")
+end)
+
 test("events",function()
 	local got = {}
 	rigeda.events.subscribe("x",function() error("bad listener") end,"badplugin")
