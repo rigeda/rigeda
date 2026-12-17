@@ -61,16 +61,31 @@ end
 rigeda.config._APPDIR = appDir
 logger:info("Configuration "..configFile..(userFile and files.isFile(userFile) and (", user file "..userFile) or ""))
 
+-- The splash screen while rigeda starts (rigeda.splash), with what is being done
+local splash
+if rigeda.config.splash ~= false then
+	splash = require("rigeda.splash")
+	splash.show(rigeda._VERSION)
+	splash.status("Building the window")
+	rigeda.events.subscribe("pluginLoading",function(name)
+		splash.status("Loading plugins: "..name)
+	end,"splash")
+end
+
 local wxgui = require("rigeda.wxgui")
 wxgui.build()
 
+if splash then splash.status("Loading plugins") end
 local failed = rigeda.loadPlugins()
+if splash then rigeda.events.unsubscribeOwner("splash") end
 if #failed > 0 then
+	if splash then splash.close() end	-- not over the message
 	wx.wxMessageBox("These plugins could not be loaded:\n"..table.concat(failed,"\n"),"rigeda plugins",
 		wx.wxOK + wx.wxICON_WARNING,wxgui.frame)
 end
 
 if projectArg then
+	if splash then splash.status("Opening the project "..(projectArg:match("([^/\\]+)[/\\]*$") or projectArg)) end
 	local prj,err = rigeda.openProject(projectArg)
 	if not prj then
 		rigeda.report("error",err)
@@ -78,4 +93,5 @@ if projectArg then
 end
 
 wxgui.show()
+if splash then splash.close(1500) end	-- shown at least 1.5 s, so it does not just flash
 wx.wxGetApp():MainLoop()

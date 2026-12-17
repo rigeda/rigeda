@@ -21,7 +21,12 @@ style and the defaults for new libraries) is the first of:
 
 Paths in it (plugins, libraries) are relative to its folder, else to this folder, so a config.lua of a work folder can
 name `plugins/projectmanager`. A user file `<home>/.rigeda/config.lua` overrides any of its keys; the plugin manager
-writes its plugin list there, and the libraries you trust are added to its `trustedLibraries`. The log, `rigeda.log`, is written in the launch folder.
+writes its plugin list there, and the libraries you trust are added to its `trustedLibraries`. The log, `rigeda.log`,
+is written in the launch folder.
+
+While it starts, rigeda shows a **splash screen** with its version and what it is doing (building the window, loading
+each plugin, opening the project); it closes when the main window is up, or on a click. `splash = false` in the
+configuration leaves it out. The version is `major.year.month.day.build` (`1.2026.12.16.01`).
 
 ## The main window
 

@@ -39,6 +39,7 @@ defaults = {
 	-- How wires look by the names of their nets (Schematic:applyNetStyles); a project's netStyles come before these
 	netStyles = {{bus = true, width = 3, color = {0, 70, 160}}},
 	netPrefix = "_autoN",	-- the name of a net nothing names: this prefix and the net's number
+	splash = true,		-- the splash screen while rigeda starts
 }
 
 local function isArray(t)

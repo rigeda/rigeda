@@ -63,7 +63,8 @@ local function loadChunk(name,path)
 end
 
 -- Load the plugins of the list (the configuration's plugins). Paths are relative to baseDir (or baseDir is a function
--- giving the absolute path of a path). Returns the array of
+-- giving the absolute path of a path). Sends pluginLoading(name) before each plugin's init (the splash screen
+-- shows it). Returns the array of
 -- "name: message" strings of the plugins that failed.
 function loadAll(list,baseDir)
 	local rigeda = require("rigeda")
@@ -113,6 +114,7 @@ function loadAll(list,baseDir)
 				return false
 			end
 		end
+		rigeda.events.emit("pluginLoading",name)
 		if type(p.init) == "function" then
 			local ok,msg = xpcall(p.init,debug.traceback,rigeda,entries[name].settings or {})
 			if not ok then
