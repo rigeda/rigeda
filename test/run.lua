@@ -838,11 +838,11 @@ test("editor mouse",function()
 	local prj = rigeda.project()
 	local oldStyles = prj.netStyles
 	prj.netStyles = {{match = "*",bus = false,color = {1,2,3}}}
-	local cv = sch.cnvobj
+	local wcv = sch.cnvobj
 	local refreshes = 0
-	cv.refresh = function(...)
+	wcv.refresh = function(...)
 		refreshes = refreshes + 1
-		return getmetatable(cv).__index.refresh(...)
+		return getmetatable(wcv).__index.refresh(...)
 	end
 	editor.key("wire")
 	moveTo(600,300)
@@ -851,10 +851,10 @@ test("editor mouse",function()
 	refreshes = 0
 	rclick(700,300)
 	eq(shown,nil,"no menu when ending a wire")
-	local st = cv.styles and cv.styles[cv.drawn.conn[#cv.drawn.conn].segments[1]]
+	local st = wcv.styles and wcv.styles[wcv.drawn.conn[#wcv.drawn.conn].segments[1]]
 	check(st and st.color[3] == 3,"a wire drawn with the mouse is styled")
 	check(refreshes > 0,"and redrawn")
-	cv.refresh = nil
+	wcv.refresh = nil
 	prj.netStyles = oldStyles
 	sch:applyNetStyles()
 	editor.showContextMenu = nil
