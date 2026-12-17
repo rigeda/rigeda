@@ -37,7 +37,8 @@ local M = {}
 package.loaded[...] = M
 _ENV = M
 
-_VERSION = "0.1"
+-- The version: major.year.month.day.build of the day (1.2026.12.16.01)
+_VERSION = "1.2026.12.16.01"
 
 -- The classes, and the metatables of their objects
 Project,Library,Component,Representation = {},{},{},{}
