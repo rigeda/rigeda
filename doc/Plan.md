@@ -648,8 +648,10 @@ The stack, in order. Each is a plugin; the core gains nothing it does not need.
   its `progress(text)` reports and ends a stopped job. `jobs.process` runs a program without waiting (wxExecute) and
   kills it on stop. The status bar shows the running jobs and their progress; Tools > Stop background jobs ends them,
   closing the window too. Without Lanes (or wx) the work runs at once. ngspice (F9) runs as a program job;
-  switchcap's computing part is `plugin/core.lua` (no rigeda), which the job loads in its thread. The synchronous
-  functions stay for scripts, tests and the MCP server. To do: Lanes in the Windows and Linux packages.
+  switchcap's computing part is `plugin/core.lua` (no rigeda), which the job loads in its thread. The MCP server's
+  simulate answers later: the tool returns `P.later(start)`, the client's connection waits and is answered when the
+  job ends (requests on other connections are served meanwhile). The synchronous functions stay for scripts and
+  tests. To do: Lanes in the Windows and Linux packages.
 * **Demo projects for the website**: a circuit the user chooses (candidates: a CMOS ring oscillator from an inverter
   block used as an array, a transistor astable multivibrator, the switched capacitor biquad), shown beside its
   waveforms in the hero picture.

@@ -119,7 +119,8 @@ The configuration loads these plugins:
   listens on `http://127.0.0.1:8765/mcp` (this computer only) from when the plugin loads. Tools > MCP server shows the
   `claude mcp add` command to connect, a Start/Stop button and the calls. The tools: status, list_components,
   open_schematic, get_schematic (parts, pins with positions, nets, buses, labels), place, turn, move, wire, label,
-  set_property, delete, undo, redo, save, netlist, simulate, get_signal (a waveform's values) and screenshot (a PNG of
+  set_property, delete, undo, redo, save, netlist, simulate (runs in the background: rigeda stays usable and the call
+  is answered when it ends), get_signal (a waveform's values) and screenshot (a PNG of
   the drawing); each change is one undo
   step. Requests need a token; the admin token (the second command) also gives **run_lua**, Lua with the whole API.
 * **netlister** (`plugins/netlister`): Tools > Netlist (ngspice) writes `<schematic>.cir` next to the schematic;

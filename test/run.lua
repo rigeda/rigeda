@@ -2466,6 +2466,44 @@ test("ngspice: raw files and a simulation",function()
 	check(job and rigeda.jobs.wait(job,60),"the background simulation ends")
 	local bt = bres and bres[1] and bres[1]:plot("tran")
 	check(bt and bt.points == tran.points,"its results come to onDone")
+	-- the MCP server's simulate answers later (a background job)
+	local json = require("dkjson")
+	local M = dofile("../plugins/mcpserver/init.lua")
+	M.noAutoStart = true
+	local TOK = string.rep("c",32)
+	M.init(rigeda,{token = TOK,adminToken = string.rep("d",32),port = 0})
+	local keepNG = rigeda.plugins.loaded.ngspice
+	rigeda.plugins.loaded.ngspice = NG
+	local later = M.call("simulate",{})
+	check(type(later) == "table" and later.wait,"simulate answers later")
+	local lres = later:wait()
+	local ltext = lres and lres.content and lres.content[1] and lres.content[1].text or ""
+	check(not lres.isError and ltext:find('"kind":"tran"',1,true),"its answer: the plots ("..ltext:sub(1,80)..")")
+	-- over HTTP: the connection waits for the answer
+	local socket = require("socket")
+	assert(M.start(0))
+	local port = tonumber(M.url():match(":(%d+)/"))
+	local body = json.encode({jsonrpc = "2.0",id = 41,method = "tools/call",params = {name = "simulate",arguments = {}}})
+	local c = assert(socket.connect("127.0.0.1",port))
+	c:send("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer "..TOK.."\r\nContent-Length: "..#body..
+		"\r\n\r\n"..body)
+	c:settimeout(0)
+	local reply = ""
+	for _ = 1,3000 do
+		M.poll()
+		rigeda.jobs.poll()
+		local d,e,part = c:receive("*a")
+		reply = reply..(d or part or "")
+		if e == "closed" or d then break end
+		socket.sleep(0.01)
+	end
+	c:close()
+	local rb = reply:match("\r\n\r\n(.*)$")
+	local rj = rb and json.decode(rb)
+	check(reply:match("^HTTP/1%.1 200") and rj and rj.id == 41 and rj.result and not rj.result.isError,
+		"HTTP: the simulate answer comes on the same connection")
+	M.stop()
+	rigeda.plugins.loaded.ngspice = keepNG
 	sch.dirty = false
 	-- no analysis: refused with a message
 	local s2 = freshSchematic("ngnone")

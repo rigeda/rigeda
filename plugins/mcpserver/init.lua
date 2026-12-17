@@ -3,7 +3,8 @@
 -- computer only. Every request needs the header "Authorization: Bearer <token>". There are two tokens, made once and
 -- kept in the plugin's settings: token gives the editing tools; adminToken gives them and run_lua too (a higher
 -- privilege: Lua with the whole API, files included). Requests are handled on the GUI thread (a timer looks at the
--- socket), like menu commands, and each change is one undo step.
+-- socket), like menu commands, and each change is one undo step. A long tool (simulate) answers later: its work runs
+-- in the background (rigeda.jobs), the window stays live, and the client's request is answered when it ends.
 --
 -- Claude Code:  claude mcp add --transport http rigeda http://127.0.0.1:<port>/mcp --header "Authorization: Bearer <token>"
 -- Tools > MCP server shows the address, both commands, a Start/Stop button and the calls coming in.
@@ -15,7 +16,10 @@
 --   start([port]), stop(), running()   the server
 --   handle(body[, admin])   a request body (JSON-RPC text) to the response body (nil for notifications only); admin:
 --                      the request came with the admin token
---   call(name, args[, admin])   runs a tool: its MCP result {content = {...}, isError = }, or nil for no such tool
+--   call(name, args[, admin])   runs a tool: its MCP result {content = {...}, isError = }, or nil for no such tool. A
+--                      tool that answers later gives a later object: later:wait() waits for its result
+--   later(start)       what a tool's run returns to answer later: start(reply) begins the work; reply(content) or
+--                      reply(nil, error text) answers, once
 --   command([admin])   the claude mcp add command
 --   tools              the tool definitions; P.log: the last calls {time, tool, ok, text}
 local pluginName = ...
@@ -315,16 +319,24 @@ local function simulator()
 end
 
 tool("simulate","Simulate the open schematic with ngspice (its analyses come from SPICE directive parts, e.g. "..
-	".tran 1u 1m). Returns the plots (kind, points, signal names) and any problems.",{},nil,
+	".tran 1u 1m). Returns the plots (kind, points, signal names) and any problems. It runs in the background: "..
+	"rigeda stays usable, and the answer comes when the simulation ends.",{},nil,
 	function()
-		local res,problems = simulator().simulate()
-		if not res then error(table.concat(problems or {},"\n"),0) end
-		local plots = {}
-		for _,pl in ipairs(res.plots) do
-			plots[#plots + 1] = {kind = pl.kind,name = pl.name,points = pl.points,complex = pl.complex or false,
-				signals = array(pl:names())}
-		end
-		return {text{plots = array(plots),problems = array(res.problems)}}
+		local NG = simulator()
+		return P.later(function(reply)
+			NG.start(nil,function(res,problems)
+				if not res then
+					reply(nil,table.concat(problems or {},"\n"))
+					return
+				end
+				local plots = {}
+				for _,pl in ipairs(res.plots) do
+					plots[#plots + 1] = {kind = pl.kind,name = pl.name,points = pl.points,complex = pl.complex or false,
+						signals = array(pl:names())}
+				end
+				reply({text{plots = array(plots),problems = array(res.problems)}})
+			end)
+		end)
 	end)
 
 tool("get_signal","A signal of the last simulation: a net's name (out is v(out)) or a variable (i(v1)), as x,y "..
@@ -445,12 +457,55 @@ end
 
 local ADMIN = {run_lua = true}	-- the tools that need the admin token
 
+-- An answer that comes later. start(reply) begins the work: reply(content) or reply(nil, text) gives the result
+local Later = {}
+Later.__index = Later
+function P.later(start)
+	return setmetatable({start = start},Later)
+end
+-- Begin the work; done(result) gets the MCP result when it is there (maybe at once)
+function Later:begin(done)
+	local answered
+	local function reply(content,errText)
+		if answered then return end
+		answered = true
+		if content then
+			logCall(self.name,true,"")
+			done({content = array(content)})
+		else
+			logCall(self.name,false,tostring(errText))
+			done({content = array{text(tostring(errText))},isError = true})
+		end
+	end
+	local ok,err = pcall(self.start,reply)
+	if not ok then reply(nil,err) end
+end
+-- Wait for the result (scripts, batches): the jobs are polled meanwhile
+function Later:wait()
+	local res
+	self:begin(function(r) res = r end)
+	while not res do
+		R.jobs.poll()
+		if not res then
+			local sk = package.loaded.socket
+			if sk then sk.sleep(0.01) end
+			local wxg = rawget(_G,"wx")
+			if wxg then wxg.wxGetApp():Yield(true) end
+		end
+	end
+	return res
+end
+
 function P.call(name,args,admin)
 	for _,t in ipairs(tools) do
 		if t.name == name and (admin or not ADMIN[name]) then
 			local ok,res = xpcall(t.run,function(e)
 				return type(e) == "string" and e or tostring(e)
 			end,type(args) == "table" and args or {})
+			if ok and getmetatable(res) == Later then
+				res.name = name
+				return res
+			end
 			if ok then
 				logCall(name,true,"")
 				return {content = array(res)}
@@ -477,7 +532,7 @@ local INSTRUCTIONS = "rigeda is a schematic editor. Call status first. Parts com
 	"labels. Coordinates are on a grid of 10, y grows upward. Each change is one undo step; save when done. "..
 	"screenshot shows the drawing."
 
-local function handleOne(msg,admin)
+local function handleOne(msg,admin,batch)
 	if type(msg) ~= "table" or msg.jsonrpc ~= "2.0" or type(msg.method) ~= "string" then
 		if type(msg) == "table" and msg.id ~= nil and msg.method == nil then
 			return nil		-- a response from the client: nothing to do
@@ -502,6 +557,13 @@ local function handleOne(msg,admin)
 	elseif m == "tools/call" then
 		local name = params.name
 		result = P.call(name,params.arguments,admin)
+		if getmetatable(result) == Later then
+			if batch then
+				result = result:wait()
+			else
+				return {later = result,id = msg.id}
+			end
+		end
 		if not result then
 			err = {code = -32602,message = ADMIN[name] and (name.." needs the admin token") or
 				("Unknown tool: "..tostring(name))}
@@ -523,12 +585,15 @@ function P.handle(body,admin)
 	if type(msg) == "table" and msg[1] ~= nil then
 		local out = {}
 		for _,m in ipairs(msg) do
-			local r = handleOne(m,admin)
+			local r = handleOne(m,admin,true)
 			if r then out[#out + 1] = r end
 		end
 		return #out > 0 and json.encode(array(out)) or nil
 	end
 	local r = handleOne(msg,admin)
+	if r and r.later then
+		return r		-- answered later: the server keeps the connection (P.poll)
+	end
 	return r and json.encode(r) or nil
 end
 
@@ -537,6 +602,7 @@ end
 
 local socket
 local server,clients,timer,timerOwner
+local waiting = {}	-- the connections of requests answered later
 local REASONS = {[200] = "OK",[202] = "Accepted",[400] = "Bad Request",[401] = "Unauthorized",[403] = "Forbidden",
 	[404] = "Not Found",[405] = "Method Not Allowed",[413] = "Payload Too Large"}
 local MAXBODY = 4*1024*1024
@@ -593,6 +659,21 @@ local function serve(sock,req)
 	if out == nil then
 		return respond(sock,202,"")
 	end
+	if type(out) == "table" and out.later then
+		-- the answer comes when the work ends: the connection waits for it
+		local entry = {sock = sock}
+		waiting[#waiting + 1] = entry
+		out.later:begin(function(result)
+			for i,e in ipairs(waiting) do
+				if e == entry then table.remove(waiting,i) break end
+			end
+			if entry.closed then return end
+			entry.closed = true
+			pcall(respond,sock,200,json.encode({jsonrpc = "2.0",id = out.id,result = result}))
+			sock:close()
+		end)
+		return "later"
+	end
 	return respond(sock,200,out)
 end
 
@@ -612,11 +693,14 @@ function P.poll()
 		if chunk and #chunk > 0 then cl.buf = cl.buf..chunk end
 		local req = parseRequest(cl.buf)
 		local done = req ~= nil or err == "closed" or os.time() - cl.since > 30
+		local okS,how
 		if req then
-			pcall(serve,cl.sock,req)
+			okS,how = pcall(serve,cl.sock,req)
 		end
 		if done then
-			cl.sock:close()
+			if not (okS and how == "later") then
+				cl.sock:close()		-- else the answer closes it
+			end
 			table.remove(clients,i)
 		end
 	end
@@ -670,6 +754,11 @@ function P.stop()
 	end
 	for _,cl in ipairs(clients or {}) do cl.sock:close() end
 	clients = {}
+	for _,e in ipairs(waiting) do
+		e.closed = true
+		e.sock:close()
+	end
+	waiting = {}
 	if server then
 		server:close()
 		server = nil
