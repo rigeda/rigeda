@@ -48,8 +48,8 @@ local function pen(hex,width)
 	return p
 end
 
--- Draw the splash on a DC
-local function draw(dc)
+-- Draw the sheet (everything but the status line) on a DC
+local function drawSheet(dc)
 	local gc = wx.wxGraphicsContext.Create(dc)
 	gc:SetAntialiasMode(wx.wxANTIALIAS_DEFAULT)
 	-- the sheet and its grid
@@ -99,13 +99,41 @@ local function draw(dc)
 	gc:DrawText(TAGLINE,left,top + nameH + 2)
 	gc:SetFont(verFont,colour("#B9CDE0"))
 	gc:DrawText(version ~= "" and ("Version "..version) or "",left,top + nameH + 2 + tagH + 4)
-	-- the status line, at the bottom right
+	gc:delete()
+end
+
+-- The splash is composed off the screen and copied to it in one go, so it does not flicker when the status changes:
+-- the sheet is drawn once into a bitmap (for its version), the status line over a copy of it
+local sheet,sheetVersion,buffer
+local function compose()
+	if not sheet or sheetVersion ~= version then
+		sheet,sheetVersion = wx.wxBitmap(W,H,24),version
+		local sdc = wx.wxMemoryDC()
+		sdc:SelectObject(sheet)
+		drawSheet(sdc)
+		sdc:SelectObject(wx.wxNullBitmap)
+		sdc:delete()
+	end
+	buffer = buffer or wx.wxBitmap(W,H,24)
+	local mdc = wx.wxMemoryDC()
+	mdc:SelectObject(buffer)
+	mdc:DrawBitmap(sheet,0,0,false)
 	if statusText ~= "" then
+		local gc = wx.wxGraphicsContext.Create(mdc)
 		gc:SetFont(font(9),colour("#B9CDE0"))
 		local w,h = gc:GetTextExtent(statusText)
 		gc:DrawText(statusText,W - 40 - w,H - 24 - h)
+		gc:delete()
 	end
-	gc:delete()
+	return mdc		-- the caller copies it and deletes it
+end
+
+-- Copy the composed splash to a DC (the window's)
+local function blit(dc)
+	local mdc = compose()
+	dc:Blit(0,0,W,H,mdc,0,0)
+	mdc:SelectObject(wx.wxNullBitmap)
+	mdc:delete()
 end
 
 local function destroy()
@@ -128,9 +156,10 @@ function M.show(ver)
 	frame:SetBackgroundStyle(wx.wxBG_STYLE_PAINT)
 	frame:Connect(wx.wxEVT_PAINT,function()
 		local dc = wx.wxPaintDC(frame)
-		draw(dc)
+		blit(dc)
 		dc:delete()
 	end)
+	frame:Connect(wx.wxEVT_ERASE_BACKGROUND,function() end)	-- the paint covers it all
 	frame:Connect(wx.wxEVT_LEFT_DOWN,function() destroy() end)
 	frame:Centre()
 	frame:Show(true)
@@ -142,8 +171,10 @@ end
 function M.status(text)
 	statusText = text or ""
 	if frame then
-		frame:Refresh(false)
-		frame:Update()
+		-- straight to the window, no erase and no paint event
+		local dc = wx.wxClientDC(frame)
+		blit(dc)
+		dc:delete()
 	end
 end
 
@@ -166,13 +197,10 @@ end
 function M.render(file,ver,status)
 	version = ver or version
 	statusText = status or statusText
-	local bmp = wx.wxBitmap(W,H)
-	local dc = wx.wxMemoryDC()
-	dc:SelectObject(bmp)
-	draw(dc)
-	dc:SelectObject(wx.wxNullBitmap)
-	dc:delete()
-	return bmp:SaveFile(file,wx.wxBITMAP_TYPE_PNG)
+	local mdc = compose()
+	mdc:SelectObject(wx.wxNullBitmap)
+	mdc:delete()
+	return buffer:SaveFile(file,wx.wxBITMAP_TYPE_PNG)
 end
 
 return M
