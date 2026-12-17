@@ -2460,6 +2460,12 @@ test("ngspice: raw files and a simulation",function()
 	end
 	check(bv and math.abs(bv - (1 - math.exp(-1))) < 0.01,"v(out) at one time constant: "..tostring(bv))
 	eq(#res.problems,0,"no problems: "..table.concat(res.problems,"; "))
+	-- in the background (a program job; without wx it runs at once): the same results come to onDone
+	local bres
+	local job = NG.start(sch,function(r2,p2) bres = {r2,p2} end)
+	check(job and rigeda.jobs.wait(job,60),"the background simulation ends")
+	local bt = bres and bres[1] and bres[1]:plot("tran")
+	check(bt and bt.points == tran.points,"its results come to onDone")
 	sch.dirty = false
 	-- no analysis: refused with a message
 	local s2 = freshSchematic("ngnone")

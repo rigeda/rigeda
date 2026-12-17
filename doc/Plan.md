@@ -641,7 +641,15 @@ The stack, in order. Each is a plugin; the core gains nothing it does not need.
   plugin turns the schematic into switchcap's states (for each phase: the nodes joined by closed switches merged, the
   capacitors between the merged nodes) and node rules (inputs, ground, op-amp inputs as virtual grounds held by
   their outputs), runs `freqResp` and shows the Bode plot in the waveform viewer. The demo circuit is the biquad of
-  the user's `filter.lua` (its circuit only; nothing else from that folder).
+  the user's `filter.lua` (its circuit only; nothing else from that folder). Also reset switches (an op-amp's output
+  joined to its own - input) and a transient (SCTRAN; VIN's TRAN: SPICE forms or a Lua expression of t) with `sim`.
+* **Background simulations** (done): `rigeda.jobs` runs long work away from the GUI's thread, so the window stays
+  live. `jobs.start` runs Lua source (or a file) in a **Lanes** thread with copies of its arguments (plain data);
+  its `progress(text)` reports and ends a stopped job. `jobs.process` runs a program without waiting (wxExecute) and
+  kills it on stop. The status bar shows the running jobs and their progress; Tools > Stop background jobs ends them,
+  closing the window too. Without Lanes (or wx) the work runs at once. ngspice (F9) runs as a program job;
+  switchcap's computing part is `plugin/core.lua` (no rigeda), which the job loads in its thread. The synchronous
+  functions stay for scripts, tests and the MCP server. To do: Lanes in the Windows and Linux packages.
 * **Demo projects for the website**: a circuit the user chooses (candidates: a CMOS ring oscillator from an inverter
   block used as an array, a transistor astable multivibrator, the switched capacitor biquad), shown beside its
   waveforms in the hero picture.

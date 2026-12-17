@@ -13,7 +13,10 @@
 -- of the x axis (the first variable).
 --
 -- Plugin functions (rigeda.plugins.get("ngspice")):
---   simulate([sch])        runs a simulation: the results, or nil and the problems
+--   simulate([sch])        runs a simulation and waits for it: the results, or nil and the problems
+--   start([sch][, onDone]) runs a simulation in the background (a rigeda.jobs program job: the window stays live,
+--                          Tools > Stop background jobs kills ngspice): the job, or nil and the problems.
+--                          onDone(results) or onDone(nil, problems) when it ends. Tools > Simulate (F9) uses it
 --   readRaw(text)          the plots of a raw file's text (ASCII or binary)
 --   program()              the ngspice program used, or nil
 --   last                   the last results
@@ -188,7 +191,8 @@ end
 
 local ANALYSES = {"tran","ac","dc","op","noise","tf","disto","pz","sens","sp"}
 
-function P.simulate(sch)
+-- The netlist and the files of a simulation: {sch=, deck=, raw=, log=, command=, problems=}, or nil and the problems
+local function prepare(sch)
 	sch = sch or R.schematic()
 	if not sch then return nil,{"No schematic is open"} end
 	local NL = R.plugins.get("netlister")
@@ -218,14 +222,13 @@ function P.simulate(sch)
 	if not ok then return nil,{err} end
 	os.remove(raw)
 	os.remove(log)
-	-- what ngspice prints goes nowhere (its messages are in the log)
-	local windows = package.config:sub(1,1) == "\\"
-	local cmd = string.format('"%s" -b -r "%s" -o "%s" "%s" %s',prog,raw,log,deck,
-		windows and ">nul 2>&1" or ">/dev/null 2>&1")
-	if windows then
-		cmd = '"'..cmd..'"'		-- cmd /c takes away the outer quotes
-	end
-	os.execute(cmd)
+	return {sch = sch,deck = deck,raw = raw,log = log,problems = problems,
+		command = string.format('"%s" -b -r "%s" -o "%s" "%s"',prog,raw,log,deck)}
+end
+
+-- The results of a simulation that ran (ngspice's log and raw file); sends simulationDone
+local function finish(run)
+	local sch,deck,raw,log,problems = run.sch,run.deck,run.raw,run.log,run.problems
 	local res = setmetatable({deck = deck,raw = raw,log = log,problems = {},plots = {}},Results)
 	for _,p in ipairs(problems or {}) do res.problems[#res.problems + 1] = "netlist: "..p end
 	local logText = R.files.readFile(log) or ""
@@ -243,6 +246,40 @@ function P.simulate(sch)
 	P.last = res
 	R.events.emit("simulationDone",sch,res)
 	return res
+end
+
+function P.simulate(sch)
+	local run,problems = prepare(sch)
+	if not run then return nil,problems end
+	-- what ngspice prints goes nowhere (its messages are in the log)
+	local windows = package.config:sub(1,1) == "\\"
+	local cmd = run.command..(windows and " >nul 2>&1" or " >/dev/null 2>&1")
+	if windows then
+		cmd = '"'..cmd..'"'		-- cmd /c takes away the outer quotes
+	end
+	os.execute(cmd)
+	return finish(run)
+end
+
+function P.start(sch,onDone)
+	local run,problems = prepare(sch)
+	if not run then
+		if onDone then onDone(nil,problems) end
+		return nil,problems
+	end
+	local job,msg = R.jobs.process{name = "ngspice",key = "ngspice",command = run.command,onDone = function(job)
+		if job.state == "stopped" then
+			if onDone then onDone(nil,{"The simulation was stopped",stopped = true}) end
+			return
+		end
+		local res,pr = finish(run)
+		if onDone then onDone(res,pr) end
+	end}
+	if not job then
+		if onDone then onDone(nil,{msg}) end
+		return nil,{msg}
+	end
+	return job
 end
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -266,8 +303,10 @@ function P.init(rigeda,s)
 	R = rigeda
 	settings = s or {}
 	R.gui.addMenu("&Tools","&Simulate (ngspice)",function()
-		local res,problems = P.simulate()
-		report(res,res and res.problems or problems)
+		P.start(nil,function(res,problems)
+			if problems and problems.stopped then return end	-- the status bar says it
+			report(res,res and res.problems or problems)
+		end)
 	end,"F9")
 end
 
