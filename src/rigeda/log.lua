@@ -132,7 +132,8 @@ M.logger = function()
 end
 
 local libLogger
-function fileLogger_()
+-- A logger to the log file only, at INFO (lua-gl's: its lines stay out of the log panel)
+M.fileLogger = function()
 	if not fileLogger then return nil end
 	if not libLogger then
 		local logging = require("logging")
@@ -144,7 +145,6 @@ function fileLogger_()
 	end
 	return libLogger
 end
-M.fileLogger = fileLogger_
 
 function setLevel(level)
 	local name = levelName(level)
@@ -163,6 +163,7 @@ function setMax(n)
 	trim()
 end
 
+-- true when a line passes a filter ({levels = {LEVEL = true, ...}, text = <plain text, any case>}; nil: all)
 local function matches(entry,filter)
 	if not filter then return true end
 	if filter.levels and not filter.levels[entry.level] then return false end

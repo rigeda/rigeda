@@ -373,12 +373,15 @@ end
 
 ------------------------------------------------------------------------------------------------------------------------
 
+-- The plugin's end (rigeda calls it when it is unloaded or reloaded): closes the viewer
 function P.unload()
 	if viewerObj then viewerObj.close() end
 	headless = nil
 	if R and R.waves == P then R.waves = nil end
 end
 
+-- The plugin's start: rigeda calls it when the plugin loads, with its settings. Sets rigeda.waves and opens
+-- the viewer after each simulation (unless settings.autoOpen is false)
 function P.init(rigeda,s)
 	R = rigeda
 	settings = s or {}

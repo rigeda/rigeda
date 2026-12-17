@@ -59,6 +59,7 @@ local Schematic,Instance,Port,Net = R.Schematic,R.Instance,R.Port,R.Net
 FORMAT = "rigeda-schematic"
 VERSION = 1
 
+-- The data of a new, empty schematic file
 function emptyFile()
 	return {format = FORMAT,version = VERSION,drawing = "",instances = {},data = {},nextId = 1,created = os.time()}
 end
@@ -102,6 +103,7 @@ function Port:lg()
 	return self.instance.schematic.cnvobj:getPortFromID(self.id)
 end
 
+-- x,y of the port on the canvas (nil when it is not drawn)
 function Port:position()
 	local p = self:lg()
 	if p then
@@ -198,6 +200,7 @@ function Instance:prefix()
 	return c and c:prefix()
 end
 
+-- The property definitions of its component ({} when the component is not found)
 function Instance:propertyDefs()
 	local c = self:component()
 	return c and c:propertyDefs() or {}
@@ -230,6 +233,7 @@ function Instance:pin(key)
 	end
 end
 
+-- The representation it was placed from, or nil,msg
 function Instance:representation()
 	local comp,msg = self:component()
 	if not comp then
@@ -251,6 +255,7 @@ function Instance:descend()
 	return rep.component:schematics()[1]
 end
 
+-- Its ports (pins), in the order of the placed file
 function Instance:ports()
 	local out = {}
 	for _,p in ipairs(self.portIds) do
@@ -259,6 +264,7 @@ function Instance:ports()
 	return out
 end
 
+-- The port (pin) with this name, or nil
 function Instance:port(name)
 	for _,p in ipairs(self.portIds) do
 		if p.name == name then
@@ -441,6 +447,7 @@ function Instance:alive()
 	return false
 end
 
+-- The value of a property (nil when it has none)
 function Instance:getProperty(name)
 	return self.properties[name]
 end
@@ -486,6 +493,7 @@ function Instance:setProperty(name,value)
 	recordValue(self,name,old,value)
 end
 
+-- Set the reference (R1, U2 ...): updates its texts, can be undone
 function Instance:setRef(ref)
 	local old = self.ref
 	if old == ref then
@@ -2486,10 +2494,12 @@ function Schematic:save()
 	return true
 end
 
+-- Undo the last change (as Edit > Undo)
 function Schematic:undoLast()
 	return self.undo:undo()
 end
 
+-- Redo the last change undone (as Edit > Redo)
 function Schematic:redoLast()
 	return self.undo:redo()
 end

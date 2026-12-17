@@ -28,6 +28,7 @@ Plot.__index = Plot
 local MARGIN = {left = 0.09,right = 0.97,bottom = 0.12,top = 0.93}
 local PALETTE = {{31,111,178},{214,96,45},{31,138,76},{178,58,46},{122,83,170},{184,140,20},{30,150,160},{90,90,90}}
 
+-- A new plot: opts = {title =, xlog =, ylog =} (all optional)
 function M.new(opts)
 	opts = opts or {}
 	return setmetatable({title = opts.title,xlog = opts.xlog,ylog = opts.ylog,list = {},cursors = {},

@@ -175,11 +175,13 @@ local function changed()
 	R.events.emit("selectionChanged",sch(),selection)
 end
 
+-- Select these items (as editor.selection lists them; nil: none): highlights them and sends selectionChanged
 function select(items)
 	selection = items or {}
 	changed()
 end
 
+-- Select nothing
 function clearSelection()
 	if #selection > 0 then
 		select({})
@@ -789,6 +791,8 @@ function busy()
 	return op ~= nil or mode ~= "select"
 end
 
+-- Change the editor's mode ("select", "wire" ...: see editor.mode), ending the operation in progress.
+-- Sends editorMode
 function setMode(m)
 	if op then abortOp() end
 	mode = m

@@ -11,6 +11,8 @@ local P = {
 	requires = {},
 }
 
+-- The plugin's start: rigeda calls it when the plugin loads, with its settings. Adds Instance:describe()
+-- and the Instances page
 function P.init(rigeda,settings)
 	-- Every instance gets describe(), including the ones made before
 	rigeda.Instance.describe = function(inst)

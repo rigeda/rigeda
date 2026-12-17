@@ -41,6 +41,7 @@ function norm(p)
 	return out
 end
 
+-- true for an absolute path (a drive letter or a leading slash)
 function isAbs(p)
 	return p:match("^%a:[/\\]") ~= nil or p:match("^[/\\]") ~= nil
 end
@@ -59,6 +60,7 @@ function join(...)
 	return norm(out)
 end
 
+-- The current folder
 function cwd()
 	return norm(lfs.currentdir())
 end
@@ -114,14 +116,17 @@ function rel(p,base)
 	return table.concat(out,"/")
 end
 
+-- true when there is a file or folder at p
 function exists(p)
 	return lfs.attributes(p,"mode") ~= nil
 end
 
+-- true when p is a folder
 function isDir(p)
 	return lfs.attributes(p,"mode") == "directory"
 end
 
+-- true when p is a file
 function isFile(p)
 	return lfs.attributes(p,"mode") == "file"
 end
@@ -142,6 +147,7 @@ function dir(p)
 	return p:match("^(.*)/[^/]*$") or "."
 end
 
+-- The extension of a file name, without the dot ("" when none)
 function ext(p)
 	return name(p):match("%.([^%.]+)$") or ""
 end
@@ -199,6 +205,7 @@ function tree(p)
 	return out
 end
 
+-- The contents of a file (binary), or nil,msg
 function readFile(p)
 	local f,msg = io.open(p,"rb")
 	if not f then
@@ -209,6 +216,7 @@ function readFile(p)
 	return s
 end
 
+-- Write the string s to the file p (replacing it). Returns true or nil,msg
 function writeFile(p,s)
 	local f,msg = io.open(p,"wb")
 	if not f then
@@ -219,6 +227,7 @@ function writeFile(p,s)
 	return true
 end
 
+-- Copy the file src to dst, making dst's folder. Returns true or nil,msg
 function copyFile(src,dst)
 	local s,msg = readFile(src)
 	if not s then

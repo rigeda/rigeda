@@ -155,6 +155,8 @@ function newComponent(lib,folder,name,embedded)
 	return comp
 end
 
+-- Its representations: the ones component.lua lists, then the drawings (.dia) and schematics (.sch) of the
+-- folder it does not list. Kept until the component changes
 function Component:representations()
 	if self._reps then
 		return self._reps
@@ -196,6 +198,7 @@ function Component:schematics()
 	return out
 end
 
+-- The representation with this name (a drawing, schematic or other file of the folder), or nil,msg
 function Component:representation(name)
 	for _,r in ipairs(self:representations()) do
 		if r.name == name then
@@ -218,6 +221,7 @@ function Component:files()
 	return files.tree(self.folder)
 end
 
+-- The full path of a file of the component's folder
 function Component:path(rel)
 	return files.join(self.folder,rel)
 end
@@ -266,6 +270,7 @@ function Library:components()
 	return out
 end
 
+-- The library's component with this name, or nil,msg
 function Library:component(name)
 	for _,c in ipairs(self:components()) do
 		if c.name == name then
@@ -455,6 +460,7 @@ function Component:propertyDefs()
 	return type(t) == "table" and t or {}
 end
 
+-- The definition of a property ({name =, default =, description =, ...}), or nil
 function Component:propertyDef(name)
 	for _,d in ipairs(self:propertyDefs()) do
 		if d.name == name then
@@ -552,6 +558,7 @@ function Project:libraries()
 	return self.libs
 end
 
+-- The project's library with this name (its own library is the first), or nil,msg
 function Project:library(name)
 	for _,l in ipairs(self.libs) do
 		if l.name == name then
@@ -631,6 +638,7 @@ function Project:setLibrary(name,opts)
 	return lib,warning
 end
 
+-- Take a library out of the project (not its own; the folder stays). Returns true or nil,msg
 function Project:removeLibrary(name)
 	for i = 2,#self.libs do
 		if self.libs[i].name == name then

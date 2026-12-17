@@ -15,6 +15,8 @@
 --   rigeda.report(level, text)              a message for the user (and the log)
 --   rigeda.log                              the log: rigeda.log.add(level, text[, source]), its level, its lines
 --                                           (rigeda/log.lua); rigeda.logger is its LuaLogging logger
+--   rigeda.help                             API help from the source: rigeda.help.text(x), rigeda.help.find(text)
+--                                           (the Lua terminal has help(x) and find(text))
 --   rigeda.trustLibrary(lib), rigeda.trust(folder), rigeda.trustAsker   whether a library's code (library.lua) runs
 --
 -- Libraries carry their own meaning: a library's library.lua is its code (see project.lua). The core passes questions
@@ -61,6 +63,7 @@ plugins = require("rigeda.plugins")
 gui = require("rigeda.gui")
 jobs = require("rigeda.jobs")
 log = require("rigeda.log")
+help = require("rigeda.help")
 log.watchJobs()
 settings = require("rigeda.settings")
 local projectM = require("rigeda.project")
@@ -344,6 +347,7 @@ function addCanvasHook(key,fn,info)
 	return h
 end
 
+-- Remove a hook added with addCanvasHook (h is what it returned)
 function removeCanvasHook(h)
 	for i = #canvasHooks,1,-1 do
 		if canvasHooks[i] == h then
@@ -486,6 +490,8 @@ end
 -- its own that is never shown, and stays usable until the next readSchematic. The open document is returned when it
 -- is that representation. Returns the schematic or nil,msg
 local readCanvas
+-- A schematic read from its representation without opening it (the open one when it is that file): for
+-- netlists and checks of other sheets. Returns the schematic or nil,msg
 function readSchematic(rep)
 	if currentSchematic and currentSchematic.representation and currentSchematic.representation.file == rep.file then
 		return currentSchematic

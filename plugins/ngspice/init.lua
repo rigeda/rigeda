@@ -300,6 +300,7 @@ local function report(res,problems)
 	end
 end
 
+-- The plugin's start: rigeda calls it when the plugin loads, with its settings. Adds Tools > Simulate (F9)
 function P.init(rigeda,s)
 	R = rigeda
 	settings = s or {}

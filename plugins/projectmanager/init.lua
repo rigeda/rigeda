@@ -163,6 +163,8 @@ end
 
 -- The Library object of an offered library (not in the project): its code answers for its components
 local offeredLibs = {}
+-- The library of an entry of the application's libraries ({name =, path =}), read once and kept: it is not
+-- in the project
 function P.offeredLibrary(l)
 	local key = R.files.norm(l.path):lower()
 	if not offeredLibs[key] then
@@ -1360,6 +1362,8 @@ function P.unload()
 	end
 end
 
+-- The plugin's start: rigeda calls it when the plugin loads, with its settings. Adds the window, its menu
+-- items and tools, the numbering checks, and opens at start if settings.openAtStart
 function P.init(rigeda,s)
 	R = rigeda
 	settings = s or {}

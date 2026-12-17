@@ -323,6 +323,9 @@ local function makeTerminal()
 		for i = 1,n do parts[i] = tostring((_G.select(i,...))) end
 		R.log.add("INFO",table.concat(parts,"\t"),"print")
 	end
+	-- API help in the terminal: help(x) and find(text) (rigeda.help)
+	_G.help = function(x) termPrint(require("rigeda.help").text(x)) end
+	_G.find = function(text) termPrint(require("rigeda.help").find(text)) end
 	local sizer = wx.wxBoxSizer(wx.wxVERTICAL)
 	sizer:Add(term.term,1,wx.wxEXPAND)
 	termFrame:SetSizer(sizer)
@@ -602,6 +605,7 @@ local function modeButton(art,tip,mode,shape,start)
 	return b
 end
 
+-- Set the mode buttons of the left bar to the editor's mode
 function syncModes()
 	for _,m in ipairs(modeButtons) do
 		local on = editor.mode == m.mode and (m.shape == nil or m.shape == editor.drawShape)
@@ -612,6 +616,7 @@ function syncModes()
 	end
 end
 
+-- Give the canvas the keyboard
 function canvasFocus()
 	if cnvobj then
 		cnvobj.cnv:SetFocus()
@@ -1402,6 +1407,7 @@ end
 ------------------------------------------------------------------------------------------------------------------------
 -- Right click menu of instances
 
+-- The right click menu of an instance (editor.showContextMenu): items = {{label =, action =}, ...}
 local function contextMenu(inst,items)
 	if #items == 0 then return end
 	local menu = wx.wxMenu()

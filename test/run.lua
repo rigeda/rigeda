@@ -323,6 +323,57 @@ test("the log",function()
 	rigeda.events.unsubscribeOwner("logtest")
 end)
 
+test("API help",function()
+	local H = rigeda.help
+	if not rigeda.canvas then rigeda.newCanvas() end
+	local cat = H.catalog()
+	check(#cat.entries > 200,"the catalog has the API: "..#cat.entries.." functions")
+	-- every function has a description (but the tests' own replacements)
+	local missing = {}
+	for _,e in ipairs(H.missing()) do
+		local src = debug.getinfo(e.fn,"S").source:gsub("\\","/")
+		if not src:find("/test/",1,true) and not src:find("run.lua",1,true) then
+			missing[#missing + 1] = e.name.." ("..e.file..":"..e.line..")"
+		end
+	end
+	eq(#missing,0,"every function has a description: "..table.concat(missing,", "))
+	local place = H.text("Schematic:place")
+	check(place:find("^Schematic:place%(lib, comp, repName, x, y, interactive%)") and place:find("Place a component",1,true)
+		and place:find("rigeda/schematic.lua:",1,true),"help for a method: its parameters, description and file:line")
+	eq(H.text(rigeda.Schematic.place),place,"help for the function itself")
+	check(H.text("rigeda.jobs.start"):find("Lanes thread",1,true),"a module function described in the module's header")
+	check(H.text("jobs"):find("rigeda.jobs.start(spec)",1,true),"help for a module lists its functions")
+	check(H.text("Schematic"):find("Schematic:wire(points)",1,true),"help for a class lists its methods")
+	check(H.text("files.isFile"):find("true when p is a file",1,true),"a module function by a shorter name")
+	check(H.text("canvas"):find("canvas:drawObj(",1,true) and H.text("canvas"):find("canvas.getTextAttrFunc(attr)",1,true),
+		"the canvas: methods with :, functions without the canvas with .")
+	check(H.text("nothing_is_called_this"):find("Nothing is called",1,true),"an unknown name")
+	check(H.text():find("Classes",1,true) and H.text():find("canvas",1,true),"help() lists what there is")
+	local found = H.find("undo")
+	check(found:find("found",1,true) and found:find("Schematic:undoLast()",1,true) and found:find("as Edit > Undo",1,true),
+		"find searches the names and descriptions")
+	-- every event the code sends is in the list of rigeda/events.lua
+	local listed = {}
+	for _,e in ipairs(H.events()) do listed[e.name] = true end
+	local unlisted = {}
+	local function scan(dir)
+		for _,f in ipairs(files.list(dir) or {}) do
+			local p = files.join(dir,f)
+			if files.isDir(p) then
+				scan(p)
+			elseif f:match("%.lua$") then
+				for name in (files.readFile(p) or ""):gmatch("events%.emit%(\"([%w]+)\"") do
+					if not listed[name] then unlisted[#unlisted + 1] = name.." ("..f..")" end
+				end
+			end
+		end
+	end
+	scan(files.abs("../src"))
+	scan(files.abs("../plugins"))
+	eq(#unlisted,0,"every event sent is in the events list: "..table.concat(unlisted,", "))
+	check(H.text("events"):find("simulationDone(schematic, results)",1,true),"help(\"events\")")
+end)
+
 test("events",function()
 	local got = {}
 	rigeda.events.subscribe("x",function() error("bad listener") end,"badplugin")

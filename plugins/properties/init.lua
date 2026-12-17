@@ -486,6 +486,7 @@ local function panel(parent)
 	return pnl
 end
 
+-- The plugin's start: rigeda calls it when the plugin loads. Adds the Properties page
 function P.init(rigeda)
 	R = rigeda
 	if wx then

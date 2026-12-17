@@ -12,6 +12,21 @@
 --   propertyChanged(instance, name, old, new)
 --   contextMenu(instance, items)         items can be changed: added, removed, reordered
 --   message(level, text)                 level: "info", "warning", "error"
+--   propertyTextsChanged(instance)       an instance's property texts were added, removed or changed
+--   netsComputed(schematic, nets, buses) the nets were worked out again (libraries name ground nets here)
+--   componentChanged(component)          its settings (component.lua) were changed
+--   editorMode(mode[, detail])           the editor's mode changed: "select", "wire", "draw" (shape), "pin" (name) ...
+--   pluginLoading(name)                  a plugin is about to start
+--   appShown(frame)                      the main window is up (the wx GUI)
+--   appClosing()                         the main window is closing: jobs are stopped, then the plugins
+--   jobStarted(job)  jobProgress(job, text)  jobOutput(job, line)  jobDone(job, ok)   rigeda.jobs
+--   logged(entry)                        a line was added to the log (rigeda.log): {n, time, level, source, text}
+--   logCleared()                         the log's lines were cleared
+--
+-- Events sent by the plugins rigeda ships:
+--   simulationDone(schematic, results)   a simulation ended (ngspice, switchcap): results.plots, results.problems
+--   libraryAdded(project, library)       the project manager added a library to the project
+--   libraryChanged(library)              the project manager changed a library's components
 --
 -- Before the listeners, the core's forwarder gets each event (rigeda.lua passes the events of an instance or a
 -- schematic to the code of the libraries concerned). events.clear does not remove it.
@@ -31,10 +46,12 @@ local ids = 0
 local reporter		-- function(level,text) to report listener errors (set by the core)
 local forwarder		-- function(name,...) that gets every event before the listeners (set by the core)
 
+-- The function that gets every event before the listeners: fn(name, ...) (the core sets it)
 function setForwarder(fn)
 	forwarder = fn
 end
 
+-- The function that reports a listener's error: fn(level, text) (the core sets it to rigeda.report)
 function setReporter(fn)
 	reporter = fn
 end
@@ -47,6 +64,7 @@ function subscribe(name,fn,owner)
 	return ids
 end
 
+-- Remove the listener with this id (subscribe's result). Returns true when it was there
 function unsubscribe(id)
 	for _,list in pairs(listeners) do
 		for i = #list,1,-1 do
@@ -97,6 +115,7 @@ function emit(name,...)
 	return failed
 end
 
+-- Remove every listener (not the forwarder)
 function clear()
 	listeners = {}
 end

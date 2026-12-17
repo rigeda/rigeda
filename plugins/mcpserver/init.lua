@@ -756,6 +756,7 @@ function P.running()
 	return server ~= nil
 end
 
+-- The server's address: http://127.0.0.1:<port>/mcp
 function P.url()
 	return "http://127.0.0.1:"..tostring(settings.port or 8765).."/mcp"
 end
@@ -900,6 +901,8 @@ function P.unload()
 	end
 end
 
+-- The plugin's start: rigeda calls it when the plugin loads, with its settings. Makes the tokens once and
+-- starts the server (unless settings.autoStart is false)
 function P.init(rigeda,s)
 	R = rigeda
 	settings = s or {}

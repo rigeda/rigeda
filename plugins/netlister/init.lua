@@ -639,6 +639,8 @@ local function showText(title,text)
 	return f
 end
 
+-- The plugin's start: rigeda calls it when the plugin loads, with its settings. Adds Tools > Netlist and
+-- Show the netlist for every mode
 function P.init(rigeda,s)
 	R = rigeda
 	settings = s or {}
