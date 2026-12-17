@@ -11,7 +11,10 @@
 --   setEnabled(name, on)
 --   setSettings(name, settings)   a table, or the Lua text of one
 --   loadNow(name)                 load an enabled plugin that is not loaded yet (its requires must be loaded)
--- Changes to plugins that are already loaded take effect at the next start.
+--   reload(name)                  load a loaded plugin again (its file and its settings; the plugins that require it
+--                                 too)
+-- New settings of a loaded plugin apply at once: setSettings reloads it. Removing or disabling a loaded plugin takes
+-- effect at the next start.
 --   show(parent)                  the window (wx)
 
 local require = require
@@ -160,7 +163,26 @@ function setSettings(name,settings)
 		return nil,"The settings can only hold tables, strings, numbers and booleans: "..tostring(msg)
 	end
 	e.settings = settings
-	return save()
+	local saved,err = save()
+	if not saved then
+		return nil,err
+	end
+	-- a loaded plugin takes its new settings now
+	if R.plugins.loaded[name] then
+		return reload(name)
+	end
+	return true
+end
+
+function reload(name)
+	local e = find(name)
+	if not e then
+		return nil,"No plugin "..tostring(name)
+	end
+	if not R.plugins.loaded[name] then
+		return nil,name.." is not loaded"
+	end
+	return R.plugins.reload(name,e,R.resolvePath)
 end
 
 function loadNow(name)
@@ -319,6 +341,10 @@ function show(parent)
 	button("Load now","Load an enabled plugin that is not loaded yet",function()
 		local r = selected()
 		if r then result(loadNow(r.name),nil,r.name) end
+	end)
+	button("Reload","Load a loaded plugin again: its file and its settings, without a restart",function()
+		local r = selected()
+		if r then result(reload(r.name),nil,r.name) end
 	end)
 	button("Close","",function() frame:Show(false) end)
 	listCtrl:Connect(wx.wxEVT_COMMAND_LIST_ITEM_SELECTED,showDetails)

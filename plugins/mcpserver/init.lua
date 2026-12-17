@@ -754,6 +754,17 @@ end
 
 ------------------------------------------------------------------------------------------------------------------------
 
+-- Unloaded or reloaded: the server stops and its window closes
+function P.unload()
+	P.stop()
+	P.onLog = nil
+	if frame then
+		local f = frame
+		frame = nil
+		f:Destroy()
+	end
+end
+
 function P.init(rigeda,s)
 	R = rigeda
 	settings = s or {}

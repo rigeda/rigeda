@@ -983,6 +983,15 @@ end
 
 ------------------------------------------------------------------------------------------------------------------------
 
+-- Unloaded or reloaded: its window closes
+function P.unload()
+	if frame then
+		local f = frame
+		frame = nil
+		f:Destroy()
+	end
+end
+
 function P.init(rigeda,s)
 	R = rigeda
 	settings = s or {}
@@ -1020,7 +1029,12 @@ function P.init(rigeda,s)
 	end)
 	if wx then
 		if settings.openAtStart ~= false then
-			R.events.subscribe("appShown",function() P.show() end,name)
+			local okG,G = pcall(require,"rigeda.wxgui")
+			if okG and G.frame and G.frame:IsShown() then
+				P.show()		-- loaded or reloaded while rigeda runs
+			else
+				R.events.subscribe("appShown",function() P.show() end,name)
+			end
 		end
 	end
 end

@@ -79,7 +79,9 @@ plugins' pages (Properties). It has:
   Print fit to page, close; the project manager adds its items.
 * **Plugins > Plugin manager** (also on the right bar): the plugins of the configuration with their version, state
   (loaded, failed, disabled, not loaded) and description; the details (path, requires, settings, the error). Add a
-  plugin folder, remove, move up or down (load order), enable or disable, edit the settings, load now.
+  plugin folder, remove, move up or down (load order), enable or disable, edit the settings, load now, reload.
+  New settings apply at once (the plugin is reloaded), and Reload reads a plugin's file again after you change its
+  code; the plugins that require it are reloaded too. From the Lua terminal: `rigeda.plugins.reload(name)`.
 
 ## Plugins
 

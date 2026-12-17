@@ -370,10 +370,11 @@ end
 -- A menu item of a plugin: File items go before Exit
 local function pluginMenuItem(s)
 	if s.menu == "&File" or s.menu == "File" then
-		addMenuItem(menus["&File"],s.label,s.action,s.shortcut,fileInsert)
+		s._menu,s._id = menus["&File"],addMenuItem(menus["&File"],s.label,s.action,s.shortcut,fileInsert)
 		fileInsert = fileInsert + 1
 	else
-		addMenuItem(menuNamed(s.menu),s.label,s.action,s.shortcut)
+		s._menu = menuNamed(s.menu)
+		s._id = addMenuItem(s._menu,s.label,s.action,s.shortcut)
 	end
 end
 
@@ -414,7 +415,7 @@ end
 local function pluginTool(s)
 	local before = bar
 	bar = bars.right
-	toolButton(s.art or "wxART_QUESTION",s.tip or s.label,s.action)
+	s._button = toolButton(s.art or "wxART_QUESTION",s.tip or s.label,s.action)
 	bar = before
 	if frame:GetSizer() then
 		frame:Layout()
@@ -452,11 +453,44 @@ function canvasFocus()
 	end
 end
 
+local pageSlots = {}	-- the place of a side page a plugin took away: its page comes back there when it is reloaded
+
 local function addPanel(spec)
 	local ok,win = guarded(spec.create,notebook)
 	if ok and win then
-		notebook:AddPage(win,spec.title)
+		local slot = pageSlots[spec.title]
+		if slot and slot <= notebook:GetPageCount() then
+			notebook:InsertPage(slot,win,spec.title)
+		else
+			notebook:AddPage(win,spec.title)
+		end
+		pageSlots[spec.title] = nil
+		spec._page = win
 	end
+end
+
+-- Take away what a plugin added (it was unloaded or is reloaded)
+local function removePluginItem(kind,spec)
+	if kind == "menu" and spec._menu and spec._id then
+		frame:Disconnect(spec._id,wx.wxEVT_COMMAND_MENU_SELECTED)
+		spec._menu:Destroy(spec._id)
+		if spec._menu == menus["&File"] then
+			fileInsert = fileInsert - 1
+		end
+	elseif kind == "tool" and spec._button then
+		spec._button:Destroy()
+		bars.right.panel:Layout()
+		frame:Layout()
+	elseif kind == "panel" and spec._page then
+		for i = 0,notebook:GetPageCount()-1 do
+			if notebook:GetPage(i):GetId() == spec._page:GetId() then
+				notebook:DeletePage(i)
+				pageSlots[spec.title] = i
+				break
+			end
+		end
+	end
+	spec._menu,spec._id,spec._button,spec._page = nil,nil,nil,nil
 end
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1631,6 +1665,7 @@ function build()
 		menu = pluginMenuItem,
 		tool = pluginTool,
 		panel = addPanel,
+		remove = removePluginItem,
 		message = function(text) statusBar:SetStatusText(text,0) end,
 	}
 

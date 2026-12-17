@@ -8,6 +8,10 @@
 -- A plugin that fails (or whose requires fail) is reported and skipped; the others still load.
 -- A configuration entry is {name=, path=, settings=, enabled=}; enabled = false keeps it in the list without loading it.
 -- loadOne loads a plugin later (the plugin manager's "Load now"); describe lists the entries for the plugin manager.
+-- unload takes a plugin away: its optional unload(rigeda) first (for what only it knows: sockets, windows), then its
+-- event subscriptions and the menu items, tools and side pages it added. reload reads its file again and initializes
+-- it with its entry's settings (so changed settings and code apply without a restart); the plugins that require it
+-- are reloaded after it.
 
 local loadfile = loadfile
 local xpcall = xpcall
@@ -21,6 +25,20 @@ local setmetatable = setmetatable
 local _G = _G
 
 local files = require("rigeda.files")
+local gui = require("rigeda.gui")
+local table = table
+
+-- Run a plugin's init with what it adds to the GUI marked as its own
+local function runInit(p,name,rigeda,settings)
+	gui.owner = name
+	local ok,err = xpcall(p.init,debug.traceback,rigeda,settings)
+	gui.owner = nil
+	if not ok then
+		rigeda.events.unsubscribeOwner(name)
+		gui.removeOwner(name)
+	end
+	return ok,err
+end
 
 local M = {}
 package.loaded[...] = M
@@ -116,10 +134,9 @@ function loadAll(list,baseDir)
 		end
 		rigeda.events.emit("pluginLoading",name)
 		if type(p.init) == "function" then
-			local ok,msg = xpcall(p.init,debug.traceback,rigeda,entries[name].settings or {})
+			local ok,msg = runInit(p,name,rigeda,entries[name].settings or {})
 			if not ok then
 				errors[name] = "init failed: "..tostring(msg)
-				rigeda.events.unsubscribeOwner(name)
 				state[name] = "done"
 				return false
 			end
@@ -168,15 +185,80 @@ function loadOne(entry,baseDir)
 		end
 	end
 	if type(p.init) == "function" then
-		local ok,err = xpcall(p.init,debug.traceback,rigeda,entry.settings or {})
+		local ok,err = runInit(p,name,rigeda,entry.settings or {})
 		if not ok then
 			errors[name] = "init failed: "..tostring(err)
-			rigeda.events.unsubscribeOwner(name)
 			return nil,errors[name]
 		end
 	end
 	loaded[name] = p
 	order[#order + 1] = name
+	return p
+end
+
+-- Take a loaded plugin away. Returns true or nil,msg
+function unload(name)
+	local rigeda = require("rigeda")
+	local p = loaded[name]
+	if not p then
+		return nil,tostring(name).." is not loaded"
+	end
+	if type(p.unload) == "function" then
+		local ok,err = xpcall(p.unload,debug.traceback,rigeda)
+		if not ok then
+			rigeda.report("warning","Plugin "..name..": unload failed: "..tostring(err))
+		end
+	end
+	rigeda.events.unsubscribeOwner(name)
+	gui.removeOwner(name)
+	loaded[name] = nil
+	for i = #order,1,-1 do
+		if order[i] == name then table.remove(order,i) end
+	end
+	return true
+end
+
+-- The loaded plugins that require name, directly or through others, in load order
+function dependents(name)
+	local need = {[name] = true}
+	local out = {}
+	for _,n in ipairs(order) do
+		local p = loaded[n]
+		if n ~= name and p then
+			for _,req in ipairs(p.requires or {}) do
+				if need[req] then
+					need[n] = true
+					out[#out + 1] = n
+					break
+				end
+			end
+		end
+	end
+	return out
+end
+
+-- Load a plugin again from its file with its entry's settings (entry: its configuration entry, default the one it
+-- was loaded with). The plugins that require it are reloaded after it. Returns the plugin or nil,msg
+function reload(name,entry,baseDir)
+	local rigeda = require("rigeda")
+	entry = entry or entries[name]
+	if not entry then
+		return nil,"No plugin "..tostring(name)
+	end
+	local deps = dependents(name)
+	for i = #deps,1,-1 do unload(deps[i]) end
+	if loaded[name] then unload(name) end
+	errors[name] = nil
+	local p,msg = loadOne(entry,baseDir)
+	if not p then
+		return nil,msg
+	end
+	for _,d in ipairs(deps) do
+		local ok,err = loadOne(entries[d],baseDir)
+		if not ok then
+			rigeda.report("warning","Plugin "..d.." (requires "..name.."): "..tostring(err))
+		end
+	end
 	return p
 end
 

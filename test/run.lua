@@ -2391,6 +2391,61 @@ test("ngspice: raw files and a simulation",function()
 	s2.dirty = false
 end)
 
+test("plugin reload",function()
+	local PM = require("rigeda.pluginmanager")
+	local gui = rigeda.gui
+	local keep = {plugins = rigeda.config.plugins,dir = rigeda.config._DIR,user = rigeda.config._USERFILE}
+	files.removeTree(OUT.."/rluser")
+	writePlugin("ra",[[return {requires = {},
+		init = function(R, s)
+			R.gui.addMenu("&Tools", "RA "..tostring(s.x), function() end)
+			R.gui.addPanel("RA", function() end)
+			R.events.subscribe("ping", function() R.events.emit("trace", "ping:"..tostring(s.x)) end, "ra")
+			R.events.emit("trace", "ra:"..tostring(s.x))
+		end,
+		unload = function(R) R.events.emit("trace", "ra-unload") end}]])
+	writePlugin("rb",[[return {requires = {"ra"}, init = function(R) R.events.emit("trace", "rb") end}]])
+	local trace = {}
+	rigeda.events.subscribe("trace",function(x) trace[#trace + 1] = x end,"rltest")
+	rigeda.plugins.reset()
+	rigeda.config.plugins = {{name = "ra",path = "plugins/ra",settings = {x = 1}},{name = "rb",path = "plugins/rb"}}
+	rigeda.config._DIR = OUT
+	rigeda.config._USERFILE = OUT.."/rluser/config.lua"
+	eq(#rigeda.loadPlugins(),0,"loaded")
+	local function owned()
+		local n = 0
+		for _,list in ipairs{gui.menus,gui.panels} do
+			for _,spec in ipairs(list) do if spec.owner == "ra" then n = n + 1 end end
+		end
+		return n
+	end
+	eq(owned(),2,"its menu item and page are marked as its own")
+	trace = {}
+	-- new settings apply at once: ra is reloaded, then rb that requires it
+	assert(PM.setSettings("ra",{x = 2}))
+	eq(table.concat(trace,","),"ra-unload,ra:2,rb","unloaded, initialized with the new settings, then rb")
+	eq(owned(),2,"its menu item and page once, not twice")
+	local label
+	for _,spec in ipairs(gui.menus) do if spec.owner == "ra" then label = spec.label end end
+	eq(label,"RA 2","the menu item of the new settings")
+	trace = {}
+	rigeda.events.emit("ping")
+	eq(table.concat(trace,","),"ping:2","only the new subscription answers")
+	-- reload without a change (the file is read again)
+	writePlugin("ra",[[return {requires = {}, init = function(R, s) R.events.emit("trace", "ra v2:"..tostring(s.x)) end}]])
+	trace = {}
+	assert(PM.reload("ra"))
+	eq(table.concat(trace,","),"ra-unload,ra v2:2,rb","the plugin's file read again")
+	eq(owned(),0,"the new code adds no menu: none left")
+	-- unload
+	assert(rigeda.plugins.unload("rb"))
+	eq(rigeda.plugins.get("rb"),nil,"unloaded")
+	check(not PM.reload("rb"),"reload needs a loaded plugin")
+	rigeda.events.unsubscribeOwner("rltest")
+	rigeda.plugins.unload("ra")
+	rigeda.config.plugins,rigeda.config._DIR,rigeda.config._USERFILE = keep.plugins,keep.dir,keep.user
+end)
+
 test("sheets library",function()
 	local _,PMG,NL = loadPhase3Plugins()
 	local prj = stdProject()
