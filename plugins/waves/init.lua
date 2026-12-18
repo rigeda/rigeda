@@ -23,9 +23,20 @@
 --   waves.setPlot(obj, {signals =, kind =, title =})   change a plot (can be undone); false removes a key
 --   waves.plotSignals(obj)          the signals a plot shows (a probe's net now)
 --   waves.updatePictures([sch])     keep each plot's picture from the last results (done after every simulation)
+-- Back annotation (annotate.lua): property texts $(@gm), $(@v.D), $(@i.D) show results on the instances.
+--   waves.annotate(inst, keys)      add annotation texts to an instance (keys: "gm", "v.D", "i.D" ...); returns them
+--   waves.annotationChoices(inst)   what can be annotated on it: {{key =, label =}, ...}
+--   waves.annotateAt(point)         the open schematic's annotation point: {kind = "op"} or {kind = "tran", x = 1e-3};
+--                                   nil: auto (the operating point, else the end of the last analysis)
+--   waves.annotationPoint()         the point in use (nil: none)
+--   waves.followCursor(on)          the annotation point follows cursor 1 of the viewer
+--   waves.resetAnnotation()         clear the values (the texts hide) until the next simulation
+--   waves.updateAnnotation([sch])   work out the values again (done after each simulation and opening)
 -- GUI: Tools > Plot on the schematic (the signals, then drag its box); right click a wire > Probe; right click a plot
--- > Signals, Analysis, Title, Open in the waveform viewer.
--- Settings: autoOpen (true), followSelection (true).
+-- > Signals, Analysis, Title, Open in the waveform viewer. Right click an instance > Annotate...; Tools > Annotate at
+-- the operating point, Annotate at..., Annotation follows the cursor, Reset the annotation.
+-- Settings: autoOpen (true), followSelection (true), saveAnnotated (false: the simulation saves what the open
+-- schematic's annotation texts show).
 local pluginName,folder = ...
 
 local P = {
@@ -42,6 +53,18 @@ P.Plot = Plot
 local lastResults
 local viewerObj		-- the open viewer
 local Sheet			-- the plots on the schematic (sheet.lua), made by init
+local Annot			-- back annotation (annotate.lua), made by init
+
+-- The kind of plot (tran, dc ...) a viewer shows: its first trace's, else the last of the results
+local function viewerKind(v)
+	local t = v and v.plot and v.plot.list and v.plot.list[1]
+	if t and t.kind then return t.kind end
+	local pl = lastResults and lastResults.plots and lastResults.plots[#lastResults.plots]
+	return pl and pl.kind
+end
+local function cursorMoved(v,n,x)
+	if Annot then Annot.cursorMoved(n,x,viewerKind(v)) end
+end
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Numbers
@@ -245,6 +268,7 @@ local function openViewer()
 		else
 			local x = v.plot:fromPixel(e:GetX(),e:GetY(),w,h)
 			v.plot:setCursor(d.shift and 2 or 1,x)
+			cursorMoved(v,d.shift and 2 or 1,x)
 		end
 		v.refresh()
 	end)
@@ -362,7 +386,13 @@ function P.remove(signal) local v = viewer() v.plot:remove(signal) v.reload() en
 function P.clear() local v = viewer() v.plot:clear() v.reload() end
 function P.zoom(...) local v = viewer() v.plot:zoom(...) v.refresh() end
 function P.autoscale() local v = viewer() v.plot:autoscale() v.refresh() end
-function P.cursor(n,x) local v = viewer() v.plot:setCursor(n,x) v.refresh() return v.plot:cursorValues(n) end
+function P.cursor(n,x)
+	local v = viewer()
+	v.plot:setCursor(n,x)
+	v.refresh()
+	cursorMoved(v,n,x)
+	return v.plot:cursorValues(n)
+end
 
 function P.measure(signal,kind,a,b,level)
 	local v = viewer()
@@ -389,6 +419,7 @@ function P.unload()
 	local sch = R and R.schematic()
 	if sch and sch.cnvobj and sch.cnvobj.options then sch.cnvobj.options.imageDraw = nil end
 	if Sheet then Sheet.stopSettling() end
+	if R and R.formats then R.formats.unregister("@") end
 	headless = nil
 	if R and R.waves == P then R.waves = nil end
 end
@@ -412,11 +443,23 @@ function P.init(rigeda,s)
 	P.placePlot,P.probe,P.plots,P.setPlot = Sheet.place,Sheet.probe,Sheet.plots,Sheet.set
 	P.plotSignals,P.updatePictures = Sheet.signals,Sheet.updatePictures
 	Sheet.attach(R.schematic())
+	Annot = dofile((folder or "plugins/waves").."/annotate.lua"){R = R,
+		results = function() return lastResults end,settings = function() return settings end}
+	P.annotate,P.annotationChoices,P.updateAnnotation = Annot.annotate,Annot.choices,Annot.update
+	function P.annotateAt(pt) return Annot.setPoint(nil,pt) end
+	function P.annotationPoint() local sch = R.schematic() return sch and Annot.point(sch) end
+	function P.followCursor(on) return Annot.follow(nil,on) end
+	function P.resetAnnotation() return Annot.reset() end
+	R.formats.register("@",Annot.resolve)
+	R.events.subscribe("schematicOpened",function(sch) Annot.update(sch) end,pluginName)
+	R.events.subscribe("simulationPrepare",Annot.prepare,pluginName)
+	R.events.subscribe("contextMenu",Annot.contextMenu,pluginName)
 	R.events.subscribe("schematicOpened",Sheet.attach,pluginName)
 	R.events.subscribe("itemMenu",Sheet.itemMenu,pluginName)
 	R.events.subscribe("simulationDone",function(_,res)
 		lastResults = res
 		Sheet.updatePictures(R.schematic())
+		Annot.simulationDone()
 		local v = viewerObj or headless
 		if not v and wx and not P.headless and settings.autoOpen ~= false then
 			v = openViewer()
@@ -438,6 +481,23 @@ function P.init(rigeda,s)
 		if wx then openViewer() end
 	end)
 	R.gui.addMenu("&Tools","&Plot on the schematic",Sheet.startPlace)
+	R.gui.addMenu("&Tools","Annotate at the &operating point",function()
+		P.annotateAt({kind = "op"})
+		R.gui.message("Annotated at the operating point")
+	end)
+	R.gui.addMenu("&Tools","Annotate at...",function() if wx then Annot.askPoint() end end)
+	R.gui.addMenu("&Tools","Annotation follows the &cursor (on/off)",function()
+		local sch = R.schematic()
+		if not sch then return end
+		local on = not Annot.state(sch).follow
+		Annot.follow(sch,on)
+		R.gui.message(on and "The annotation follows cursor 1 of the waveform viewer" or
+			"The annotation stays at "..Annot.describe(Annot.point(sch)))
+	end)
+	R.gui.addMenu("&Tools","&Reset the annotation",function()
+		P.resetAnnotation()
+		R.gui.message("The annotation was reset")
+	end)
 end
 
 return P
