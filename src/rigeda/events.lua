@@ -15,6 +15,8 @@
 --   selectionChanged(schematic, selection)   the editor's selection changed (editor.selection's items)
 --   propertyChanged(instance, name, old, new)   a property of an instance changed (name "ref" for the reference)
 --   contextMenu(instance, items)         its right click menu is made: items can be added, removed, reordered
+--   itemMenu(item, items)                the right click menu of a wire, a label or a shape (an editor item, with
+--                                        x, y: where it was clicked) is made: plugins add to items (empty at first)
 --   message(level, text)                 level: "info", "warning", "error"
 --   propertyTextsChanged(instance)       an instance's property texts were added, removed or changed
 --   netsComputed(schematic, nets, buses) the nets were worked out again (libraries name ground nets here)

@@ -11,8 +11,10 @@
 --   editor.clipboard                the last copied clip (Schematic:copy); it stays when another schematic is opened
 --   editor.place(lib, comp, rep)    place interactively: the instance follows the mouse until a click
 --   editor.startLabel(name)         the next click puts a net label (kind "port" starts the port tool: startPin)
---   editor.startDraw(shape)         draw mode: each press starts a lua-gl shape (LINE, RECT, FILLEDRECT, BLOCKINGRECT,
---                                   ELLIPSE, FILLEDELLIPSE, ARC, FILLEDARC), drawn with the next clicks
+--   editor.startDraw(shape[, opts]) draw mode: each press starts a lua-gl shape (LINE, RECT, FILLEDRECT, BLOCKINGRECT,
+--                                   ELLIPSE, FILLEDELLIPSE, ARC, FILLEDARC, IMAGE), drawn with the next clicks.
+--                                   opts.data: the data of each object drawn (a table copied for each, or a function
+--                                   giving it); opts.onDrawn(obj): called for each when it is drawn (in its undo step)
 --   editor.startText(text)          the next click puts a text (in a drawing, a text with $(...) is a property text)
 --   editor.startPin(name)           pin mode (drawings only): each click puts a port named name with the pin graphic
 --                                   of the settings (config.pin: a pin line, a square, ... or none: on the shape
@@ -58,6 +60,7 @@ clipboard = nil
 mode = "select"
 router = "manual"
 drawShape = nil		-- the shape of draw mode
+local drawOpts			-- its options (startDraw)
 showContextMenu = nil	-- set by the GUI
 local op		-- the operation in progress: {depth=, undoCount=, endOnRelease=, items=, onEnd=, rotatable=}
 local press	-- {x=, y=} where button 1 went down (select mode, no operation)
@@ -586,7 +589,9 @@ local function onSegment(seg,x,y)
 end
 
 -- The labels (and schematic ports) whose anchor sits on a port of the moving objects or on a moving segment: they
--- follow the drag. {obj=, x=, y=, port=} or {obj=, x=, y=, seg=, conn=, t=}
+-- follow the drag. So do the objects with an anchor of their own (data.anchor = {x=, y=}: a plugin's object kept on a
+-- wire, such as a probe): the anchor follows and the object moves as much. {obj=, x=, y=, port=} or
+-- {obj=, x=, y=, seg=, conn=, t=}, with anchor = true for those
 local function followers(objs,segs)
 	local s = sch()
 	local moving = {}
@@ -594,7 +599,14 @@ local function followers(objs,segs)
 		moving[o] = true
 	end
 	local out = {}
-	for _,l in ipairs(s:labels()) do
+	local list = s:labels()
+	for _,o in ipairs(s.cnvobj.drawn.obj) do
+		local a = type(o.data) == "table" and type(o.data.anchor) == "table" and o.data.anchor
+		if a and tonumber(a.x) and tonumber(a.y) then
+			list[#list + 1] = {obj = o,x = a.x,y = a.y,anchor = true}
+		end
+	end
+	for _,l in ipairs(list) do
 		if not moving[l.obj] then
 			local f
 			for _,o in ipairs(objs) do
@@ -615,12 +627,35 @@ local function followers(objs,segs)
 				end
 			end
 			if f then
-				f.obj,f.x,f.y = l.obj,l.x,l.y
+				f.obj,f.x,f.y,f.anchor = l.obj,l.x,l.y,l.anchor
 				out[#out + 1] = f
 			end
 		end
 	end
 	return out
+end
+
+-- Set the anchor of an object (data.anchor), as one undo step with the move (it runs in the operation's group)
+local function setAnchor(obj,x,y)
+	local s = sch()
+	local id = obj.id
+	local old = {x = obj.data.anchor.x,y = obj.data.anchor.y}
+	local function set(p)
+		local o = s.cnvobj:getObjFromID(id)
+		if o and type(o.data) == "table" then
+			o.data.anchor = {x = p.x,y = p.y}
+		end
+	end
+	set({x = x,y = y})
+	local back
+	back = function()
+		set(old)
+		return function()
+			set({x = x,y = y})
+			return back
+		end
+	end
+	s.undo:func(back)
 end
 
 -- Move the followers to where their port or segment went
@@ -651,7 +686,10 @@ local function moveFollowers(list)
 			end
 		end
 		if nx and (nx ~= f.x or ny ~= f.y) and c:checkObj(f.obj) then
-			c:move({f.obj},nx-f.obj.x[1],ny-f.obj.y[1],true)
+			c:move({f.obj},nx-f.x,ny-f.y,true)
+			if f.anchor then
+				setAnchor(f.obj,nx,ny)
+			end
 		end
 	end
 end
@@ -798,19 +836,21 @@ function setMode(m)
 	mode = m
 	labelSpec = nil
 	drawShape = nil
+	drawOpts = nil
 	R.events.emit("editorMode",m)
 end
 
 local SHAPES = {LINE = true,RECT = true,FILLEDRECT = true,BLOCKINGRECT = true,ELLIPSE = true,FILLEDELLIPSE = true,
-	ARC = true,FILLEDARC = true}
+	ARC = true,FILLEDARC = true,IMAGE = true}
 
 -- Draw mode for a lua-gl shape
-function startDraw(shape)
+function startDraw(shape,opts)
 	if not SHAPES[shape] then
 		return nil,"Not a shape: "..tostring(shape)
 	end
 	setMode("draw")
 	drawShape = shape
+	drawOpts = opts
 	R.events.emit("editorMode","draw",shape)
 	return true
 end
@@ -1309,6 +1349,13 @@ local function onButton(button,pressed,x,y,status)
 					select({item})
 				end
 				showContextMenu(h.inst,s:contextMenu(h.inst))
+			elseif h and showContextMenu then
+				-- a wire, a label, a shape: the plugins make its menu (Schematic:itemMenu)
+				if not indexOf(h) then
+					select({h})
+				end
+				h.x,h.y = x,y
+				showContextMenu(h,s:itemMenu(h))
 			end
 		end
 		return
@@ -1321,9 +1368,19 @@ local function onButton(button,pressed,x,y,status)
 		return
 	elseif mode == "draw" then
 		if pressed == 1 and drawShape then
-			local shape = drawShape
+			local shape,opts = drawShape,drawOpts or {}
 			local before = #c.drawn.obj
-			track(function() return c:drawObj(shape) end,{onEnd = function()
+			local data = opts.data
+			if type(data) == "function" then
+				data = data()
+			elseif type(data) == "table" then
+				data = tu.copyTable(data,{},true)
+			end
+			track(function() return c:drawObj(shape,nil,data) end,{beforeEnd = function()
+				if opts.onDrawn and #c.drawn.obj > before then
+					opts.onDrawn(c.drawn.obj[#c.drawn.obj])
+				end
+			end,onEnd = function()
 				-- lua-gl drops a shape with no size (a rectangle needs a width and a height)
 				if #c.drawn.obj == before then
 					R.report("warning",(shape:find("RECT") and "A rectangle needs a width and a height" or

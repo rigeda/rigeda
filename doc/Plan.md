@@ -632,6 +632,12 @@ The stack, in order. Each is a plugin; the core gains nothing it does not need.
     properties in the Properties page, saved with the schematic) and can also be resized. The simulator sends an event
     with each run's results, and the probes redraw from it; a probe keeps its wire, not a net name, and finds the
     wire's net name at each run (automatic names change);
+    **Done (Dec 2026, decided with the user):** a plot on the schematic is a lua-gl **IMAGE** object (a new lua-gl
+    shape: a rectangle with a picture) with `data.plot`, drawn by the canvas from the last results at the size it is
+    drawn (`cnvobj.options.imageSource`), not a wxPanel over the canvas: a child window would not print, would lag
+    behind zoom and pan, and would take the mouse from selecting and moving. A picture of the last results is kept in
+    the object (base64 PNG) and saved. A probe keeps its point in `data.anchor`; the editor moves anchored objects
+    with their wire, as it moves labels. Resizing by dragging is still to do (lua-gl has no object resize yet);
   * everything **scriptable from the Lua terminal** (`rigeda.waves`): open results, add and remove signals, zoom, place
     cursors, add measurements. That API is the base of a later **calculator / post processing plugin** (expressions on
     signals, measurements, results across runs).

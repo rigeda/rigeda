@@ -28,6 +28,7 @@ documentation and the downloads: [rigeda.org](https://rigeda.org).
 * [Simulate](#simulate)
   * [ngspice](#ngspice)
   * [Look at the waveforms](#look-at-the-waveforms)
+  * [Plots on the schematic](#plots-on-the-schematic)
   * [Switched capacitor circuits](#switched-capacitor-circuits)
 * [The log](#the-log)
 * [Control rigeda from Claude Code (MCP)](#control-rigeda-from-claude-code-mcp)
@@ -341,6 +342,20 @@ waves.value("in", "freq")
 waves.zoom(0, 2e-3)
 ```
 
+### Plots on the schematic
+
+* **A plot:** Tools > Plot on the schematic, type the signals (`out, in`), then click two corners for its box.
+* **A probe:** right click a wire > Probe. A small plot of that net goes beside it. It keeps its point on the wire, so
+  it follows the wire when the wire is dragged and shows the net there after every simulation (even when an
+  automatic net name changes).
+* Right click a plot > Signals, Analysis (tran, ac ...; empty: the last one), Title, or Open in the waveform viewer.
+
+They redraw from the results after every simulation, sharp at any zoom and in print. Each keeps a picture of its last
+results in the schematic file, shown when the schematic is opened again. They are moved, turned, copied, deleted and
+undone like any shape. From Lua: `waves.placePlot{x1 =, y1 =, x2 =, y2 =, signals = {"out"}}`, `waves.probe(x, y)`,
+`waves.setPlot(plot, {signals =, kind =, title =})`, `waves.plots()`. A plot is a lua-gl IMAGE object (a rectangle
+with a picture) with `data.plot`.
+
 ### Switched capacitor circuits
 
 The switchcap plugin and library ([rigeda/switchcap](https://github.com/rigeda/switchcap)) analyse switched
@@ -551,7 +566,7 @@ The switchcap plugin has its own tests in its repository (`switchcap/rigeda/test
 1. Open a terminal in the `test` folder.
 2. Run `lua run.lua`. It takes about 10 seconds. Each group prints its name (`== netlister: hierarchy`); a check
    that fails prints `FAIL [group] what was checked (got ..., expected ...)` and the line in `run.lua`. The last
-   line is the count: `1216 passed, 0 failed`.
+   line is the count: `1243 passed, 0 failed`.
 3. Run `lua checkglobals.lua`: it should print `0 problem(s)`. (It uses the `luac` next to `lua`; give another as
    its argument.)
 4. Go back to the rigeda folder and run `luacheck src plugins tools test`: it should print `0 warnings / 0 errors`.

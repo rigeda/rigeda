@@ -1407,7 +1407,8 @@ end
 ------------------------------------------------------------------------------------------------------------------------
 -- Right click menu of instances
 
--- The right click menu of an instance (editor.showContextMenu): items = {{label =, action =}, ...}
+-- The right click menu of an instance or another item (editor.showContextMenu): items = {{label =, action =}, ...};
+-- an action is called with what was clicked
 local function contextMenu(inst,items)
 	if #items == 0 then return end
 	local menu = wx.wxMenu()

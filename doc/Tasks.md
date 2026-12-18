@@ -5,8 +5,8 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Stack
 
-1. **Plots on the schematic**: a plot placed like a component, resizable, optionally attached to a net (by its wire)
-   as a probe and redrawn after every simulation (Plan 20).
+1. **Resizing shapes**: drag handles on a selected rectangle, ellipse or plot (lua-gl's task list has object resize);
+   a plot is now sized by the box it is drawn with, and from Lua.
 2. **Calculator plugin**: post-processing of waveforms on the plot object (`plugins/waves/plot.lua`).
 3. **Hierarchy editor plugin**: per simulation setup and per instance (by the path of instance ids), which file of
    a component details it; overrides the netlisters' traversal lists (Plan 21).
@@ -25,6 +25,12 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
+* 2026-12-18: plots on the schematic (`plugins/waves/sheet.lua`, README: Plots on the schematic): Tools > Plot on the
+  schematic, right click a wire > Probe (it keeps its point on the wire: follows it, shows the net there), right
+  click a plot > Signals, Analysis, Title, viewer; redrawn from every simulation at the size drawn, a picture of the
+  last results kept in the file; undo, save, copy as any shape. lua-gl got the IMAGE shape (a rectangle with a
+  picture; base64 data or the application's imageSource); the core got Schematic:netAt, the itemMenu event (right
+  click menus of wires and shapes), editor.startDraw options, and objects anchored on wires (data.anchor).
 * 2026-12-17: the GTK warning "pixman_region32_init_rect: Invalid rectangle passed": the status bar's jobs field
   got its text after its width was set to 0 (a negative area on GTK) when the last background job ended; the text
   is cleared first now (found with gdb in the Linux package).

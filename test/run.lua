@@ -2008,6 +2008,105 @@ test("labels follow wires and ports",function()
 	eq(onPort.x[1]..","..onPort.y[1],ax..","..ay,"label back with the undo")
 end)
 
+test("plots on the schematic",function()
+	loadPhase3Plugins()
+	local sch = freshSchematic("plots")
+	editor.detach()
+	editor.attach()
+	assert(sch:wire{100,200,300,200})
+	assert(sch:label("out",200,200))
+	assert(sch:wire{100,600,300,600})
+	local W = loadfile("../plugins/waves/init.lua")("waves","../plugins/waves")
+	W.headless = true
+	W.init(rigeda,{})
+	-- the net at a point
+	eq(sch:netAt(250,200) and sch:netAt(250,200):name(),"out","the net at a point of its wire")
+	check(sch:netAt(250,600) and sch:netAt(250,600):name():find("^_autoN"),"an unnamed net has its automatic name")
+	eq(sch:netAt(700,700),nil,"no net where there is no wire")
+	-- a plot
+	local p = assert(W.placePlot{x1 = 400,y1 = 100,x2 = 700,y2 = 280,signals = {"out","in"},kind = "tran"})
+	eq(p.shape,"IMAGE","a plot is an IMAGE object")
+	eq(#W.plots(),1,"listed")
+	eq(table.concat(W.plotSignals(p),","),"out,in","its signals")
+	check(not W.placePlot{x1 = 0,y1 = 0},"a plot needs its corners")
+	sch:undoLast()
+	eq(#W.plots(),0,"placing it can be undone")
+	sch:redoLast()
+	p = W.plots()[1]
+	check(p and p.data.plot.kind == "tran","and redone, with its spec")
+	-- changing it
+	assert(W.setPlot(p,{signals = {"x"},title = "mine"}))
+	eq(table.concat(W.plotSignals(p),",").."|"..p.data.plot.title,"x|mine","its signals and title changed")
+	sch:undoLast()
+	eq(table.concat(W.plotSignals(p),",").."|"..tostring(p.data.plot.title),"out,in|nil","the change undone")
+	-- a probe: the net of its wire
+	local pr = assert(W.probe(200,200))
+	check(pr.data.plot.probe and pr.data.anchor.x == 200 and pr.data.anchor.y == 200,"a probe keeps its point")
+	eq(table.concat(W.plotSignals(pr),","),"out","its signal is the net there")
+	check(pr.x[1] > 200 and pr.y[1] > 200,"beside the point")
+	check(not W.probe(700,700),"no probe where there is no wire")
+	-- the right click menus: Probe on a wire, the plot's items on a plot
+	local menu
+	editor.showContextMenu = function(_,items) menu = items end
+	rclick(250,600)
+	local labels = {}
+	for _,it in ipairs(menu or {}) do labels[#labels + 1] = it.label end
+	check(table.concat(labels,"|"):find("Probe",1,true),"a wire's menu has Probe")
+	for _,it in ipairs(menu or {}) do if it.label:find("Probe",1,true) then it.action(editor.selection[1] and
+		{kind = "wire",x = 250,y = 600} or nil) end end
+	local probe2 = W.plots()[#W.plots()]
+	check(probe2 ~= pr and probe2.data.plot.probe and W.plotSignals(probe2)[1]:find("^_autoN"),
+		"its Probe puts a probe of that net")
+	menu = nil
+	rclick(550,190)
+	labels = {}
+	for _,it in ipairs(menu or {}) do labels[#labels + 1] = it.label end
+	eq(table.concat(labels,"|"),"Signals...|Analysis...|Title...|Open in the waveform viewer","a plot's menu")
+	editor.showContextMenu = nil
+	-- a probe follows its wire when the wire is dragged, and one undo takes both back
+	local px,py = pr.x[1],pr.y[1]
+	local seg
+	for _,c in ipairs(sch.cnvobj.drawn.conn) do
+		for k,sg in ipairs(c.segments) do
+			if sg.start_y == 200 and sg.end_y == 200 then seg = {kind = "wire",conn = c,seg = k} end
+		end
+	end
+	editor.select({seg})
+	press(150,200)
+	moveTo(150,220)
+	moveTo(150,240)
+	release(150,240)
+	eq(pr.data.anchor.x..","..pr.data.anchor.y,"200,240","the probe's point followed the wire")
+	eq(pr.x[1]..","..pr.y[1],px..","..(py + 40),"and the probe moved as much")
+	eq(W.plotSignals(pr)[1],"out","still on its net")
+	sch:undoLast()
+	eq(pr.data.anchor.y..","..pr.y[1],"200,"..py,"one undo takes the wire and the probe back")
+	-- saved and opened with their specs
+	assert(sch:save())
+	sch = assert(rigeda.openSchematic("plots"))
+	local back = W.plots(sch)
+	eq(#back,3,"saved and opened")
+	local kinds = {}
+	for _,o in ipairs(back) do kinds[#kinds + 1] = o.data.plot.probe and "probe" or table.concat(o.data.plot.signals,",") end
+	table.sort(kinds)
+	eq(table.concat(kinds,"|"),"out,in|probe|probe","with their specs")
+	-- placed with the mouse (Tools > Plot on the schematic: draw mode for an IMAGE with the plot's data)
+	assert(editor.startDraw("IMAGE",{data = {plot = {signals = {"out"}}}}))
+	moveTo(800,100)
+	click(800,100)
+	moveTo(1000,200)
+	click(1000,200)
+	editor.setMode("select")
+	local drawnPlot = W.plots(sch)[#W.plots(sch)]
+	check(#W.plots(sch) == 4 and drawnPlot.data.plot.signals[1] == "out" and drawnPlot.x[2] == 1000,
+		"a plot drawn with the mouse (two clicks), with its data")
+	sch:undoLast()
+	eq(#W.plots(sch),3,"undone")
+	-- without wx no picture is made (the GUI keeps one after each simulation)
+	eq(W.updatePictures(sch),0,"no pictures headless")
+	sch.dirty = false
+end)
+
 test("symbol made from the schematic's ports",function()
 	local _,PMG = loadPhase3Plugins()
 	stdProject()

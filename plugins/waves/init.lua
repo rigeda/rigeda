@@ -16,6 +16,15 @@
 --   waves.measure(signal, kind[, a, b[, level]])   a measurement shown in the viewer; returns its value now
 --   waves.value(signal, kind[, a, b[, level]])     a value without adding it (kinds: plot.lua's measure)
 --   waves.new([opts])               a plot object of one's own (waves.Plot is plot.lua)
+-- Plots on the schematic (sheet.lua): drawn from the last results, kept as a picture in the schematic too.
+--   waves.placePlot{x1=, y1=, x2=, y2=, signals = {...}, kind =, title =}   a plot on the open schematic
+--   waves.probe(x, y[, w, h])       a probe: a plot of the net of the wire through x,y, beside it, following the wire
+--   waves.plots([sch])              the plots of a schematic (lua-gl IMAGE objects with data.plot)
+--   waves.setPlot(obj, {signals =, kind =, title =})   change a plot (can be undone); false removes a key
+--   waves.plotSignals(obj)          the signals a plot shows (a probe's net now)
+--   waves.updatePictures([sch])     keep each plot's picture from the last results (done after every simulation)
+-- GUI: Tools > Plot on the schematic (the signals, then drag its box); right click a wire > Probe; right click a plot
+-- > Signals, Analysis, Title, Open in the waveform viewer.
 -- Settings: autoOpen (true), followSelection (true).
 local pluginName,folder = ...
 
@@ -32,6 +41,7 @@ P.Plot = Plot
 
 local lastResults
 local viewerObj		-- the open viewer
+local Sheet			-- the plots on the schematic (sheet.lua), made by init
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Numbers
@@ -376,6 +386,8 @@ end
 -- The plugin's end (rigeda calls it when it is unloaded or reloaded): closes the viewer
 function P.unload()
 	if viewerObj then viewerObj.close() end
+	local sch = R and R.schematic()
+	if sch and sch.cnvobj and sch.cnvobj.options then sch.cnvobj.options.imageSource = nil end
 	headless = nil
 	if R and R.waves == P then R.waves = nil end
 end
@@ -386,8 +398,24 @@ function P.init(rigeda,s)
 	R = rigeda
 	settings = s or {}
 	R.waves = P
+	Sheet = dofile((folder or "plugins/waves").."/sheet.lua"){R = R,Plot = Plot,theme = theme,
+		results = function() return lastResults end,
+		show = function(signals,kind)
+			if not wx then return end
+			local v = openViewer()
+			if lastResults then v.plot:setData(lastResults) end
+			v.plot:clear()
+			for _,sg in ipairs(signals) do v.plot:add(sg,{plot = kind}) end
+			v.reload()
+		end}
+	P.placePlot,P.probe,P.plots,P.setPlot = Sheet.place,Sheet.probe,Sheet.plots,Sheet.set
+	P.plotSignals,P.updatePictures = Sheet.signals,Sheet.updatePictures
+	Sheet.attach(R.schematic())
+	R.events.subscribe("schematicOpened",Sheet.attach,pluginName)
+	R.events.subscribe("itemMenu",Sheet.itemMenu,pluginName)
 	R.events.subscribe("simulationDone",function(_,res)
 		lastResults = res
+		Sheet.updatePictures(R.schematic())
 		local v = viewerObj or headless
 		if not v and wx and not P.headless and settings.autoOpen ~= false then
 			v = openViewer()
@@ -408,6 +436,7 @@ function P.init(rigeda,s)
 	R.gui.addMenu("&Tools","&Waveforms",function()
 		if wx then openViewer() end
 	end)
+	R.gui.addMenu("&Tools","&Plot on the schematic",Sheet.startPlace)
 end
 
 return P

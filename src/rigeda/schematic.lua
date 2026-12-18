@@ -2504,6 +2504,38 @@ function Schematic:redoLast()
 	return self.undo:redo()
 end
 
+-- The right click menu of an item that is not an instance (editor.hit's item: a wire {kind = "wire", conn =, seg =}, a
+-- label, a shape {obj =} ..., with x, y where it was clicked): what the itemMenu listeners put in it (the core has
+-- none). Each item: {label =, action = function(item) end} (label "-": a separator)
+function Schematic:itemMenu(item)
+	local items = {}
+	R.events.emit("itemMenu",item,items)
+	return items
+end
+
+-- The net at x,y: the net of a wire segment through that point, else of a port there; nil if none
+function Schematic:netAt(x,y)
+	local function onSegment(s)
+		local x1,y1,x2,y2 = s.start_x,s.start_y,s.end_x,s.end_y
+		if x < math.min(x1,x2) or x > math.max(x1,x2) or y < math.min(y1,y2) or y > math.max(y1,y2) then
+			return false
+		end
+		return (x2-x1)*(y-y1) == (y2-y1)*(x-x1)
+	end
+	local nets = self:nets()
+	for _,net in ipairs(nets) do
+		for _,s in ipairs(net.segments) do
+			if onSegment(s) then return net end
+		end
+	end
+	for _,net in ipairs(nets) do
+		for _,p in ipairs(net.ports) do
+			local px,py = p:position()
+			if px == x and py == y then return net end
+		end
+	end
+end
+
 -- The right click menu of an instance: the core's items, then whatever the contextMenu listeners do to the list.
 -- Each item: {id=, label=, action=function(inst) end}
 function Schematic:contextMenu(inst)
