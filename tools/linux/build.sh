@@ -191,6 +191,9 @@ tar -czf "/out/rigeda-$VERSION-linux-$ARCH.tar.gz" "rigeda-$VERSION" && rm -rf "
 log "AppImage"
 fetch "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$ARCH.AppImage" appimagetool
 chmod +x "$CACHE/appimagetool"
+# An AppImage marks itself with "AI" 2 in the ELF header's padding (bytes 8 to 10), which stops binfmt_misc (QEMU,
+# when Docker emulates the architecture) from recognizing the tool: blank them in the tool's copy
+printf '\0\0\0' | dd of="$CACHE/appimagetool" bs=1 seek=8 count=3 conv=notrunc 2>/dev/null
 DIR=$WORK/AppDir && cp -a "$APP" "$DIR"
 ln -s rigeda "$DIR/AppRun"
 cp "$R/src/rigeda/images/appicon256.png" "$DIR/rigeda.png" && ln -s rigeda.png "$DIR/.DirIcon"
