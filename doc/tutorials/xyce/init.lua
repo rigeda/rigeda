@@ -1,6 +1,7 @@
 -- xyce plugin: simulates the open schematic with Xyce and shows the waveforms, the plugin of the tutorial "Add a
--- simulator" (doc/tutorials/xyce.md). The netlister plugin writes the netlist; Xyce writes its results as a raw file,
--- which the ngspice plugin reads; simulationDone(sch, results) then shows them in the waveform viewer.
+-- simulator" (https://rigeda.org/docs/Add_a_simulator.html). The netlister plugin writes the netlist; Xyce writes its
+-- results as a raw file, which the ngspice plugin reads; simulationDone(sch, results) then shows them in the waveform
+-- viewer.
 -- The files go to the schematic's folder: sim/<name>.xyce.cir, .xyce.raw and .xyce.log.
 --
 -- Settings: xyce = the Xyce program, or its folder (default: Xyce on the PATH).
@@ -56,10 +57,19 @@ end
 local function finish(run)
 	local res = {deck = run.deck,raw = run.raw,log = run.log,problems = {},plots = {}}
 	for _,p in ipairs(run.problems or {}) do res.problems[#res.problems + 1] = "netlist: "..p end
+	-- Xyce's messages in its log: a line that starts with a space goes on from the line before
+	local msgs = {}
 	for line in (R.files.readFile(run.log) or ""):gmatch("[^\r\n]+") do
-		local l = line:lower()
-		if l:match("^%s*netlist error") or l:match("^%s*error") or l:match("^%s*user fatal") or l:match("^%s*fatal") then
-			res.problems[#res.problems + 1] = "Xyce: "..line
+		if line:match("^%s") and #msgs > 0 then
+			msgs[#msgs] = msgs[#msgs].." "..line:match("^%s*(.-)$")
+		else
+			msgs[#msgs + 1] = line
+		end
+	end
+	for _,m in ipairs(msgs) do
+		local l = m:lower()
+		if l:match("^netlist error") or l:match("^error") or l:match("^user fatal") or l:match("^fatal") then
+			res.problems[#res.problems + 1] = "Xyce: "..m
 		end
 	end
 	local raw = R.files.readFile(run.raw)

@@ -29,9 +29,9 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
-* 2026-12-17: two tutorials (`doc/tutorials`, on the website after Getting started): Your first plugin (bom, a
-  bill of materials) and Add a simulator (xyce); their plugins are tested (Xyce through a stand-in program, or the
-  real one with XYCE=<program>). The plugin manager names a plugin when adding and renames one.
+* 2026-12-17: two tutorials on the website (Tutorials, written in its wiki): Your first plugin (bom, a bill of
+  materials) and Add a simulator (xyce); their plugins (`doc/tutorials`) are tested, with Xyce 7.10 (XYCE=<program>)
+  or a stand-in. The ngspice plugin's raw reader takes Xyce's text raw files. The plugin manager names a plugin when adding and renames one.
 * 2026-12-17: API help from the source (`src/rigeda/help.lua`): help() and find() in the Lua terminal, a
   description for every public function (rigeda, its plugins, switchcap, lua-gl's canvas) and every event in the
   events list (tested); the API reference on the website (`tools/apidoc.lua`, https://rigeda.org/docs/API_reference.html).

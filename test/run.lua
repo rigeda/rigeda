@@ -2656,6 +2656,11 @@ test("ngspice: raw files and a simulation",function()
 	eq(xs and xs[2],1e-3,"and the time")
 	eq(plots[2].kind,"ac","the AC plot")
 	check(plots[2].complex and plots[2]:get("out")[1][2] == -0.4,"complex values")
+	-- empty lines between the points (Xyce), and the names without v()
+	local xy = NG.readRaw(table.concat({"Title: x","Plotname: Transient Analysis","Flags: real","No. Variables: 2",
+		"No. Points: 2","Variables:","\t0\ttime\ttime","\t1\tOUT\tvoltage","Values:","0\t0.0e+00","\t1.0e+00","",
+		"1\t1.0e-03","\t5.0e-01","",""},"\n"))
+	check(xy[1] and xy[1]:get("out")[2] == 0.5 and xy[1].values[1][2] == 1e-3,"empty lines between the points")
 	-- binary, real
 	local head = table.concat({"Title: * b","Date: x","Plotname: Transient Analysis","Flags: real","No. Variables: 2",
 		"No. Points: 2","Variables:","\t0\ttime\ttime","\t1\tv(a)\tvoltage","Binary:",""},"\n")
@@ -2758,21 +2763,8 @@ test("ngspice: raw files and a simulation",function()
 	s2.dirty = false
 end)
 
--- The code of a tutorial's plugin is in the tutorial too: its last Lua block is the whole file
-local function tutorialCode(md,plugin)
-	local text = assert(files.readFile(md)):gsub("\r","")
-	local code = assert(files.readFile(plugin)):gsub("\r","")
-	local last
-	for block in text:gmatch("\n```lua\n(.-\n)```") do
-		check(code:find(block,1,true),md..": its step is in the plugin's file: "..block:match("[^\n]*"))
-		last = block
-	end
-	eq(last,code,md..": its whole plugin is the plugin's file")
-end
 
 test("tutorials: the bom and xyce plugins",function()
-	tutorialCode("../doc/tutorials/bom.md","../doc/tutorials/bom/init.lua")
-	tutorialCode("../doc/tutorials/xyce.md","../doc/tutorials/xyce/init.lua")
 	-- a stand-in for Xyce (or the real one: XYCE=<Xyce program>): it writes a raw file and a log
 	local fake = OUT.."/fakexyce"
 	files.mkdirs(fake)
@@ -2786,7 +2778,8 @@ local text = io.open(deck):read("a")
 local f = io.open(log,"w")
 f:write("*** Xyce stand-in\n")
 if text:find("FAILME") then
-	f:write("Netlist error in file "..deck.." at or near line 3\n")
+	f:write("Netlist error in file "..deck.."\n at or near line 3\n Unrecognized fields for device R3\n",
+		"Simulation aborted due to error.  There are 0 MSG_FATAL errors and 1 MSG_ERROR\n errors\n")
 	f:close()
 	os.exit(1)
 end
@@ -2794,7 +2787,7 @@ f:write("***** Solution Summary *****\n")
 f:close()
 f = io.open(raw,"w")
 f:write("Title: stand-in\nDate: x\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: 2\n",
-	"Variables:\n\t0\tTIME\ttime\n\t1\tV(OUT)\tvoltage\nValues:\n0\t0.0e+00\n\t0.0e+00\n1\t1.0e-03\n\t6.3e-01\n")
+	"Variables:\n\t0\tTIME\ttime\n\t1\tV(OUT)\tvoltage\nValues:\n0\t0.0e+00\n\t0.0e+00\n1\t1.0e-03\n\t6.32e-01\n")
 f:close()
 ]])
 	local windows = package.config:sub(1,1) == "\\"
@@ -2828,9 +2821,11 @@ f:close()
 	local v1 = place("V",0,0,"V1",{DC = "0",TRAN = "PULSE(0 1 0 1n 1n 5m 10m)"})
 	local r1 = place("R",200,100,"R1",{VALUE = "1k"})
 	local c1 = place("C",400,0,"C1",{VALUE = "1u"})
-	place("R",600,100,"R2",{VALUE = "1k"})
-	place("R",800,100,"R3",{VALUE = "2k, 1%"})
-	place("C",1000,0,"C2")			-- its value: the component's default (1p)
+	local extra = {		-- for the bill of materials only: taken away before the simulation
+		place("R",600,100,"R2",{VALUE = "1k"}),
+		place("R",800,100,"R3",{VALUE = "2k, 1%"}),
+		place("C",1000,0,"C2"),			-- its value: the component's default (1p)
+	}
 	local spice = place("SPICE",0,-300,nil,{TEXT = ".tran 10u 3m"})
 	local function pin(inst,p) return inst:port(p):position() end
 	local function label(name,inst,p) local x,y = pin(inst,p) assert(sch:label(name,x,y)) end
@@ -2852,6 +2847,7 @@ f:close()
 	eq(files.readFile(file),"Component,Value,Count,References\nC,1p,1,C2\nC,1u,1,C1\nR,1k,2,R1 R2\n"..
 		'R,"2k, 1%",1,R3\nV,,1,V1\n',"the CSV file")
 	-- Xyce: the results come to onDone and to simulationDone
+	for _,inst in ipairs(extra) do sch:remove(inst) end
 	eq(XY.program(),real or prog,"the program from the setting")
 	local sent
 	rigeda.events.subscribe("simulationDone",function(_,res) sent = res end,"tuttest")
@@ -2865,11 +2861,13 @@ f:close()
 		local tran = res:plot("tran")
 		local vout,time = tran:get("out")
 		check(vout and #vout == #time and #time >= 2,"v(out) and the time")
-		local xp = {}
-		for _,p in ipairs(res.problems) do
-			if not p:find("^netlist: ") then xp[#xp + 1] = p end	-- R2, R3 and C2 are not wired
+		eq(#res.problems,0,"no problems: "..table.concat(res.problems,"; "))
+		-- the value at 1 ms: 1 - 1/e
+		local best,bv
+		for k,tk in ipairs(time) do
+			if not best or math.abs(tk - 1e-3) < best then best,bv = math.abs(tk - 1e-3),vout[k] end
 		end
-		eq(#xp,0,"no problems from Xyce: "..table.concat(xp,"; "))
+		check(bv and math.abs(bv - (1 - math.exp(-1))) < 0.02,"v(out) at 1 ms: "..tostring(bv))
 		check(files.isFile(res.deck) and res.deck:find("tutrc.xyce.cir",1,true),"the netlist in sim/")
 	end
 	-- a netlist Xyce refuses (the stand-in only): its error is reported
@@ -2880,7 +2878,8 @@ f:close()
 		rigeda.jobs.wait(job,60)
 		local p = done and done[2] or {}
 		check(done and not done[1],"no results")
-		check(table.concat(p,"\n"):find("Xyce: Netlist error",1,true) and
+		eq(#p,2,"the error and no results: "..table.concat(p,"; "))
+		check(table.concat(p,"\n"):find("at or near line 3 Unrecognized fields for device R3",1,true) and
 			table.concat(p,"\n"):find("Xyce wrote no results",1,true),"its error is reported: "..table.concat(p,"; "))
 	end
 	rigeda.events.unsubscribeOwner("tuttest")

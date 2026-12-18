@@ -1,5 +1,5 @@
 -- bom plugin: a bill of materials of the open schematic, the plugin of the tutorial "Your first plugin"
--- (doc/tutorials/bom.md).
+-- (https://rigeda.org/docs/Your_first_plugin.html).
 --
 -- Settings: property = the property that is the value (default "VALUE"); file = the CSV file's name, in the
 -- schematic's folder (default "<schematic>.bom.csv").

@@ -80,14 +80,10 @@ without a project. Placing a part from one adds the library to the project.
 
 ## Tutorials
 
-Two step-by-step tutorials write a plugin and explain its code as they go, then show how to try it:
-
-* [Your first plugin](doc/tutorials/bom.md): **bom**, a bill of materials of the schematic. A menu item, the parts
-  and their properties, a CSV file, settings, events and the plugin's own functions. Nothing to install.
-* [Add a simulator](doc/tutorials/xyce.md): **xyce** runs the Xyce simulator in the background and shows its
-  waveforms, with the netlister and ngspice plugins doing much of the work.
-
-Their plugins are in `doc/tutorials/bom` and `doc/tutorials/xyce`, and the tests run them.
+The [tutorials](https://rigeda.org/docs/Tutorials.html) on the website write a plugin step by step, explain its code
+as they go, then show how to try it: [Your first plugin](https://rigeda.org/docs/Your_first_plugin.html) (a bill of
+materials) and [Add a simulator](https://rigeda.org/docs/Add_a_simulator.html) (Xyce). Their plugins are in
+`doc/tutorials/bom` and `doc/tutorials/xyce`, and the tests run them (with `XYCE=<Xyce program>` the real Xyce).
 
 ## Draw a schematic
 
@@ -463,7 +459,7 @@ The switchcap plugin has its own tests in its repository (`switchcap/rigeda/test
 1. Open a terminal in the `test` folder.
 2. Run `lua run.lua`. It takes about 10 seconds. Each group prints its name (`== netlister: hierarchy`); a check
    that fails prints `FAIL [group] what was checked (got ..., expected ...)` and the line in `run.lua`. The last
-   line is the count: `1228 passed, 0 failed`.
+   line is the count: `1213 passed, 0 failed`.
 3. Run `lua checkglobals.lua`: it should print `0 problem(s)`. (It uses the `luac` next to `lua`; give another as
    its argument.)
 4. Go back to the rigeda folder and run `luacheck src plugins tools test`: it should print `0 warnings / 0 errors`.
@@ -526,7 +522,7 @@ tools/                   makebasic.lua, makesheets.lua, symbols.lua (drawings fr
 test/                    tests, the test library, test projects (test/projects/RLC)
 doc/Plan.md              the plan
 doc/Tasks.md             the task stack (what is next)
-doc/tutorials/           the tutorials and their plugins (bom, xyce)
+doc/tutorials/           the tutorials' plugins (bom, xyce; the tutorials are on the website)
 ```
 
 ## License

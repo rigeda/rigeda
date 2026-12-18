@@ -116,9 +116,11 @@ local function readPlot(text,pos)
 		end
 		return plot,dataStart
 	end
-	-- ASCII: each point: its index and the first value, then a value a line; complex values are re,im
+	-- ASCII: each point: its index and the first value, then a value a line; complex values are re,im. Empty lines
+	-- between the points (Xyce writes them) are skipped
 	pos = dataStart
 	local function nextValue()
+		while text:sub(pos,pos):match("[\r\n]") do pos = pos + 1 end
 		local s,e,v = text:find("^[ \t]*[^\n]-([^%s]+)[ \t\r]*\n",pos)
 		if not s then return nil end
 		pos = e + 1
