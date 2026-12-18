@@ -13,7 +13,15 @@
 --
 -- Property texts: a TEXT object of a representation's drawing with data.format is the display of properties. Its text
 -- is data.format with every $(NAME) replaced by the instance's property NAME ($(ref) is the reference). The core keeps
--- the text up to date when a property changes.
+-- the text up to date when a property changes. Namespaces: $(<prefix><key>) with a prefix a plugin registered
+-- (registerFormat; rigeda.formats) is a value its resolver gives, not a property: the waves plugin's $(@gm) is a
+-- simulation result (back annotation). "|<printf format>" after the key formats a number (default: engineering
+-- notation with the unit the resolver gives: 245.5uS). A text with a namespace value that is missing is empty
+-- (hidden) until the value comes; Schematic:updateTexts recomputes the texts when the values change.
+--
+-- Instance paths: a schematic opened by descending into a block knows the path it was reached by (schematic.path =
+-- {top = <the file of the top schematic>, ids = {<instance ids from the top down to the block>}});
+-- Schematic:instancePath(inst) is the path of one of its instances, by which results name it.
 --
 -- Instance texts: Instance:addText, removeText and setTextFormat change which properties an instance shows and how. Updating an
 -- instance from its library keeps its property texts (where they were moved, and the ones added) and adds the library's
@@ -41,6 +49,7 @@ local string = string
 local next = next
 local math = math
 local os = os
+local pcall = pcall
 
 local files = require("rigeda.files")
 local data = require("rigeda.data")
@@ -76,19 +85,83 @@ end
 ------------------------------------------------------------------------------------------------------------------------
 -- Property texts
 
--- Expand a display format for an instance. Unknown properties give ""
+-- Format namespaces: prefix (one punctuation character) -> resolver(inst, key): the value (a number, with its unit
+-- as a second result, or a string), or nil when there is none
+local resolvers = {}
+-- Register a namespace of the property texts: $(<prefix><key>) is resolver(inst, key). Returns true or nil,msg
+function registerFormat(prefix,resolver)
+	if type(prefix) ~= "string" or not prefix:match("^%p$") or prefix == "$" or prefix == "(" or prefix == ")" then
+		return nil,"A format prefix is one punctuation character (not $ or parentheses)"
+	end
+	if type(resolver) ~= "function" then
+		return nil,"registerFormat needs a resolver function"
+	end
+	resolvers[prefix] = resolver
+	return true
+end
+-- Remove a namespace of the property texts
+function unregisterFormat(prefix)
+	resolvers[prefix] = nil
+end
+-- The prefixes of the namespaces registered, sorted
+function formatPrefixes()
+	local out = {}
+	for p in pairs(resolvers) do out[#out + 1] = p end
+	table.sort(out)
+	return out
+end
+
+local PREFIX = {[-5] = "f",[-4] = "p",[-3] = "n",[-2] = "u",[-1] = "m",[0] = "",[1] = "k",[2] = "M",[3] = "G",
+	[4] = "T"}
+-- An engineering number: 245.5u, 1.2k
+function eng(v)
+	if type(v) ~= "number" then return tostring(v) end
+	if v == 0 then return "0" end
+	if v ~= v or v == math.huge or v == -math.huge then return tostring(v) end
+	local e = math.floor(math.log(math.abs(v),10)/3)
+	e = math.max(-5,math.min(4,e))
+	local m = v/10^(3*e)
+	if math.abs(m) >= 999.95 and e < 4 then m,e = m/1000,e + 1 end
+	return string.format("%.4g",m)..PREFIX[e]
+end
+
+-- Expand a display format for an instance. Unknown properties give "". A namespace value that is missing makes the
+-- whole text empty: returns the text and true when it is hidden so
 function expand(format,inst)
-	return (format:gsub("%$(%b())",function(b)
+	local hidden
+	local text = format:gsub("%$(%b())",function(b)
 		local name = b:sub(2,-2)
+		local resolver = resolvers[name:sub(1,1)]
+		if resolver then
+			local key,fmt = name:sub(2):match("^(.-)|(.*)$")
+			key = key or name:sub(2)
+			local ok,v,unit = pcall(resolver,inst,key)
+			if not ok or v == nil then
+				hidden = true
+				return ""
+			end
+			if type(v) == "number" then
+				if fmt and fmt ~= "" then
+					local okf,s = pcall(string.format,fmt,v)
+					if okf then return s end
+				end
+				return eng(v)..(type(unit) == "string" and unit or "")
+			end
+			return tostring(v)
+		end
 		if name == "ref" then
 			return inst.ref or inst.id
 		end
-		local v = inst.properties[name]
+		local v = inst.properties and inst.properties[name]
 		if v == nil then
 			return ""
 		end
 		return tostring(v)
-	end))
+	end)
+	if hidden then
+		return "",true
+	end
+	return text,false
 end
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -300,7 +373,7 @@ end
 -- Recompute the property texts
 function Instance:updateTexts()
 	for _,o in ipairs(self:propertyTexts()) do
-		o.data.text = expand(o.data.format,self)
+		o.data.text = (expand(o.data.format,self))
 	end
 end
 
@@ -356,7 +429,7 @@ function Instance:addText(format,x,y)
 	end
 	local shapes = self:shapes()
 	return sch.undo:group(function()
-		local o,msg = cnvobj:drawObj("TEXT",{{x = x,y = y}},{text = expand(format,self),format = format})
+		local o,msg = cnvobj:drawObj("TEXT",{{x = x,y = y}},{text = (expand(format,self)),format = format})
 		if not o then
 			return nil,msg
 		end
@@ -930,6 +1003,25 @@ function Schematic:instances()
 		end
 	end
 	return out
+end
+
+-- Recompute every property text (when the values of a format namespace changed, e.g. new results). Not a change of
+-- the schematic: no undo step, not dirty
+function Schematic:updateTexts()
+	for _,inst in ipairs(self:instances()) do
+		inst:updateTexts()
+	end
+	if self.cnvobj then self.cnvobj:refresh() end
+end
+
+-- The path of an instance of this schematic from the top schematic it was reached from (see Instance paths):
+-- {top = <file>, ids = {...}}; the top is this schematic when it was not reached by descending
+function Schematic:instancePath(inst)
+	local base = self.path
+	local ids = {}
+	for i,id in ipairs(base and base.ids or {}) do ids[i] = id end
+	ids[#ids + 1] = inst.id
+	return {top = base and base.top or (self.representation and self.representation.file),ids = ids}
 end
 
 -- An instance by its id or reference
@@ -2558,7 +2650,8 @@ function Schematic:contextMenu(inst)
 		table.insert(items,1,{id = "descend",label = "Descend",action = function(i)
 			local r = i:descend()
 			if r then
-				R.openSchematic(r)
+				-- the block is reached through this instance: its values (back annotation) are this copy's
+				R.openSchematic(r,{path = i.schematic:instancePath(i)})
 			end
 		end})
 	end

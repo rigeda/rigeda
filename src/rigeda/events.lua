@@ -31,6 +31,10 @@
 --
 -- Events sent by the plugins rigeda ships:
 --   simulationDone(schematic, results)   a simulation ended (ngspice, switchcap): results.plots, results.problems
+--   simulationPrepare(schematic, request)   before a simulation's deck is written (ngspice): request:save(path, key)
+--                                        asks to save what a back annotation key needs (an instance path, gm, v.D)
+--   annotationsChanged(schematic)        the back annotation values changed (the waves plugin): new results, another
+--                                        annotation point, reset
 --   libraryAdded(project, library)       the project manager added a library to the project
 --   libraryChanged(library)              the project manager changed a library's components
 --

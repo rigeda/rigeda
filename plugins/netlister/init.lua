@@ -42,7 +42,16 @@
 -- subcktEnd(name), block(ref, nets, subckt)}. The first mode is ngspice.
 --
 -- Plugin functions (rigeda.plugins.get("netlister")):
---   netlist([target[, mode]])        the text and the problems (an array of strings). target: a schematic, a
+--   netlist([target[, mode]])        the text, the problems (an array of strings) and the names: what each instance
+--                                    was written as, for simulators to find it in their results.
+--                                    names[<schematic file>][<instance id>] = {name = <its first word: M1, X3>,
+--                                    nets = {[pin number] = <net written>}, pins = {[pin name] = number},
+--                                    terms = {<pin numbers in the order the template writes their nets>}} (pin
+--                                    numbers are strings, as Instance:pins gives them) or, for a
+--                                    block, {name =, sub = <the
+--                                    block's schematic file>, nets = {<nets of the call, in order>}, ports = {<the
+--                                    subcircuit's pins, in order>}}; names.top = the file of the top schematic.
+--                                    (An array of instances: its first copy.) target: a schematic, a
 --                                    schematic representation or component (default: the open schematic)
 --   write([target[, mode[, file]]])  writes the netlist (default file: <component folder>/<name>.<ext>); returns the
 --                                    file and the problems
@@ -275,8 +284,12 @@ function P.netlist(target,modeName)
 
 	-- The lines of the instances of a schematic. Everything that needs the canvas (the nets) is read first: the
 	-- blocks are read later, on the same canvas
+	local names = {top = top.representation.file}
 	local function schematicLines(sch,where)
 		local NN = R.netnames
+		local fileKey = sch.representation and sch.representation.file or where
+		names[fileKey] = names[fileKey] or {}
+		local nameOf = names[fileKey]
 		local netOfPort,busOfPort,written,count = {},{},{},{}
 		local schNets,buses = sch:nets()
 		buses = buses or {}
@@ -463,7 +476,15 @@ function P.netlist(target,modeName)
 								nets[#nets + 1] = list and list[i] or mode.netName("NC_"..cref.."_"..sg)
 							end
 						end
-						lines[#lines + 1] = mode.block(cref,nets,sname)
+						local line = mode.block(cref,nets,sname)
+						lines[#lines + 1] = line
+						if ci == 1 then
+							local ports = {}
+							for _,sp in ipairs(sub:ports()) do
+								for _,sg in ipairs(NN.signals(sp.name)) do ports[#ports + 1] = mode.netName(sg) end
+							end
+							nameOf[inst.id] = {name = line:match("^%s*(%S+)"),sub = sub.file,nets = nets,ports = ports}
+						end
 					end
 				end
 			else
@@ -498,7 +519,14 @@ function P.netlist(target,modeName)
 							local v = inst.properties[k]
 							if v ~= nil then return tostring(v) end
 						end
+						local terms,pinNumbers = {},{}
+						for _,p in ipairs(inst:pins()) do
+							pinNumbers[p.number] = p.number
+							if p.name and not pinNumbers[p.name] then pinNumbers[p.name] = p.number end
+						end
 						local function net(k)
+							-- (the order of the pins in the line: the device's terminals, for simulators)
+							terms[#terms + 1] = pinNumbers[tostring(k)] or tostring(k)
 							return pinNets[k]
 						end
 						local function addLine(list,priority,text)
@@ -523,6 +551,7 @@ function P.netlist(target,modeName)
 							res = {res}
 						end
 						if type(res) ~= "table" and g.template then
+							for k in pairs(terms) do terms[k] = nil end	-- (only the template's own)
 							local text,missing = P.expand(g.template,value,net)
 							if #missing > 0 and ci == 1 then
 								problem(label..": no value for "..table.concat(missing,", "))
@@ -535,6 +564,12 @@ function P.netlist(target,modeName)
 						for _,l in ipairs(res or {}) do
 							if l:match("%S") then
 								lines[#lines + 1] = l
+								if ci == 1 and not nameOf[inst.id] and not l:match("^%s*[%*%.]") then
+									local nets = {}
+									for _,p in ipairs(inst:pins()) do nets[p.number] = pinNets[p.number] end
+									nameOf[inst.id] = {name = l:match("^%s*(%S+)"),nets = nets,pins = pinNumbers,
+										terms = terms}
+								end
 							end
 						end
 					end
@@ -589,7 +624,7 @@ function P.netlist(target,modeName)
 	add(main)
 	add(sorted(bottoms))
 	add(mode.footer())
-	return table.concat(text,"\n").."\n",problems
+	return table.concat(text,"\n").."\n",problems,names
 end
 
 function P.write(target,modeName,file)

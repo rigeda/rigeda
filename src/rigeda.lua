@@ -4,8 +4,12 @@
 --   rigeda.loadConfig(file[, userFile])     the application configuration (rigeda.config)
 --   rigeda.loadPlugins()                    the plugins of the configuration; returns the failures
 --   rigeda.newProject(folder, name), rigeda.openProject(folder), rigeda.project()
---   rigeda.openSchematic(rep), rigeda.schematic()   the open document: a schematic, or a drawing (a .dia
---                                           representation such as a symbol) opened for editing (kind "drawing")
+--   rigeda.openSchematic(rep[, opts]), rigeda.schematic()   the open document: a schematic, or a drawing (a .dia
+--                                           representation such as a symbol) opened for editing (kind "drawing").
+--                                           opts.path: the instance path it is reached by (descending into a block)
+--   rigeda.formats.register(prefix, resolver), .unregister(prefix), .prefixes()   namespaces of the property texts:
+--                                           $(<prefix><key>) is resolver(inst, key) (value[, unit]), not a property
+--                                           (schematic.lua: Property texts); rigeda.formats.eng(v) 1.5m, 2.2k
 --   rigeda.saveUserConfig([keys])           write the plugin list (or keys) to the user configuration file
 --   rigeda.Project, Library, Component, Representation, Schematic, Instance, Port, Net
 --                                           the classes: every object finds the keys of its class table, so a
@@ -68,6 +72,8 @@ log.watchJobs()
 settings = require("rigeda.settings")
 local projectM = require("rigeda.project")
 local schematicM = require("rigeda.schematic")
+formats = {register = schematicM.registerFormat,unregister = schematicM.unregisterFormat,
+	prefixes = schematicM.formatPrefixes,eng = schematicM.eng}
 
 config = settings.load()
 logger = nil		-- a LuaLogging logger, given by the application (log.open)
@@ -440,7 +446,7 @@ end
 -- Open a schematic representation on the canvas (the current schematic is closed without saving: check dirty first).
 -- rep may also be a component of the project library (its "schematic" or default representation) or its name.
 -- Returns the schematic or nil,msg
-function openSchematic(rep)
+function openSchematic(rep,opts)
 	if not currentProject then
 		return nil,"No project is open"
 	end
@@ -478,6 +484,11 @@ function openSchematic(rep)
 		report("warning",w)
 	end
 	currentSchematic = sch
+	sch.path = type(opts) == "table" and opts.path or nil
+	if sch.path then
+		-- the texts of the values of this copy of the block
+		sch:updateTexts()
+	end
 	if sch.kind ~= "drawing" then
 		sch:applyNetStyles()
 	end

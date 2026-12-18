@@ -2943,6 +2943,105 @@ test("ngspice: raw files and a simulation",function()
 end)
 
 
+test("back annotation: device and pin values from ngspice",function()
+	local _,PMG,NL = loadPhase3Plugins()
+	local NG = dofile("../plugins/ngspice/init.lua")
+	local NGPATH = os.getenv("NGSPICE") or "G:/Milind/Documents/Programs/Spice64/bin/ngspice_con.exe"
+	NG.init(rigeda,{ngspice = NGPATH})
+	stdProject()
+	local prj = rigeda.project()
+	local own = prj:ownLibrary()
+	for _,n in ipairs{"baamp","batop"} do
+		if own:component(n) then files.removeTree(files.join(own.folder,n)) end
+	end
+	own:refresh()
+	-- a block: a MOS with a load resistor
+	local amp = assert(PMG.newSchematic("baamp"))
+	local bs = assert(rigeda.openSchematic(amp))
+	local B = builder(bs,"std")
+	local mi = B.place("NMOS3",0,0,"M1",{W = "10u",L = "1u"})
+	local ri = B.place("R",300,300,"R1",{VALUE = "10k"})
+	B.label("IN",mi,"G","port") B.label("OUT",mi,"D","port") B.label("VDD",ri,"1","port")
+	B.label("OUT",ri,"2") B.ground(mi,"S")
+	assert(bs:save())
+	local innerM,innerR = mi.id,ri.id
+	assert(PMG.addSymbol("baamp"))
+	-- the top: the block twice, and a MOS of its own
+	local top = freshSchematic("batop")
+	B = builder(top,"std")
+	local u1 = B.place("baamp",0,0,"U1",nil,"proj")
+	local u2 = B.place("baamp",600,0,"U2",nil,"proj")
+	local vdd = B.place("V",-600,0,"VDD",{DC = "5"})
+	local vin = B.place("V",-900,0,"VIN",{DC = "2",TRAN = "PULSE(2 3 1m 1u 1u 1m 2m)"})
+	local m1 = B.place("NMOS3",0,800,"M1",{W = "20u",L = "1u"})
+	local rl = B.place("R",300,1100,"RL",{VALUE = "5k"})
+	B.label("vdd",vdd,"P") B.ground(vdd,"N") B.label("in",vin,"P") B.ground(vin,"N")
+	B.label("in",u1,"IN") B.label("o1",u1,"OUT") B.label("vdd",u1,"VDD")
+	B.label("o1",u2,"IN") B.label("o2",u2,"OUT") B.label("vdd",u2,"VDD")
+	B.label("in",m1,"G") B.label("d1",m1,"D") B.ground(m1,"S") B.label("vdd",rl,"1") B.label("d1",rl,"2")
+	B.place("SPICE",-900,-400,nil,{TEXT = ".op"})
+	B.place("SPICE",-900,-700,nil,{TEXT = ".tran 10u 2m"})
+	-- the netlister's names
+	local _,_,names = NL.netlist(top)
+	local topFile = top.representation.file
+	eq(names.top,topFile,"the names: the top file")
+	eq(names[topFile][m1.id].name,"M1","a device: its first word")
+	eq(names[topFile][u2.id].name,"XU2","a block: its call")
+	check(names[topFile][u2.id].sub and names[names[topFile][u2.id].sub][innerM].name == "M1","inside the block")
+	eq(table.concat(names[topFile][m1.id].terms,","),"1,2,3,3","the terminals: the template's order of the pins")
+	if not NG.program() then
+		print("  (ngspice not found: the values are not tested)")
+		return
+	end
+	local pM1 = top:instancePath(m1)
+	local pInner = {top = topFile,ids = {u2.id,innerM}}
+	local pInnerR = {top = topFile,ids = {u2.id,innerR}}
+	-- the saves asked for before the run
+	rigeda.events.subscribe("simulationPrepare",function(_,req)
+		req:save(pM1,"gm") req:save(pInner,"gm") req:save(pM1,"i.D") req:save(pInnerR,"i.1")
+	end,"batest")
+	local res,problems = NG.simulate(top)
+	rigeda.events.unsubscribeOwner("batest")
+	check(res,"simulated: "..table.concat(problems or {},"; "))
+	if not res then return end
+	local deck = files.readFile(res.deck)
+	check(deck:find("\n.save all\n",1,true) and deck:find("@m1[gm]",1,true) and deck:find("@m.xu2.m1[gm]",1,true),
+		"the deck saves what was asked: "..deck:match("%.save.-\n%.end"))
+	eq(res:deviceName(pM1),"m1","a device's name")
+	eq(res:deviceName(pInner),"m.xu2.m1","inside a block")
+	eq(res:deviceName({top = "elsewhere",ids = {m1.id}}),nil,"not for another top")
+	eq(res:node(pM1,"D"),"d1","a pin's node")
+	eq(res:node(pInner,"D"),"o2","a pin on a port of the block: the net outside")
+	eq(res:node(pInner,"S"),"0","the ground")
+	local op = res:plot("op")
+	local gm,u = res:annotation(pM1,"gm")
+	check(gm and gm > 0 and u == "S","gm at the operating point: "..tostring(gm)..tostring(u))
+	local vd = res:annotation(pM1,"v.D")
+	eq(vd,op:get("d1")[1],"a pin's voltage")
+	eq(res:annotation(pInner,"v.S"),0,"the ground's voltage")
+	local id = res:annotation(pM1,"i.D")
+	check(id and math.abs(id - (5 - vd)/5000) < 1e-9,"the drain current: (5-vd)/5k: "..tostring(id))
+	local is = res:annotation(pM1,"i.S")
+	check(is and math.abs(is + id) < 1e-12,"the source current: -id")
+	local ir = res:annotation(pInnerR,"i.1")
+	local vo1 = op:get("o2")[1]
+	check(ir and math.abs(ir - (5 - vo1)/10000) < 1e-9,"a resistor's current into pin 1: "..tostring(ir))
+	eq(res:annotation(pInnerR,"i.2"),-ir,"and into pin 2")
+	check(res:annotation(pInner,"gm"),"gm inside the block")
+	-- the transient at a time: between the points
+	local tg1 = res:annotation(pM1,"gm",{kind = "tran",x = 0.5e-3})
+	local tg2 = res:annotation(pM1,"gm",{kind = "tran",x = 1.5e-3})
+	check(tg1 and tg2 and math.abs(tg1 - gm) < 1e-6*gm and math.abs(tg2 - tg1) > 1e-3*gm,
+		"gm in the transient: as at the operating point before the step, another after it: "..tostring(tg1).." "..
+		tostring(tg2))
+	eq(res:annotation(pM1,"gm",{kind = "tran",x = 5}),nil,"outside the analysis: nothing")
+	eq(res:annotation(pM1,"gds"),nil,"not saved: nothing")
+	eq(res:annotation(pM1,"gm",{kind = "ac"}),nil,"no such analysis: nothing")
+	check(tu.inArray(res:deviceValues(pM1),"gm"),"the device's saved values")
+	check(#NG.commonValues("m") > 5 and NG.commonValues("M1")[1] == "id","the values a MOS usually has")
+	top.dirty = false
+end)
+
 test("tutorials: the bom and xyce plugins",function()
 	-- a stand-in for Xyce (or the real one: XYCE=<Xyce program>): it writes a raw file and a log
 	local fake = OUT.."/fakexyce"

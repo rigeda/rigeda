@@ -14,6 +14,12 @@
 -- by its name or a net's name (out finds v(out); case does not matter; complex values are {re, im}) and the values
 -- of the x axis (the first variable).
 --
+-- Back annotation (devices.lua): results:annotation(path, key, at) the value of a device (gm, vth ...) or of a pin
+-- (v.<pin>, i.<pin>) at the operating point or at an x of an analysis, results:deviceName(path), results:node(path,
+-- pin), results:vectors(path, key), results:deviceValues(path). Before writing the deck it sends
+-- simulationPrepare(sch, request): request:save(path, key) adds what a key needs to the deck's .save lines (with
+-- .save all when the deck has no .save of its own, so the rest is still saved).
+--
 -- Plugin functions (rigeda.plugins.get("ngspice")):
 --   simulate([sch])        runs a simulation and waits for it: the results, or nil and the problems
 --   start([sch][, onDone]) runs a simulation in the background (a rigeda.jobs program job: the window stays live,
@@ -22,7 +28,9 @@
 --   readRaw(text)          the plots of a raw file's text (ASCII or binary)
 --   program()              the ngspice program used, or nil
 --   last                   the last results
-local _ = ...		-- the plugin name
+--   commonValues(letter)   the values a device of a kind usually has (by the first letter of its name: m, q, d, r ...)
+local _,folder = ...		-- the plugin name and folder
+folder = folder or debug.getinfo(1,"S").source:match("^@(.*)[/\\]")
 
 local P = {
 	_VERSION = "0.1",
@@ -164,6 +172,15 @@ end
 
 local Results = {}
 Results.__index = Results
+local Devices = dofile((folder or "plugins/ngspice").."/devices.lua"){}
+Devices.attach(Results)
+
+function P.commonValues(letter)
+	local list = Devices.COMMON[tostring(letter):sub(1,1):lower()] or {}
+	local out = {}
+	for i,v in ipairs(list) do out[i] = v end
+	return out
+end
 
 function Results:plot(kind)
 	for i = #self.plots,1,-1 do
@@ -207,8 +224,37 @@ local function prepare(sch)
 		return nil,{"ngspice not found: set the ngspice plugin's setting ngspice to ngspice_con (or its folder) in the "..
 			"plugin manager"}
 	end
-	local text,problems = NL.netlist(sch,"ngspice")
+	local text,problems,names = NL.netlist(sch,"ngspice")
 	if not text then return nil,problems end
+	-- what the plugins ask to save (back annotation): .save lines before .end
+	local wanted,seen = {},{}
+	local probe = setmetatable({names = names,plots = {}},Results)
+	local request = {save = function(_,path,key)
+		for _,v in ipairs(probe:vectors(path,key)) do
+			if not seen[v] then
+				seen[v] = true
+				wanted[#wanted + 1] = v
+			end
+		end
+	end}
+	R.events.emit("simulationPrepare",sch,request)
+	if #wanted > 0 then
+		local own = false
+		for line in text:gmatch("[^\n]+") do
+			if line:lower():match("^%s*%.save") then own = true end
+		end
+		local add = {}
+		if not own then add[1] = ".save all" end
+		for i = 1,#wanted,8 do
+			add[#add + 1] = ".save "..table.concat(wanted," ",i,math.min(i + 7,#wanted))
+		end
+		local before,last = text:match("^(.*\n)(%.end%s*)$")
+		if before then
+			text = before..table.concat(add,"\n").."\n"..last
+		else
+			text = text..table.concat(add,"\n").."\n"
+		end
+	end
 	local found
 	for line in text:gmatch("[^\n]+") do
 		local a = line:lower():match("^%.(%a+)")
@@ -227,14 +273,15 @@ local function prepare(sch)
 	if not ok then return nil,{err} end
 	os.remove(raw)
 	os.remove(log)
-	return {sch = sch,deck = deck,raw = raw,log = log,problems = problems,
+	return {sch = sch,deck = deck,raw = raw,log = log,problems = problems,names = names,
 		command = string.format('"%s" -b -r "%s" -o "%s" "%s"',prog,raw,log,deck)}
 end
 
 -- The results of a simulation that ran (ngspice's log and raw file); sends simulationDone
 local function finish(run)
 	local sch,deck,raw,log,problems = run.sch,run.deck,run.raw,run.log,run.problems
-	local res = setmetatable({deck = deck,raw = raw,log = log,problems = {},plots = {}},Results)
+	local res = setmetatable({deck = deck,raw = raw,log = log,problems = {},plots = {},names = run.names,
+		top = run.names and run.names.top},Results)
 	for _,p in ipairs(problems or {}) do res.problems[#res.problems + 1] = "netlist: "..p end
 	local logText = R.files.readFile(log) or ""
 	for line in logText:gmatch("[^\r\n]+") do
