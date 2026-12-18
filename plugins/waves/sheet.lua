@@ -54,7 +54,13 @@ end
 local function plotOf(obj,sch,res)
 	local spec = obj.data.plot
 	local sigs = S.signals(obj,sch)
-	local p = Plot.new{title = spec.title or (#sigs > 0 and table.concat(sigs,", ")) or "(no net at the probe)"}
+	-- a probe's legend names its net: no title (unless one was given)
+	local title = spec.title
+	if not title then
+		if #sigs == 0 then title = "(no net at the probe)"
+		elseif not spec.probe then title = table.concat(sigs,", ") end
+	end
+	local p = Plot.new{title = title}
 	p:setData(res)
 	for _,s in ipairs(sigs) do p:add(s,{plot = spec.kind}) end
 	return p
