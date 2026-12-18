@@ -2758,6 +2758,136 @@ test("ngspice: raw files and a simulation",function()
 	s2.dirty = false
 end)
 
+-- The code of a tutorial's plugin is in the tutorial too: its last Lua block is the whole file
+local function tutorialCode(md,plugin)
+	local text = assert(files.readFile(md)):gsub("\r","")
+	local code = assert(files.readFile(plugin)):gsub("\r","")
+	local last
+	for block in text:gmatch("\n```lua\n(.-\n)```") do
+		check(code:find(block,1,true),md..": its step is in the plugin's file: "..block:match("[^\n]*"))
+		last = block
+	end
+	eq(last,code,md..": its whole plugin is the plugin's file")
+end
+
+test("tutorials: the bom and xyce plugins",function()
+	tutorialCode("../doc/tutorials/bom.md","../doc/tutorials/bom/init.lua")
+	tutorialCode("../doc/tutorials/xyce.md","../doc/tutorials/xyce/init.lua")
+	-- a stand-in for Xyce (or the real one: XYCE=<Xyce program>): it writes a raw file and a log
+	local fake = OUT.."/fakexyce"
+	files.mkdirs(fake)
+	files.writeFile(fake.."/xyce.lua",[[
+local a = {...}
+local raw,log,deck
+for i = 1,#a do
+	if a[i] == "-r" then raw = a[i+1] elseif a[i] == "-l" then log = a[i+1] else deck = a[i] end
+end
+local text = io.open(deck):read("a")
+local f = io.open(log,"w")
+f:write("*** Xyce stand-in\n")
+if text:find("FAILME") then
+	f:write("Netlist error in file "..deck.." at or near line 3\n")
+	f:close()
+	os.exit(1)
+end
+f:write("***** Solution Summary *****\n")
+f:close()
+f = io.open(raw,"w")
+f:write("Title: stand-in\nDate: x\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: 2\n",
+	"Variables:\n\t0\tTIME\ttime\n\t1\tV(OUT)\tvoltage\nValues:\n0\t0.0e+00\n\t0.0e+00\n1\t1.0e-03\n\t6.3e-01\n")
+f:close()
+]])
+	local windows = package.config:sub(1,1) == "\\"
+	local prog = fake..(windows and "/xyce.bat" or "/xyce.sh")
+	local lua = arg[-1] or "lua"
+	files.writeFile(prog,(windows and '@"' or '#!/bin/sh\n"')..lua..'" "'..fake..'/xyce.lua" '..(windows and "%*" or '"$@"').."\n")
+	if not windows then os.execute('chmod +x "'..prog..'"') end
+	local real = os.getenv("XYCE")
+	rigeda.config.plugins = {
+		{name = "properties",path = PLUGINDIR.."/properties"},
+		{name = "projectmanager",path = PLUGINDIR.."/projectmanager"},
+		{name = "netlister",path = PLUGINDIR.."/netlister"},
+		{name = "ngspice",path = PLUGINDIR.."/ngspice"},
+		{name = "bom",path = files.abs("../doc/tutorials/bom")},
+		{name = "xyce",path = files.abs("../doc/tutorials/xyce"),settings = {xyce = real or prog}},
+	}
+	rigeda.config._DIR = OUT
+	local failures = rigeda.loadPlugins()
+	eq(#failures,0,"the plugins load: "..table.concat(failures,"; "))
+	local BOM,XY = rigeda.plugins.get("bom"),rigeda.plugins.get("xyce")
+	check(not BOM.list(),"no schematic: no list")
+	-- the bill of materials
+	stdProject()
+	local sch = freshSchematic("tutrc")
+	local function place(c,x,y,ref,props)
+		local inst = assert(sch:place("std",c,nil,x,y))
+		if ref then inst:setRef(ref) end
+		for k,val in pairs(props or {}) do inst:setProperty(k,val) end
+		return inst
+	end
+	local v1 = place("V",0,0,"V1",{DC = "0",TRAN = "PULSE(0 1 0 1n 1n 5m 10m)"})
+	local r1 = place("R",200,100,"R1",{VALUE = "1k"})
+	local c1 = place("C",400,0,"C1",{VALUE = "1u"})
+	place("R",600,100,"R2",{VALUE = "1k"})
+	place("R",800,100,"R3",{VALUE = "2k, 1%"})
+	place("C",1000,0,"C2")			-- its value: the component's default (1p)
+	local spice = place("SPICE",0,-300,nil,{TEXT = ".tran 10u 3m"})
+	local function pin(inst,p) return inst:port(p):position() end
+	local function label(name,inst,p) local x,y = pin(inst,p) assert(sch:label(name,x,y)) end
+	label("in",v1,"P") label("in",r1,"1") label("out",r1,"2") label("out",c1,"1")
+	for _,g in ipairs{{v1,"N"},{c1,"2"}} do
+		local x,y = pin(g[1],g[2])
+		local gnd = assert(sch:place("std","GND",nil,x,y-60))
+		local gx,gy = gnd:port("G"):position()
+		assert(sch:wire{x,y,gx,gy})
+	end
+	local lines = assert(BOM.list())
+	local got = {}
+	for _,l in ipairs(lines) do got[#got + 1] = l.comp.." "..l.value.." "..l.count.." "..table.concat(l.refs," ") end
+	eq(table.concat(got,"; "),"C 1p 1 C2; C 1u 1 C1; R 1k 2 R1 R2; R 2k, 1% 1 R3; V  1 V1",
+		"one line for each component and value (no GND, no SPICE directive)")
+	check(rigeda.help.text(BOM):find("write(",1,true),"help(bom) lists its functions")
+	local file = assert(BOM.write())
+	eq(file,files.join(sch.component.folder,"tutrc.bom.csv"),"the file beside the schematic")
+	eq(files.readFile(file),"Component,Value,Count,References\nC,1p,1,C2\nC,1u,1,C1\nR,1k,2,R1 R2\n"..
+		'R,"2k, 1%",1,R3\nV,,1,V1\n',"the CSV file")
+	-- Xyce: the results come to onDone and to simulationDone
+	eq(XY.program(),real or prog,"the program from the setting")
+	local sent
+	rigeda.events.subscribe("simulationDone",function(_,res) sent = res end,"tuttest")
+	local done
+	local job = XY.start(sch,function(res,problems) done = {res,problems} end)
+	check(job and rigeda.jobs.wait(job,60),"the Xyce job ends")
+	local res = done and done[1]
+	check(res,"simulated: "..table.concat(done and done[2] or {},"; "))
+	if res then
+		eq(sent,res,"simulationDone sent with the results")
+		local tran = res:plot("tran")
+		local vout,time = tran:get("out")
+		check(vout and #vout == #time and #time >= 2,"v(out) and the time")
+		local xp = {}
+		for _,p in ipairs(res.problems) do
+			if not p:find("^netlist: ") then xp[#xp + 1] = p end	-- R2, R3 and C2 are not wired
+		end
+		eq(#xp,0,"no problems from Xyce: "..table.concat(xp,"; "))
+		check(files.isFile(res.deck) and res.deck:find("tutrc.xyce.cir",1,true),"the netlist in sim/")
+	end
+	-- a netlist Xyce refuses (the stand-in only): its error is reported
+	if not real then
+		spice:setProperty("TEXT","* FAILME\n.tran 10u 3m")
+		done = nil
+		job = XY.start(sch,function(r2,p2) done = {r2,p2} end)
+		rigeda.jobs.wait(job,60)
+		local p = done and done[2] or {}
+		check(done and not done[1],"no results")
+		check(table.concat(p,"\n"):find("Xyce: Netlist error",1,true) and
+			table.concat(p,"\n"):find("Xyce wrote no results",1,true),"its error is reported: "..table.concat(p,"; "))
+	end
+	rigeda.events.unsubscribeOwner("tuttest")
+	sch.dirty = false
+	rigeda.config = rigeda.settings.load()
+end)
+
 test("plugin reload",function()
 	local PM = require("rigeda.pluginmanager")
 	local gui = rigeda.gui
