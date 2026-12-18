@@ -1,7 +1,53 @@
 # rigeda
 
-A cross-platform, fully customizable schematic editor in Lua, on [lua-gl](../lua-gl) and wxLua: a small core with
-everything else in plugins. The design is in [doc/Plan.md](doc/Plan.md).
+A cross-platform, fully customizable schematic editor in Lua, on [lua-gl](https://github.com/rigeda/lua-gl) and
+wxLua: a small core with everything else in plugins. The design is in [doc/Plan.md](doc/Plan.md). The website, with the
+documentation and the downloads: [rigeda.org](https://rigeda.org).
+
+## Contents
+
+* [Run rigeda](#run-rigeda)
+  * [The configuration](#the-configuration)
+* [Dependencies](#dependencies)
+* [Components, symbols and schematics](#components-symbols-and-schematics)
+* [Make a project](#make-a-project)
+* [Tutorials](#tutorials)
+* [Draw a schematic](#draw-a-schematic)
+  * [Place a part](#place-a-part)
+  * [Draw a wire](#draw-a-wire)
+  * [Name a net](#name-a-net)
+  * [Make a bus](#make-a-bus)
+  * [Make an array of parts](#make-an-array-of-parts)
+  * [Change a part's properties](#change-a-parts-properties)
+  * [Other drawing](#other-drawing)
+  * [Save and print](#save-and-print)
+* [Make a part (a component with a symbol)](#make-a-part-a-component-with-a-symbol)
+* [Make a block (a component with a schematic and a symbol)](#make-a-block-a-component-with-a-schematic-and-a-symbol)
+* [Keep files with a component](#keep-files-with-a-component)
+* [Edit a library](#edit-a-library)
+* [Simulate](#simulate)
+  * [ngspice](#ngspice)
+  * [Look at the waveforms](#look-at-the-waveforms)
+  * [Switched capacitor circuits](#switched-capacitor-circuits)
+* [The log](#the-log)
+* [Control rigeda from Claude Code (MCP)](#control-rigeda-from-claude-code-mcp)
+* [Plugins](#plugins)
+  * [Add, change or reload a plugin](#add-change-or-reload-a-plugin)
+  * [The plugins](#the-plugins)
+  * [Long work in a plugin](#long-work-in-a-plugin)
+* [Libraries](#libraries)
+* [Preferences](#preferences)
+* [Keys and mouse](#keys-and-mouse)
+* [Use the API (Lua terminal or plugins)](#use-the-api-lua-terminal-or-plugins)
+* [Tests](#tests)
+  * [Where they are](#where-they-are)
+  * [Run them](#run-them)
+  * [What they cover](#what-they-cover)
+  * [Add a test](#add-a-test)
+* [Windows package](#windows-package)
+* [Linux package](#linux-package)
+* [Layout](#layout)
+* [License](#license)
 
 ## Run rigeda
 
@@ -17,8 +63,8 @@ its folder. They need GTK 3 (any desktop has it). For simulation install ngspice
 
 **From the source:**
 
-1. Install Lua 5.3 with wxLua, LuaTerminal, LuaLogging, lfs, tableUtils, submodsearcher and lua-gl on the package
-   path (folders beside this one). For background simulations add Lanes (`lanes.lua` and `lanes_core`).
+1. Install Lua 5.3 and the modules in [Dependencies](#dependencies) on the package path (the module repositories
+   in folders beside this one, each with its `src`).
 2. Start it:
    ```
    lua <rigeda folder>/src/main.lua [-c <config file>] [project folder]
@@ -44,6 +90,37 @@ scale. Paths in it are relative to its own folder, else to the rigeda folder.
 Your own changes go to the user file `<home>/.rigeda/config.lua`, which overrides the keys it has. rigeda writes it
 for you: the plugin list (Plugin manager), the colors and net styles (Preferences), the application's libraries
 (Project manager) and the libraries you trust. Set `splash = false` there to leave out the splash screen.
+
+## Dependencies
+
+**To run rigeda from the source.** The Windows and Linux packages have all of these in them, except ngspice on Linux
+(the system's).
+
+| Module | What rigeda uses it for | Where |
+|---|---|---|
+| Lua 5.3 | everything | [lua.org](https://www.lua.org) |
+| wxLua 3.2 (wxWidgets 3.2) | the GUI | [pkulchenko/wxlua](https://github.com/pkulchenko/wxlua) |
+| lua-gl | the drawing canvas | [rigeda/lua-gl](https://github.com/rigeda/lua-gl) |
+| LuaFileSystem (lfs) | files and folders | [lunarmodules/luafilesystem](https://github.com/lunarmodules/luafilesystem) |
+| LuaTerminal | the Lua terminal | [aryajur/LuaTerminal](https://github.com/aryajur/LuaTerminal) |
+| LuaLogging | the log | [aryajur/lualogging](https://github.com/aryajur/lualogging) |
+| tableUtils | table helpers | [aryajur/tableUtils](https://github.com/aryajur/tableUtils) |
+| subModSearcher | finds submodules next to their module (lua-gl's, bit's) | [aryajur/subModSearcher](https://github.com/aryajur/subModSearcher) |
+| bit | bit operations (lua-gl) | [aryajur/bit](https://github.com/aryajur/bit) |
+| Lanes 4 | background Lua jobs (without it a job runs at once) | [LuaLanes/lanes](https://github.com/LuaLanes/lanes) |
+| LuaSocket and dkjson | the MCP server | [lunarmodules/luasocket](https://github.com/lunarmodules/luasocket), [aryajur/dkjson](https://github.com/aryajur/dkjson) |
+| luagnuplot | the waveform viewer's plots (gnuplot as a library) | [aryajur/luagnuplot](https://github.com/aryajur/luagnuplot) |
+| ngspice | simulation (a program) | [ngspice.sourceforge.io](https://ngspice.sourceforge.io) |
+| Xyce (optional) | the Xyce plugin of the tutorial [Add a simulator](https://rigeda.org/docs/Add_a_simulator.html) | [xyce.sandia.gov](https://xyce.sandia.gov) |
+
+The tests also use `tools/symbols.lua` (in this repository).
+
+**To build the packages:**
+
+* **Windows:** Lua 5.3 (32 bit) with the modules above built, MinGW 32 bit (`gcc`, `windres`), Inno Setup 7,
+  7-Zip and ngspice for Windows. The details, and every DLL that goes in: [Windows package](#windows-package).
+* **Linux:** Docker. It downloads and builds Lua, wxWidgets, wxLua, lfs, Lanes and LuaSocket; the module
+  repositories and luagnuplot come from the folders beside rigeda. The versions: [Linux package](#linux-package).
 
 ## Components, symbols and schematics
 
