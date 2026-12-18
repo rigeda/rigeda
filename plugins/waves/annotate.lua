@@ -278,29 +278,14 @@ function A.formatOf(key)
 	return key.."=$(@"..key..")"
 end
 
--- Add annotation texts to an instance (one per key; a pin's beside the pin). One undo step. Returns the texts
+-- Add annotation texts to an instance (one per key, in a column under its texts). One undo step. Returns the texts
 function A.annotate(inst,keys)
 	local sch = inst.schematic
 	if not sch then return nil,"The instance is not on a schematic" end
 	local made = {}
 	local function addAll()
-		local c = sch.cnvobj
-		local g = c and c.grid and c.grid.grid_x or 10
-		local pinsAt = {}
 		for _,key in ipairs(keys) do
-			local kind,pin = key:match("^([vi])%.(.+)$")
-			local x,y
-			if kind then
-				local pn = inst:pin(pin)
-				local port = pn and pn.port
-				if port then
-					x,y = port:position()
-					local k = x..","..y
-					pinsAt[k] = (pinsAt[k] or 0) + 1
-					x,y = x + g,y + g*(1 + 2*(pinsAt[k] - 1))
-				end
-			end
-			local o,msg = inst:addText(A.formatOf(key),x,y)
+			local o,msg = inst:addText(A.formatOf(key))
 			if not o then return nil,msg end
 			made[#made + 1] = o
 		end

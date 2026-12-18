@@ -29,6 +29,7 @@ documentation and the downloads: [rigeda.org](https://rigeda.org).
   * [ngspice](#ngspice)
   * [Look at the waveforms](#look-at-the-waveforms)
   * [Plots on the schematic](#plots-on-the-schematic)
+  * [Back annotation](#back-annotation)
   * [Switched capacitor circuits](#switched-capacitor-circuits)
 * [The log](#the-log)
 * [Control rigeda from Claude Code (MCP)](#control-rigeda-from-claude-code-mcp)
@@ -356,6 +357,28 @@ resized (drag a handle of the selected plot) and undone like any shape. From Lua
 `waves.setPlot(plot, {signals =, kind =, title =})`, `waves.plots()`. A plot is a lua-gl IMAGE object (a rectangle
 with a picture) with `data.plot`.
 
+### Back annotation
+
+Simulation results shown as text on the parts: a MOS's gm, vth or vdsat, the voltage at a pin, the current into it.
+
+* **Right click a part > Annotate...** and tick the values: its device values (those the simulation saved, and those
+  its kind usually has) and the voltage and current of each pin. Each becomes a text under the part's texts
+  (`gm=$(@gm)`, `V(D)=$(@v.D)`, `I(D)=$(@i.D)`), moved, edited and deleted like any property text.
+* **Where in the results:** by default the operating point (else the end of the last analysis). Tools > Annotate at...
+  takes an analysis and an x (`tran 1m`, `dc 0.9`); Tools > Annotation follows the cursor makes cursor 1 of the
+  waveform viewer the point, so dragging it through a transient updates every value. A text can fix its own point:
+  `$(@gm@op)`, `$(@gm@tran=1m)`. Tools > Reset the annotation clears the values until the next simulation.
+* **What shows:** only what the simulation saved. ngspice saves the node voltages; device values (gm ...) and most
+  currents need a `.save` (`.save all @m1[gm]`). With the waves plugin's setting `saveAnnotated` the simulation
+  saves what the open schematic's texts show. A text whose value is missing is hidden.
+* **Blocks:** a block descended into shows the values of the copy it was reached through (U1 or U2).
+* The values are kept in the schematic file, so it opens annotated.
+
+From Lua: `waves.annotate(inst, {"gm", "v.D"})`, `waves.annotateAt{kind = "tran", x = 1e-3}`,
+`waves.followCursor(true)`, `waves.resetAnnotation()`; results from ngspice give
+`results:annotation(path, key, at)`. Texts of other kinds can use the same mechanism: `rigeda.formats.register`
+adds a namespace like `@` to the property texts.
+
 ### Switched capacitor circuits
 
 The switchcap plugin and library ([rigeda/switchcap](https://github.com/rigeda/switchcap)) analyse switched
@@ -567,7 +590,7 @@ The switchcap plugin has its own tests in its repository (`switchcap/rigeda/test
 1. Open a terminal in the `test` folder.
 2. Run `lua run.lua`. It takes about 10 seconds. Each group prints its name (`== netlister: hierarchy`); a check
    that fails prints `FAIL [group] what was checked (got ..., expected ...)` and the line in `run.lua`. The last
-   line is the count: `1265 passed, 0 failed`.
+   line is the count: `1322 passed, 0 failed`.
 3. Run `lua checkglobals.lua`: it should print `0 problem(s)`. (It uses the `luac` next to `lua`; give another as
    its argument.)
 4. Go back to the rigeda folder and run `luacheck src plugins tools test`: it should print `0 warnings / 0 errors`.

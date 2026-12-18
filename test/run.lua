@@ -3081,8 +3081,12 @@ test("back annotation: texts on the schematic",function()
 	local keys = {}
 	for _,c in ipairs(ch) do keys[c.key] = true end
 	check(keys.gm and keys.vth and keys["v.D"] and keys["i.S"],"the choices: device values and pins")
+	local lowest
+	for _,o in ipairs(m1:propertyTexts()) do lowest = math.min(lowest or o.y[1],o.y[1]) end
 	local made = assert(W.annotate(m1,{"gm","v.D","i.D"}))
 	eq(#made,3,"three texts")
+	check(made[1].y[1] < lowest and made[2].y[1] < made[1].y[1] and made[3].y[1] < made[2].y[1] and
+		made[2].x[1] == made[1].x[1],"in a column under the instance's texts, in order")
 	eq(textOf(m1,"gm=$(@gm)"),"","no results yet: hidden")
 	eq(textOf(m1,"V(D)=$(@v.D)"),"","hidden")
 	top:undoLast()

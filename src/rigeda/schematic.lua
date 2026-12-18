@@ -378,24 +378,28 @@ function Instance:updateTexts()
 end
 
 -- Where a new property text goes: under the instance's texts, or right of its shapes
+-- (y is up on the canvas: under is a smaller y. The texts keep the spacing of the instance's two lowest texts)
 local function newTextPlace(inst)
 	local cnvobj = inst.schematic.cnvobj
 	local gx,gy = cnvobj.grid.grid_x,cnvobj.grid.grid_y
-	local tx,ty
+	local texts = {}
 	local x2,y1
 	for _,o in ipairs(inst:shapes()) do
-		for k = 1,#o.x do
-			if o.shape == "TEXT" then
-				tx = tx or o.x[k]
-				ty = math.max(ty or o.y[k],o.y[k])
-			else
+		if o.shape == "TEXT" then
+			texts[#texts + 1] = {x = o.x[1],y = o.y[1]}
+		else
+			for k = 1,#o.x do
 				x2 = math.max(x2 or o.x[k],o.x[k])
 				y1 = math.min(y1 or o.y[k],o.y[k])
 			end
 		end
 	end
-	if tx then
-		return cnvobj:snap(tx,ty+2*gy)
+	if #texts > 0 then
+		table.sort(texts,function(a,b) return a.y < b.y end)
+		local low = texts[1]
+		local step = texts[2] and texts[2].y - low.y or 0
+		if step <= 0 or step > 6*gy then step = 2*gy end
+		return low.x,low.y - step		-- (not snapped: the column and the spacing of the texts it continues)
 	end
 	return cnvobj:snap((x2 or 0)+gx,y1 or 0)
 end
@@ -424,12 +428,17 @@ function Instance:addText(format,x,y)
 	if type(format) ~= "string" then
 		return nil,"addText needs a format"
 	end
+	local exact
 	if not x then
 		x,y = newTextPlace(self)
+		exact = true		-- (in the column of the instance's texts, which need not be on the grid)
 	end
 	local shapes = self:shapes()
 	return sch.undo:group(function()
+		local snap = cnvobj.grid.snapGrid
+		if exact then cnvobj.grid.snapGrid = false end
 		local o,msg = cnvobj:drawObj("TEXT",{{x = x,y = y}},{text = (expand(format,self)),format = format})
+		cnvobj.grid.snapGrid = snap
 		if not o then
 			return nil,msg
 		end
