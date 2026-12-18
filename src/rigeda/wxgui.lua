@@ -1864,8 +1864,10 @@ function build()
 		local list = R.jobs.running()
 		if #list == 0 then
 			if jobsShown then
-				frame:SetStatusWidths({-1,300,0})
+				-- the text first: a field of width 0 has a negative area on GTK, and setting its text then makes
+				-- GTK refresh an invalid rectangle (pixman logs "Invalid rectangle passed")
 				statusBar:SetStatusText("",2)
+				frame:SetStatusWidths({-1,300,0})
 				jobsShown = false
 			end
 			return

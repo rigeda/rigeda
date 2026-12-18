@@ -5,12 +5,10 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Stack
 
-1. **Linux GTK warning**: GTK logs "pixman_region32_init_rect: Invalid rectangle passed" once at start (a widget
-   drawn at a negative or zero size during the layout); harmless so far, find the widget.
-2. **Plots on the schematic**: a plot placed like a component, resizable, optionally attached to a net (by its wire)
+1. **Plots on the schematic**: a plot placed like a component, resizable, optionally attached to a net (by its wire)
    as a probe and redrawn after every simulation (Plan 20).
-3. **Calculator plugin**: post-processing of waveforms on the plot object (`plugins/waves/plot.lua`).
-4. **Hierarchy editor plugin**: per simulation setup and per instance (by the path of instance ids), which file of
+2. **Calculator plugin**: post-processing of waveforms on the plot object (`plugins/waves/plot.lua`).
+3. **Hierarchy editor plugin**: per simulation setup and per instance (by the path of instance ids), which file of
    a component details it; overrides the netlisters' traversal lists (Plan 21).
 
 ## For the user to try
@@ -27,6 +25,9 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
+* 2026-12-17: the GTK warning "pixman_region32_init_rect: Invalid rectangle passed": the status bar's jobs field
+  got its text after its width was set to 0 (a negative area on GTK) when the last background job ended; the text
+  is cleared first now (found with gdb in the Linux package).
 * 2026-12-17: the Linux package (`tools/linux`, README: Linux package): AppImage and tar.gz for x86_64 and
   aarch64, built in Docker (Ubuntu 22.04; Lua 5.3.6, wxWidgets 3.2.2.1 static in wx.so, Lanes 4, LuaSocket, lfs,
   luagnuplot); tested: the tests on Linux (1216, with ngspice) on both, the GUI in WSL (aarch64) and under Xvfb
