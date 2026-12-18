@@ -92,7 +92,7 @@ do
 	assert(files.writeFile(OUT.."/version.h",'#define VERSION_NUMS '..nums..'\n#define VERSION_TEXT "'..version..'"\n'))
 	run('set "PATH='..MINGW:gsub("/","\\")..';%PATH%" && cd /d "'..win..'" && windres -I "'..OUT..
 		'" rigeda.rc -O coff -o "'..obj..'" && gcc -O2 -s -Wall -mwindows '..
-		'-static-libgcc -I"'..LUA..'/inc" rigeda.c "'..obj..'" "'..LUA..'/lua53.dll" -o "'..APP..'/rigeda.exe"')
+		'-static-libgcc -I"'..LUA..'/inc" ../rigeda.c "'..obj..'" "'..LUA..'/lua53.dll" -o "'..APP..'/rigeda.exe"')
 	os.remove(obj)
 	os.remove(OUT.."/version.h")
 end

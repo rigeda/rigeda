@@ -1,0 +1,3 @@
+# shell scripts run on Linux (in Docker too): keep their line ends
+*.sh text eol=lf
+Dockerfile text eol=lf

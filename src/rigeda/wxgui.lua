@@ -1678,7 +1678,10 @@ local function buildToolbar()
 end
 
 function build()
-	wx.wxInitAllImageHandlers()
+	-- wxLua adds the image handlers when it loads; adding them again makes wxWidgets log each one as a duplicate
+	if not wx.wxImage.FindHandler("PNG file") then
+		wx.wxInitAllImageHandlers()
+	end
 	frame = setAppIcon(wx.wxFrame(wx.NULL,wx.wxID_ANY,"rigeda",wx.wxDefaultPosition,wx.wxSize(1200,800)))
 	makeTerminal()
 	buildMenus()

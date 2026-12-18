@@ -9,6 +9,12 @@ everything else in plugins. The design is in [doc/Plan.md](doc/Plan.md).
 needs admin rights) or only for you. Start it from the Start menu. Or unzip `rigeda-<version>-win32.zip` anywhere
 and run `rigeda.exe` in it. Both come with ngspice. (How they are made: [Windows package](#windows-package).)
 
+**On Linux** (x86_64 or aarch64), download `rigeda-<version>-<arch>.AppImage`, make it executable
+(`chmod +x rigeda-*.AppImage`) and run it. Or unpack `rigeda-<version>-linux-<arch>.tar.gz` anywhere and run `rigeda` in
+its folder. They need GTK 3 (any desktop has it). For simulation install ngspice (`sudo apt install ngspice`,
+`sudo dnf install ngspice` ...). Without FUSE (some containers and WSL), run the AppImage with
+`--appimage-extract-and-run`. (How they are made: [Linux package](#linux-package).)
+
 **From the source:**
 
 1. Install Lua 5.3 with wxLua, LuaTerminal, LuaLogging, lfs, tableUtils, submodsearcher and lua-gl on the package
@@ -553,7 +559,7 @@ From the Lua folder it takes (the lists are at the top of `package.lua`):
 `config.lua` (the shipped one, with `ngspice = "ngspice"`), `ngspice/`, `LICENSE`, `README.md` and
 `THIRD-PARTY.txt` (the licenses of what comes with it).
 
-**rigeda.exe** (`tools/windows/rigeda.c`, its icon and version in `rigeda.rc`) runs `src/main.lua` with Lua and the
+**rigeda.exe** (`tools/rigeda.c`, its icon and version in `rigeda.rc`) runs `src/main.lua` with Lua and the
 modules of its own folder only: it sets `package.path` and `package.cpath` to the package, `arg` as `lua.exe` would,
 and `RIGEDA_EXE`. It has no console: an error that stops rigeda shows in a message box. The Lua code stays as files,
 so help() has its comments, plugins and background jobs load modules as they do from the source, and the installed
@@ -562,6 +568,44 @@ rigeda can be changed like the source.
 **The installer** (`tools/windows/rigeda.iss`) asks whether to install for all users or only for the user, adds a
 Start menu entry (and a desktop one if chosen) and an uninstaller. An update replaces `src/` and `lua/` as a whole.
 The user's files are in `<home>/.rigeda` (the configuration, the log) and stay.
+
+## Linux package
+
+`tools/linux/package.sh` makes the AppImage and the tar.gz, with Docker. From rigeda's folder (on Linux, or in Git
+Bash on Windows with Docker Desktop):
+```
+bash tools/linux/package.sh [x86_64|aarch64]
+```
+It builds the image of `tools/linux/Dockerfile` (Ubuntu 22.04, so the package runs on its glibc and newer) and runs
+`tools/linux/build.sh` in it, which writes to `build/linux/<arch>/`: the folder `rigeda/`,
+`rigeda-<version>-<arch>.AppImage` and `rigeda-<version>-linux-<arch>.tar.gz`. The default architecture is x86_64;
+Docker emulates an architecture that is not the computer's (slower: the first x86_64 build on an ARM computer takes
+hours, wxWidgets most of it). What is downloaded and built is kept in the Docker volume `rigeda-linux-cache-<arch>`,
+so the next builds take minutes (`docker volume rm rigeda-linux-cache-<arch>` builds it all again). Like the Windows
+package, it checks that every module loads from the package alone, and lists what the package needs from the system.
+
+**What it needs:** Docker, the module repositories beside rigeda (lua-gl, LuaTerminal, logging, tableUtils,
+subModSearcher, bit, dkjson: `RIGEDA_REPOS`, default `..`) and luagnuplot's source (`RIGEDA_LUAGNUPLOT`, default
+`../../C_C++/luagnuplot`). The rest it downloads, the versions of the Windows package:
+
+| What | Version | Built as |
+|---|---|---|
+| Lua | 5.3.6 | `liblua53.so`: `rigeda` and every C module link to it (as `lua53.dll`) |
+| wxWidgets | 3.2.2.1 | static, GTK 3, without webview, media, secret store, richtext, OpenGL |
+| wxLua | pkulchenko/wxlua (the build log has the commit) | `wx.so` (stc, html, aui, adv, core, net, base): wxWidgets is in it |
+| LuaFileSystem | 1.8.0 | `lfs.so` |
+| Lanes | 4.0.0 | `lanes_core.so` and `lanes.lua`; g++ 13 (C++20), its C++ library static |
+| LuaSocket | 3.1.0 | `socket/core.so`, `mime/core.so` and its Lua files |
+| luagnuplot | the source given (it fetches gnuplot) | `libgnuplot.so` and `gnuplot.so` |
+| appimagetool | continuous | makes the AppImage |
+
+**The package** (`build/linux/<arch>/rigeda`, also the AppImage's contents): `rigeda` (`tools/rigeda.c`, the same
+program as `rigeda.exe`: it runs `src/main.lua` with the package's modules only), the `.so` files (each finds
+`liblua53.so` beside it: their RPATH is `$ORIGIN`), `lua/` (the module repositories as `lua/<repository>/src`;
+subModSearcher as `lua/submodsearcher/src/submodsearcher.lua`, the name `require` uses), `src/`, `plugins/`, `libs/`,
+`doc/tutorials/`, `config.lua`, `LICENSE`, `README.md` and `THIRD-PARTY.txt`. The AppImage adds `AppRun`, the desktop
+entry and the icon. **From the system** it needs GTK 3 and the libraries GTK uses, readline 8 and the C and C++
+libraries: what every desktop Linux has.
 
 ## Layout
 
@@ -579,7 +623,9 @@ test/                    tests, the test library, test projects (test/projects/R
 doc/Plan.md              the plan
 doc/Tasks.md             the task stack (what is next)
 doc/tutorials/           the tutorials' plugins (bom, xyce; the tutorials are on the website)
-tools/windows/           the Windows package: package.lua, rigeda.c (rigeda.exe), rigeda.rc, rigeda.iss
+tools/rigeda.c           the program of the packages (rigeda.exe, rigeda)
+tools/windows/           the Windows package: package.lua, rigeda.rc, rigeda.iss
+tools/linux/             the Linux package: package.sh, Dockerfile, build.sh, THIRD-PARTY.txt
 build/                   what the packages are made in (not in git)
 ```
 

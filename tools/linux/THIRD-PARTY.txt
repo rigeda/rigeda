@@ -1,0 +1,15 @@
+rigeda (MIT license, see LICENSE) comes with these libraries, each under its own license:
+
+Lua 5.3 (liblua53.so)        MIT                      https://www.lua.org
+wxLua and wxWidgets (wx.so)  wxWindows Library Licence https://github.com/pkulchenko/wxlua, https://www.wxwidgets.org
+                             (wxWidgets includes libjpeg, libpng, zlib and expat: their licenses are in its source)
+LuaFileSystem (lfs.so)       MIT                      https://github.com/lunarmodules/luafilesystem
+Lanes (lanes.lua, lanes_core.so)  MIT                 https://github.com/LuaLanes/lanes
+LuaSocket (socket, mime)     MIT                      https://github.com/lunarmodules/luasocket
+luagnuplot (gnuplot.so) and gnuplot (libgnuplot.so)  gnuplot license  http://www.gnuplot.info
+LuaLogging (lua/logging)     MIT                      https://github.com/lunarmodules/lualogging
+dkjson (lua/dkjson)          MIT                      http://dkolf.de/dkjson-lua/
+lua-gl, LuaTerminal, tableUtils, subModSearcher, bit   MIT   https://github.com/aryajur
+
+It uses the system's GTK 3 and C libraries. Simulation uses the system's ngspice (install it with the package
+manager, such as: sudo apt install ngspice).

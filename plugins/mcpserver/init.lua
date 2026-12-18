@@ -783,8 +783,10 @@ function P.start(port)
 	socket = socket or require("socket")
 	settings.port = tonumber(port) or tonumber(settings.port) or 8765
 	-- Not socket.bind: it sets SO_REUSEADDR, with which Windows lets a second program listen on a port in use (and the
-	-- first one keeps getting the connections). Without it a port in use is refused
+	-- first one keeps getting the connections). Without it a port in use is refused. On Linux and macOS SO_REUSEADDR
+	-- only lets it listen again while the connections of a rigeda that ended wait to close (TIME_WAIT): set it there
 	local s = socket.tcp()
+	if package.config:sub(1,1) ~= "\\" then s:setoption("reuseaddr",true) end
 	local okB,err = s:bind("127.0.0.1",settings.port)
 	if okB then okB,err = s:listen(8) end
 	if not okB then

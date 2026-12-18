@@ -97,7 +97,11 @@ test("files",function()
 	eq(files.norm("a\\b/./c/../d/"),"a/b/d","norm")
 	eq(files.norm("C:\\x\\..\\y"),"C:/y","norm drive")
 	eq(files.rel("C:/a/b/c","C:/a/d"),"../b/c","rel")
-	eq(files.rel("c:/A/b","C:/a"),"b","rel ignores case on Windows")
+	if package.config:sub(1,1) == "\\" then
+		eq(files.rel("c:/A/b","C:/a"),"b","rel ignores case on Windows")
+	else
+		eq(files.rel("/a/A/b","/a/a"),"../A/b","rel keeps case on Linux")
+	end
 	eq(files.rel("D:/a","C:/a"),nil,"rel across drives")
 	eq(files.abs("x/y","C:/base"),"C:/base/x/y","abs")
 	eq(files.join("C:/a","../b","c"),"C:/b/c","join")
