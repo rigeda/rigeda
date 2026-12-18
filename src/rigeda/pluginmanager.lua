@@ -7,6 +7,9 @@
 --                                 error, settings, folder
 --   add(path[, name])             add a plugin (a folder with init.lua or a .lua file) at the end of the list
 --   remove(name)
+--   rename(name, newName)         give it another name (the name it is found by: rigeda.plugins.get(newName)); a
+--                                 loaded plugin loads again under the new name. Refused while loaded plugins require
+--                                 it by its old name
 --   move(name, delta)             change its place in the list (the load order; requires still load first)
 --   setEnabled(name, on)
 --   setSettings(name, settings)   a table, or the Lua text of one
@@ -99,6 +102,40 @@ function remove(name)
 	end
 	table.remove(entries(),i)
 	return save()
+end
+
+function rename(name,newName)
+	local e = find(name)
+	if not e then
+		return nil,"No plugin "..tostring(name)
+	end
+	newName = type(newName) == "string" and newName:match("^%s*(.-)%s*$") or ""
+	if newName == "" then
+		return nil,"Type the plugin's new name"
+	end
+	if newName == name then
+		return true
+	end
+	if find(newName) then
+		return nil,"There is already a plugin named "..newName
+	end
+	local deps = R.plugins.loaded[name] and R.plugins.dependents(name) or {}
+	if #deps > 0 then
+		return nil,table.concat(deps,", ").." require "..name.." by that name"
+	end
+	e.name = newName
+	local ok,msg = save()
+	if not ok then
+		e.name = name
+		return nil,msg
+	end
+	R.plugins.errors[name] = nil
+	R.plugins.entries[name] = nil
+	if R.plugins.loaded[name] then
+		R.plugins.unload(name)
+		return R.plugins.loadOne(e,R.resolvePath)
+	end
+	return true
 end
 
 function move(name,delta)
@@ -293,11 +330,23 @@ function show(parent)
 	end
 	button("Add...","Add a plugin: its folder (with init.lua)",function()
 		local dlg = wx.wxDirDialog(frame,"Plugin folder (with init.lua)",R.config._DIR or "",wx.wxDD_DEFAULT_STYLE)
-		if dlg:ShowModal() == wx.wxID_OK then
-			local e,msg = add(dlg:GetPath())
-			result(e,msg,e and e.name)
-		end
+		local path = dlg:ShowModal() == wx.wxID_OK and dlg:GetPath()
 		dlg:Destroy()
+		if not path then return end
+		local name = wx.wxGetTextFromUser("The plugin's name (rigeda.plugins.get(name) finds it)","Add plugin",
+			R.files.name(path):gsub("%.lua$",""),frame)
+		if name == "" then return end
+		local e,msg = add(path,name:match("^%s*(.-)%s*$"))
+		result(e,msg,e and e.name)
+	end)
+	button("Rename...","Give the plugin another name",function()
+		local r = selected()
+		if not r then return end
+		local name = wx.wxGetTextFromUser("The plugin's new name (rigeda.plugins.get(name) finds it)",
+			"Rename "..r.name,r.name,frame)
+		if name == "" or name == r.name then return end
+		local ok,msg = rename(r.name,name)
+		result(ok,msg,ok and name:match("^%s*(.-)%s*$") or r.name)
 	end)
 	button("Remove","Remove the plugin from the list",function()
 		local r = selected()

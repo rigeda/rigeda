@@ -282,8 +282,10 @@ background; the call is answered when it ends.
 ### Add, change or reload a plugin
 
 1. Open Plugins > Plugin manager (also on the right bar).
-2. **Add** a plugin folder, or select a plugin to see its details.
-3. **Enable/Disable**, **Up/Down** (the load order), **Remove**.
+2. **Add** a plugin folder (it asks for the plugin's name; the folder's name is offered), or select a plugin to see
+   its details.
+3. **Enable/Disable**, **Up/Down** (the load order), **Remove**, **Rename** (the name `rigeda.plugins.get(name)`
+   finds it by; a loaded plugin loads again under it).
 4. **Settings**: edit them and apply; the plugin reloads with them.
 5. **Reload** reads a plugin's code again after you change it (the plugins that need it reload too). From the Lua
    terminal: `rigeda.plugins.reload(name)`.
@@ -448,7 +450,7 @@ The switchcap plugin has its own tests in its repository (`switchcap/rigeda/test
 1. Open a terminal in the `test` folder.
 2. Run `lua run.lua`. It takes about 10 seconds. Each group prints its name (`== netlister: hierarchy`); a check
    that fails prints `FAIL [group] what was checked (got ..., expected ...)` and the line in `run.lua`. The last
-   line is the count: `1184 passed, 0 failed`.
+   line is the count: `1195 passed, 0 failed`.
 3. Run `lua checkglobals.lua`: it should print `0 problem(s)`. (It uses the `luac` next to `lua`; give another as
    its argument.)
 4. Go back to the rigeda folder and run `luacheck src plugins tools test`: it should print `0 warnings / 0 errors`.
