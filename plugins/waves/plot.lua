@@ -19,6 +19,11 @@
 --   plot:toPixel(x, y, w, h), plot:fromPixel(px, py, w, h)   between data and a w x h drawing
 --   plot:script(w, h, theme)      the gnuplot commands (and the data blocks) of the plot
 --   plot:draw(dc, w, h, theme)    draws it (wx; gnuplot): theme = {background=, text=, grid=, cursor=} {r,g,b} each
+--   plot:commands(w, h, theme)    gnuplot's drawing commands of the plot at w x h (to keep and draw again)
+--   plot:drawCommands(dc, commands, w, h, theme[, x, y, clip])   draws them with the background and the cursors: at
+--                                 x,y of the dc (default 0,0), only inside clip = {x, y, w, h} (dc pixels) if given.
+--                                 The cost is that of the commands, not of the size: a plot far bigger than the dc
+--                                 (zoomed in on a schematic) draws only its part on the dc, sharp
 local M = {}
 
 local Plot = {}
@@ -446,27 +451,50 @@ end
 local CMD = {MOVE = 0,VECTOR = 1,TEXT = 2,COLOR = 3,LINEWIDTH = 4,LINETYPE = 5,POINT = 6,FILLBOX = 7,ANGLE = 9,
 	JUSTIFY = 10}
 
-local function render(dc,commands)
-	local gc = wx.wxGraphicsContext.Create(dc)
-	gc:SetAntialiasMode(wx.wxANTIALIAS_DEFAULT)
+-- Drawn with wxDC calls only, so that any DC takes it: a memory DC, a printer DC, or the wxGCDC the canvas paints
+-- with (wxLua makes no graphics context from a wxGCDC). The callers that want smooth lines give a wxGCDC (draw does)
+local function render(dc,commands,ox,oy,clip)
+	local floor = math.floor
+	-- the lines are cut to the runs that come near the clip (a plot zoomed far in has most of them off the DC)
+	local cx1,cy1,cx2,cy2
+	if clip then
+		cx1,cy1,cx2,cy2 = clip[1]-8,clip[2]-8,clip[1]+clip[3]+8,clip[2]+clip[4]+8
+	end
+	local function near(a,b)
+		return not ((a[1] < cx1 and b[1] < cx1) or (a[1] > cx2 and b[1] > cx2) or
+			(a[2] < cy1 and b[2] < cy1) or (a[2] > cy2 and b[2] > cy2))
+	end
+	local function X(v) return floor(v + ox + 0.5) end
+	local function Y(v) return floor(v + oy + 0.5) end
 	local colour = wx.wxColour(0,0,0)
 	local width,style = 1,wx.wxPENSTYLE_SOLID
 	local justify,angle = 0,0
-	local font = wx.wxFont(9,wx.wxFONTFAMILY_SWISS,wx.wxFONTSTYLE_NORMAL,wx.wxFONTWEIGHT_NORMAL)
+	dc:SetFont(wx.wxFont(9,wx.wxFONTFAMILY_SWISS,wx.wxFONTSTYLE_NORMAL,wx.wxFONTWEIGHT_NORMAL))
 	local pts = {}
 	local function colourOf(v)
 		return wx.wxColour((v >> 16) & 255,(v >> 8) & 255,v & 255)
 	end
 	local function flush()
 		if #pts > 1 then
-			local path = gc:CreatePath()
-			path:MoveToPoint(pts[1][1],pts[1][2])
-			for k = 2,#pts do path:AddLineToPoint(pts[k][1],pts[k][2]) end
 			local pen = wx.wxPen(colour,width,style)
 			pen:SetCap(wx.wxCAP_ROUND)
 			pen:SetJoin(wx.wxJOIN_ROUND)
-			gc:SetPen(pen)
-			gc:StrokePath(path)
+			dc:SetPen(pen)
+			if not clip then
+				dc:DrawLines(pts)
+			else
+				local run = {}
+				for k = 2,#pts do
+					if near(pts[k-1],pts[k]) then
+						if #run == 0 then run[1] = pts[k-1] end
+						run[#run + 1] = pts[k]
+					elseif #run > 0 then
+						dc:DrawLines(run)
+						run = {}
+					end
+				end
+				if #run > 1 then dc:DrawLines(run) end
+			end
 		end
 		pts = {}
 	end
@@ -474,23 +502,23 @@ local function render(dc,commands)
 		local t = c.type
 		if t == CMD.MOVE then
 			flush()
-			pts = {{c.x,c.y}}
+			pts = {{X(c.x),Y(c.y)}}
 		elseif t == CMD.VECTOR then
-			pts[#pts + 1] = {c.x,c.y}
+			pts[#pts + 1] = {X(c.x),Y(c.y)}
 		else
 			flush()
 			if t == CMD.TEXT and c.text then
-				gc:SetFont(font,colour)
-				local tw,th = gc:GetTextExtent(c.text)
+				dc:SetTextForeground(colour)
+				local tw,th = dc:GetTextExtent(c.text)
 				local dx = justify == 2 and -tw or justify == 1 and -tw/2 or 0
 				local dy = -th/2
 				local x,y = c.x,c.y
 				if angle ~= 0 then
 					local r = math.rad(angle)
 					x,y = x + dx*math.cos(r) + dy*math.sin(r),y - dx*math.sin(r) + dy*math.cos(r)
-					gc:DrawText(c.text,x,y,r)
+					dc:DrawRotatedText(c.text,X(x),Y(y),angle)
 				else
-					gc:DrawText(c.text,x + dx,y + dy)
+					dc:DrawText(c.text,X(x + dx),Y(y + dy))
 				end
 			elseif t == CMD.COLOR and c.color then
 				colour = colourOf(c.color)
@@ -501,14 +529,14 @@ local function render(dc,commands)
 				style = (lt == -1 or lt == 2) and wx.wxPENSTYLE_DOT or lt == 1 and wx.wxPENSTYLE_LONG_DASH or
 					lt == 3 and wx.wxPENSTYLE_SHORT_DASH or wx.wxPENSTYLE_SOLID
 			elseif t == CMD.POINT then
-				gc:SetPen(wx.wxPen(colour,1,wx.wxPENSTYLE_SOLID))
-				gc:SetBrush(wx.wxBrush(colour,wx.wxBRUSHSTYLE_SOLID))
-				gc:DrawEllipse(c.x - 2,c.y - 2,4,4)
+				dc:SetPen(wx.wxPen(colour,1,wx.wxPENSTYLE_SOLID))
+				dc:SetBrush(wx.wxBrush(colour,wx.wxBRUSHSTYLE_SOLID))
+				dc:DrawEllipse(X(c.x - 2),Y(c.y - 2),4,4)
 			elseif t == CMD.FILLBOX then
 				local fill = c.color and colourOf(c.color) or colour
-				gc:SetPen(wx.wxPen(fill,1,wx.wxPENSTYLE_SOLID))
-				gc:SetBrush(wx.wxBrush(fill,wx.wxBRUSHSTYLE_SOLID))
-				gc:DrawRectangle(c.x,c.y,c.x2,c.y2)
+				dc:SetPen(wx.wxPen(fill,1,wx.wxPENSTYLE_SOLID))
+				dc:SetBrush(wx.wxBrush(fill,wx.wxBRUSHSTYLE_SOLID))
+				dc:DrawRectangle(X(c.x),Y(c.y),floor(c.x2 + 0.5),floor(c.y2 + 0.5))
 			elseif t == CMD.JUSTIFY then
 				justify = c.x
 			elseif t == CMD.ANGLE then
@@ -517,37 +545,56 @@ local function render(dc,commands)
 		end
 	end
 	flush()
-	gc:delete()
 end
 
 local gnuplot
-function Plot:draw(dc,w,h,theme)
-	theme = theme or {}
+function Plot:commands(w,h,theme)
 	gnuplot = gnuplot or require("gnuplot")
 	if not gnuplot.is_initialized() then gnuplot.init() end
-	local bg = theme.background or {255,255,255}
-	dc:SetBackground(wx.wxBrush(wx.wxColour(bg[1],bg[2],bg[3]),wx.wxBRUSHSTYLE_SOLID))
-	dc:Clear()
-	local cmds,blocks = self:script(w,h,theme)
+	local cmds,blocks = self:script(w,h,theme or {})
 	for name,text in pairs(blocks) do gnuplot.set_datablock(name,text) end
 	for _,c in ipairs(cmds) do gnuplot.cmd(c) end
 	local res = gnuplot.get_commands()
-	if res and res.commands then render(dc,res.commands) end
+	return res and res.commands or {}
+end
+
+function Plot:drawCommands(dc,commands,w,h,theme,x,y,clip)
+	theme = theme or {}
+	x,y = x or 0,y or 0
+	if clip then dc:SetClippingRegion(clip[1],clip[2],clip[3],clip[4]) end
+	local bg = theme.background or {255,255,255}
+	local bgc = wx.wxColour(bg[1],bg[2],bg[3])
+	dc:SetPen(wx.wxPen(bgc,1,wx.wxPENSTYLE_SOLID))
+	dc:SetBrush(wx.wxBrush(bgc,wx.wxBRUSHSTYLE_SOLID))
+	dc:DrawRectangle(x,y,w,h)
+	render(dc,commands,x,y,clip)
 	-- the cursors over the plot
 	local cc = theme.cursor or {242,177,52}
-	local gc = wx.wxGraphicsContext.Create(dc)
+	local ccol = wx.wxColour(cc[1],cc[2],cc[3])
 	for n = 1,2 do
-		local x = self.cursors[n]
-		if x then
-			local px = self:toPixel(x,0,w,h)
-			gc:SetPen(wx.wxPen(wx.wxColour(cc[1],cc[2],cc[3]),2,n == 1 and wx.wxPENSTYLE_SOLID or wx.wxPENSTYLE_SHORT_DASH))
-			gc:StrokeLine(px,h*(1 - MARGIN.top),px,h*(1 - MARGIN.bottom))
-			gc:SetFont(wx.wxFont(9,wx.wxFONTFAMILY_SWISS,wx.wxFONTSTYLE_NORMAL,wx.wxFONTWEIGHT_BOLD),
-				wx.wxColour(cc[1],cc[2],cc[3]))
-			gc:DrawText(tostring(n),px + 4,h*(1 - MARGIN.top) + 2)
+		local cx = self.cursors[n]
+		if cx then
+			local px = math.floor(self:toPixel(cx,0,w,h) + x + 0.5)
+			dc:SetPen(wx.wxPen(ccol,2,n == 1 and wx.wxPENSTYLE_SOLID or wx.wxPENSTYLE_SHORT_DASH))
+			dc:DrawLine(px,math.floor(y + h*(1 - MARGIN.top)),px,math.floor(y + h*(1 - MARGIN.bottom)))
+			dc:SetFont(wx.wxFont(9,wx.wxFONTFAMILY_SWISS,wx.wxFONTSTYLE_NORMAL,wx.wxFONTWEIGHT_BOLD))
+			dc:SetTextForeground(ccol)
+			dc:DrawText(tostring(n),px + 4,math.floor(y + h*(1 - MARGIN.top) + 2))
 		end
 	end
-	gc:delete()
+	if clip then dc:DestroyClippingRegion() end
+end
+
+-- (on a wxGCDC over the DC for smooth lines, when the DC is one wxGCDC takes)
+function Plot:draw(dc,w,h,theme)
+	theme = theme or {}
+	local bg = theme.background or {255,255,255}
+	dc:SetBackground(wx.wxBrush(wx.wxColour(bg[1],bg[2],bg[3]),wx.wxBRUSHSTYLE_SOLID))
+	dc:Clear()
+	local ok,gdc = pcall(wx.wxGCDC,dc)
+	if not ok then gdc = nil end
+	self:drawCommands(gdc or dc,self:commands(w,h,theme),w,h,theme)
+	if gdc then gdc:delete() end
 end
 
 M.MARGIN = MARGIN

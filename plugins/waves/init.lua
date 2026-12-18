@@ -387,7 +387,8 @@ end
 function P.unload()
 	if viewerObj then viewerObj.close() end
 	local sch = R and R.schematic()
-	if sch and sch.cnvobj and sch.cnvobj.options then sch.cnvobj.options.imageSource = nil end
+	if sch and sch.cnvobj and sch.cnvobj.options then sch.cnvobj.options.imageDraw = nil end
+	if Sheet then Sheet.stopSettling() end
 	headless = nil
 	if R and R.waves == P then R.waves = nil end
 end

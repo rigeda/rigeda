@@ -634,7 +634,9 @@ The stack, in order. Each is a plugin; the core gains nothing it does not need.
     wire's net name at each run (automatic names change);
     **Done (Dec 2026, decided with the user):** a plot on the schematic is a lua-gl **IMAGE** object (a new lua-gl
     shape: a rectangle with a picture) with `data.plot`, drawn by the canvas from the last results at the size it is
-    drawn (`cnvobj.options.imageSource`), not a wxPanel over the canvas: a child window would not print, would lag
+    drawn: luagnuplot's drawing commands drawn on the canvas, clipped to the view, so zooming in costs no more than
+    zooming out (`cnvobj.options.imageDraw`; while its size changes the last commands are drawn stretched until it
+    settles), not a wxPanel over the canvas: a child window would not print, would lag
     behind zoom and pan, and would take the mouse from selecting and moving. A picture of the last results is kept in
     the object (base64 PNG) and saved. A probe keeps its point in `data.anchor`; the editor moves anchored objects
     with their wire, as it moves labels. A selected plot is resized by its handles, as any shape (lua-gl resizeObj);

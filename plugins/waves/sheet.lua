@@ -6,10 +6,12 @@
 -- dragged, editor.lua), and its signal is the net there at each simulation (automatic names change: the probe keeps
 -- the point, not the name).
 --
--- Each schematic's canvas draws its plots from the last results at the size they are drawn (imageSource: sharp at any
--- zoom, printed at the printer's resolution). After each simulation the picture of each plot is also kept in the
--- object (obj.image, PNG): the schematic shows it when it is opened again, before the next simulation. Moving,
--- turning, copying, deleting and undoing are lua-gl's, as for any shape.
+-- Each schematic's canvas draws its plots from the last results at the size they are drawn: luagnuplot's drawing
+-- commands drawn on the canvas, only the part in view (imageDraw: sharp at any zoom, as fast zoomed in as out,
+-- printed at the printer's resolution; the commands are kept until the size or the results change). After each
+-- simulation the picture of each plot is also kept in the object (obj.image, PNG): the schematic shows it when it is
+-- opened again, before the next simulation. Moving, turning, copying, deleting and undoing are lua-gl's, as for any
+-- shape.
 --
 -- Made by init.lua with env = {R =, Plot =, results = function() <the last results> end, theme = function() end,
 -- show = function(signals, kind) <the viewer with these signals> end}; returns the module (functions below).
@@ -81,34 +83,102 @@ local function bitmapOf(obj,sch,res,w,h)
 	return bmp
 end
 
--- What changes a plot's picture: the results, the size, its spec, the schematic (a probe's net)
-local cache = setmetatable({},{__mode = "k"})	-- obj -> {key =, bmp =}
-local function keyOf(obj,sch,res,w,h)
+-- What changes a plot's picture (besides its size): the results, its spec, the schematic (a probe's net)
+local function contentOf(obj,sch,res)
 	local spec = obj.data.plot
 	local u = sch.undo
-	return table.concat({tostring(res),w,h,table.concat(spec.signals or {},","),tostring(spec.kind),tostring(spec.title),
+	return table.concat({tostring(res),table.concat(spec.signals or {},","),tostring(spec.kind),tostring(spec.title),
 		tostring(spec.probe),u and (#u.undoStack..":"..#u.redoStack) or ""},"|")
 end
 
--- The picture of a plot at w x h pixels (the canvas's imageSource), or nil before the first results (the canvas then
--- draws the picture kept in the object)
-function S.render(obj,sch,w,h)
+-- gnuplot's commands of a plot at w x h stretched to sw x sh (a quick stand-in while the size changes)
+local function stretched(commands,w,h,sw,sh)
+	local fx,fy = sw/w,sh/h
+	local out = {}
+	for i,c in ipairs(commands) do
+		if c.x and (c.type == 0 or c.type == 1 or c.type == 2 or c.type == 6 or c.type == 7) then
+			local n = {}
+			for k,v in pairs(c) do n[k] = v end
+			n.x,n.y = c.x*fx,c.y*fy
+			if c.type == 7 then n.x2,n.y2 = c.x2*fx,c.y2*fy end
+			out[i] = n
+		else
+			out[i] = c
+		end
+	end
+	return out
+end
+
+-- While a plot's size changes (resizing it, zooming) gnuplot would run for every new size: its last commands are
+-- drawn stretched instead, and gnuplot runs once the size has stayed SETTLE milliseconds (the canvas is redrawn then)
+S.SETTLE = 300
+local settleTimer,settleOwner
+local pending,settled = {},setmetatable({},{__mode = "k"})
+local function settleLater(obj,sch)
+	pending[obj] = sch
+	if not settleTimer then
+		settleOwner = wx.wxEvtHandler()
+		settleTimer = wx.wxTimer(settleOwner)
+		settleOwner:Connect(wx.wxEVT_TIMER,function()
+			local canvases = {}
+			for o,s in pairs(pending) do
+				settled[o] = true
+				canvases[s] = true
+			end
+			pending = {}
+			for s in pairs(canvases) do
+				if s.cnvobj then pcall(s.cnvobj.refresh,s.cnvobj) end
+			end
+		end)
+	end
+	settleTimer:StartOnce(S.SETTLE)
+end
+function S.stopSettling()
+	if settleTimer then settleTimer:Stop() end
+	pending = {}
+end
+
+-- Draw a plot on a DC at x,y, w x h pixels, only inside clip ({x,y,w,h}) (the canvas's imageDraw). false before the
+-- first results (the canvas then draws the picture kept in the object). exact (a print): gnuplot runs for its size
+local drawCache = setmetatable({},{__mode = "k"})	-- obj -> {content =, w =, h =, plot =, commands =}
+function S.draw(obj,sch,dc,x,y,w,h,clip,exact)
 	local res = env.results()
-	if not res or not wx then return nil end
-	local key = keyOf(obj,sch,res,w,h)
-	local c = cache[obj]
-	if c and c.key == key then return c.bmp end
-	local bmp = bitmapOf(obj,sch,res,w,h)
-	cache[obj] = {key = key,bmp = bmp}
-	return bmp
+	if not res or not wx then return false end
+	local ok,err = pcall(function()
+		local content = contentOf(obj,sch,res)
+		local c = drawCache[obj]
+		local theme = env.theme()
+		if exact and not (c and c.content == content and c.w == w and c.h == h) then
+			local p = plotOf(obj,sch,res)
+			p:drawCommands(dc,p:commands(w,h,theme),w,h,theme,x,y,clip)
+			return
+		end
+		if c and c.content == content and (c.w ~= w or c.h ~= h) and not settled[obj] and S.SETTLE > 0 then
+			c.plot:drawCommands(dc,stretched(c.commands,c.w,c.h,w,h),w,h,theme,x,y,clip)
+			settleLater(obj,sch)
+			return
+		end
+		if not c or c.content ~= content or c.w ~= w or c.h ~= h then
+			local p = plotOf(obj,sch,res)
+			c = {content = content,w = w,h = h,plot = p,commands = p:commands(w,h,theme)}
+			drawCache[obj] = c
+		end
+		settled[obj] = nil
+		c.plot:drawCommands(dc,c.commands,w,h,theme,x,y,clip)
+	end)
+	if not ok then
+		R.report("warning","A plot on the schematic: "..tostring(err))
+		return false
+	end
+	return true
 end
 
 -- Give a schematic's canvas the plots' pictures
 function S.attach(sch)
 	if not sch or not sch.cnvobj then return end
 	sch.cnvobj.options = sch.cnvobj.options or {}
-	sch.cnvobj.options.imageSource = function(_,obj,w,h)
-		if isPlot(obj) then return S.render(obj,sch,w,h) end
+	sch.cnvobj.options.imageDraw = function(_,obj,dc,x,y,w,h,clip,exact)
+		if isPlot(obj) then return S.draw(obj,sch,dc,x,y,w,h,clip,exact) end
 	end
 end
 
