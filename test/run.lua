@@ -2622,6 +2622,17 @@ test("mcp server",function()
 	eq((http(ping,"wrong")),401,"HTTP: a wrong token, refused")
 	eq((http(ping,TOKEN,"/other")),404,"HTTP: another path")
 	eq((http(json.encode({jsonrpc = "2.0",method = "notifications/initialized"}),TOKEN)),202,"HTTP: a notification")
+	-- a request whose work runs the event loop (a dialog): the timer's poll comes again while it is served
+	_G.MCPTEST = M
+	local calls0 = #M.log
+	local runAgain = json.encode({jsonrpc = "2.0",id = 8,method = "tools/call",params = {name = "run_lua",
+		arguments = {code = "MCPTEST.poll() MCPTEST.poll() return 'served once'"}}})
+	code,body = http(runAgain,ADMIN)
+	_G.MCPTEST = nil
+	eq(code,200,"HTTP: answered")
+	local rr = json.decode(body or "{}")
+	eq(rr.result and rr.result.content[1].text,"served once","HTTP: a poll while a request is served does not serve it again")
+	eq(#M.log - calls0,1,"one call logged")
 	-- a second server on the same port is refused (Windows would share it with SO_REUSEADDR)
 	local M2 = dofile("../plugins/mcpserver/init.lua")
 	M2.noAutoStart = true

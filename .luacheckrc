@@ -9,8 +9,9 @@ exclude_files = {"test/out/**", "test/libs/**", "libs/**"}
 
 files["src/rigeda.lua"] = {allow_defined_top = true, module = true, globals = {"_ENV", "_VERSION"}}
 files["src/rigeda/"] = {allow_defined_top = true, module = true, globals = {"_ENV"}, read_globals = {"wx"}}
--- The application: rigeda and logger are globals on purpose (the Lua terminal uses them)
-files["src/main.lua"] = {globals = {"rigeda", "logger"}, read_globals = {"wx"}}
+-- The application: rigeda and logger are globals on purpose (the Lua terminal uses them); RIGEDA_EXE is set by
+-- rigeda.exe (the installed rigeda, tools/windows/rigeda.c)
+files["src/main.lua"] = {globals = {"rigeda", "logger"}, read_globals = {"wx", "RIGEDA_EXE"}}
 -- Plugins run in an environment of their own that reads the globals
 files["plugins/"] = {read_globals = {"wx"}}
 files["tools/"] = {read_globals = {"wx"}}

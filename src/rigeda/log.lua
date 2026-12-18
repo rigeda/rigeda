@@ -2,7 +2,7 @@
 -- memory for the log panel; rigeda's own lines also go to the log file (rigeda.log). No GUI here.
 --
 --   log.open(filename)        the log file (appended to, each line written at once): returns the LuaLogging
---                             logger that writes to it and to this log, or nil,msg
+--                             logger that writes to it and to this log, or nil,msg. log.file is its name
 --   log.logger()              that logger (nil before open)
 --   log.fileLogger()          a logger to the file only, at INFO whatever the level (for lua-gl: its lines are not
 --                             in the log panel)
@@ -116,6 +116,7 @@ function open(filename)
 	local msg
 	fileHandle,msg = io.open(filename,"a")
 	if not fileHandle then return nil,msg end
+	M.file = filename
 	fileLogger = true
 	logger = logging.new(function(_,level,message)
 		local name = levelName(level) or "ERROR"

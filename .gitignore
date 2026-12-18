@@ -2,3 +2,5 @@ test/out/
 *.log
 # simulation files (the ngspice plugin writes them next to each schematic)
 sim/
+# packages (tools/windows/package.lua)
+build/

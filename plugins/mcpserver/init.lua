@@ -724,8 +724,8 @@ local function serve(sock,req)
 end
 
 -- Accept new connections and serve the complete requests (the timer calls it; tests call it directly)
-function P.poll()
-	if not server then return end
+local polling		-- a request is being served now
+local function pollOnce()
 	while true do
 		local c = server:accept()
 		if not c then break end
@@ -750,6 +750,18 @@ function P.poll()
 			table.remove(clients,i)
 		end
 	end
+end
+
+-- Look at the socket: take new connections, read them and serve the requests that are complete (the timer calls it).
+-- Not again while a request is served: a dialog the request opens (asking whether to trust a library's code, say)
+-- runs the event loop, whose timer would serve the same request again, and again, a dialog each time. The other
+-- requests wait until it is served
+function P.poll()
+	if not server or polling then return end
+	polling = true
+	local ok,err = pcall(pollOnce)
+	polling = false
+	if not ok then error(err,0) end
 end
 
 function P.running()

@@ -4,7 +4,9 @@
 -- simulationDone(sch, results). The files go to the schematic's folder: sim/<name>.cir, .raw and .log. ngspice's
 -- errors and warnings (it ends without an error code even then) are reported from its log.
 --
--- Settings: ngspice = the ngspice_con program, or its folder (default: ngspice_con found on the PATH).
+-- Settings: ngspice = the ngspice_con program, or its folder (default: ngspice_con found on the PATH). A relative path
+-- is relative to the configuration's folder, else to rigeda's folder (the installed rigeda's config.lua has
+-- ngspice = "ngspice": the ngspice that comes with it).
 --
 -- Results: {deck=, raw=, log=, problems = {...}, plots = {plot, ...}} and results:plot([kind]) (the last plot, or the
 -- last of a kind: "tran", "ac", "dc", "op", "noise"). A plot: {title=, name=, kind=, complex=, points=,
@@ -174,6 +176,7 @@ end
 function P.program()
 	local p = settings.ngspice
 	if type(p) == "string" and p ~= "" then
+		p = R.resolvePath(p)
 		if R.files.isFile(p) then return p end
 		for _,n in ipairs{"ngspice_con.exe","ngspice_con","bin/ngspice_con.exe","bin/ngspice_con","ngspice"} do
 			local f = R.files.join(p,n)

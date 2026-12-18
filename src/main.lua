@@ -16,8 +16,21 @@ require("wx")	-- before lua-gl so that lua-gl uses its wx backend
 rigeda = require("rigeda")
 local files = rigeda.files
 
--- Log file next to the program (rigeda.log: also kept in memory for the log panel)
-logger = assert(rigeda.log.open("rigeda.log"))
+-- The log file, rigeda.log (also kept in memory for the log panel): in the folder rigeda is started from; when
+-- rigeda runs as the installed program (rigeda.exe sets RIGEDA_EXE), or that folder cannot be written, in
+-- <home>/.rigeda
+local function homeLog()
+	local home = os.getenv("USERPROFILE") or os.getenv("HOME")
+	if not home then return nil end
+	files.mkdirs(files.join(home,".rigeda"))
+	return rigeda.log.open(files.join(home,".rigeda/rigeda.log"))
+end
+if RIGEDA_EXE then
+	logger = homeLog() or rigeda.log.open("rigeda.log")
+else
+	logger = rigeda.log.open("rigeda.log") or homeLog()
+end
+logger = assert(logger,"rigeda cannot write its log file rigeda.log")
 logger:info("===== rigeda started =====")
 rigeda.logger = logger
 

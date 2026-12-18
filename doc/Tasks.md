@@ -5,14 +5,11 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Stack
 
-1. **Windows package**: many2one bundles the Lua, srlua makes the exe (with the app icon), Inno Setup the
-   installer. rigeda needs a rule for its application folder when it runs bundled. Ship Lanes (`lanes.lua`,
-   `lanes_core.dll`).
-2. **Linux package**.
-3. **Plots on the schematic**: a plot placed like a component, resizable, optionally attached to a net (by its wire)
+1. **Linux package**.
+2. **Plots on the schematic**: a plot placed like a component, resizable, optionally attached to a net (by its wire)
    as a probe and redrawn after every simulation (Plan 20).
-4. **Calculator plugin**: post-processing of waveforms on the plot object (`plugins/waves/plot.lua`).
-5. **Hierarchy editor plugin**: per simulation setup and per instance (by the path of instance ids), which file of
+3. **Calculator plugin**: post-processing of waveforms on the plot object (`plugins/waves/plot.lua`).
+4. **Hierarchy editor plugin**: per simulation setup and per instance (by the path of instance ids), which file of
    a component details it; overrides the netlisters' traversal lists (Plan 21).
 
 ## For the user to try
@@ -29,6 +26,12 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
+* 2026-12-17: the Windows package (`tools/windows`, README: Windows package): rigeda.exe (a launcher with the
+  icon) runs the Lua code as files, so help(), plugins and background jobs work as from the source (not many2one:
+  it takes away the comments help() reads, and Lanes threads load modules from files); Inno Setup installer (all
+  users or only the user) and a portable zip, with ngspice; every module checked to load from the package alone.
+  The installed rigeda writes rigeda.log in `<home>/.rigeda`. Found with it: the MCP server served a request again
+  while a dialog it opened was up (fixed, tested).
 * 2026-12-17: two tutorials on the website (Tutorials, written in its wiki): Your first plugin (bom, a bill of
   materials) and Add a simulator (xyce); their plugins (`doc/tutorials`) are tested, with Xyce 7.10 (XYCE=<program>)
   or a stand-in. The ngspice plugin's raw reader takes Xyce's text raw files. The plugin manager names a plugin when adding and renames one.

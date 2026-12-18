@@ -5,6 +5,12 @@ everything else in plugins. The design is in [doc/Plan.md](doc/Plan.md).
 
 ## Run rigeda
 
+**On Windows**, install it: run `rigeda-<version>-setup.exe` and choose to install it for all users (Program Files,
+needs admin rights) or only for you. Start it from the Start menu. Or unzip `rigeda-<version>-win32.zip` anywhere
+and run `rigeda.exe` in it. Both come with ngspice. (How they are made: [Windows package](#windows-package).)
+
+**From the source:**
+
 1. Install Lua 5.3 with wxLua, LuaTerminal, LuaLogging, lfs, tableUtils, submodsearcher and lua-gl on the package
    path (folders beside this one). For background simulations add Lanes (`lanes.lua` and `lanes_core`).
 2. Start it:
@@ -14,7 +20,9 @@ everything else in plugins. The design is in [doc/Plan.md](doc/Plan.md).
 3. A splash screen shows the version and what is loading. It closes when the main window is up (or on a click).
 
 The version is `major.year.month.day.build` (`1.2026.12.16.01`). The log, `rigeda.log`, is written in the folder
-rigeda is started from; the log panel under the drawing shows it (see [The log](#the-log)).
+rigeda is started from; the installed rigeda (`rigeda.exe`) writes it in `<home>/.rigeda`, and so does rigeda when it
+cannot write in that folder. `rigeda.log.file` is its name, and the log panel under the drawing shows it (see
+[The log](#the-log)).
 
 ### The configuration
 
@@ -219,8 +227,9 @@ overwrites your changes.
 
 ### ngspice
 
-1. Install ngspice. If `ngspice_con` is not on the PATH: Plugins > Plugin manager > ngspice > Settings, and set
-   `ngspice` to the program (or its folder).
+1. The installed rigeda comes with ngspice. From the source: install ngspice; if `ngspice_con` is not on the PATH,
+   Plugins > Plugin manager > ngspice > Settings, and set `ngspice` to the program (or its folder). A relative path is
+   relative to the configuration's folder, else to rigeda's folder.
 2. Place a **SPICE** part (basic library) and set its TEXT to an analysis, such as `.tran 10u 3m` or
    `.ac dec 20 1 1meg`.
 3. Press F9 (Tools > Simulate). The simulation runs in the background: the status bar shows it, and
@@ -459,7 +468,7 @@ The switchcap plugin has its own tests in its repository (`switchcap/rigeda/test
 1. Open a terminal in the `test` folder.
 2. Run `lua run.lua`. It takes about 10 seconds. Each group prints its name (`== netlister: hierarchy`); a check
    that fails prints `FAIL [group] what was checked (got ..., expected ...)` and the line in `run.lua`. The last
-   line is the count: `1213 passed, 0 failed`.
+   line is the count: `1216 passed, 0 failed`.
 3. Run `lua checkglobals.lua`: it should print `0 problem(s)`. (It uses the `luac` next to `lua`; give another as
    its argument.)
 4. Go back to the rigeda folder and run `luacheck src plugins tools test`: it should print `0 warnings / 0 errors`.
@@ -507,6 +516,53 @@ What they need:
    (The test library `basic` is bare: its parts get no `R?` reference; `std` is the real basic library.)
 5. Run `lua run.lua`, then `luacheck` as above.
 
+## Windows package
+
+`tools/windows/package.lua` makes the installer and the portable zip. From rigeda's folder, with the Lua 5.3 that
+runs rigeda:
+```
+lua tools/windows/package.lua
+```
+It writes to `build/windows/` (git ignores it): the folder `rigeda/` (the package as it is installed),
+`rigeda-<version>-win32.zip` and `rigeda-<version>-setup.exe`. It checks that every module rigeda needs loads from
+the package alone (a Lua run with only the package's DLLs). The version is rigeda's `_VERSION`.
+
+**What it needs.** Where each is (the defaults are this computer's) can be set with the environment variable named.
+
+| Needed | What for | Variable |
+|---|---|---|
+| Lua 5.3, 32 bit, with the modules below (`lua53.dll`, its headers in `inc/`) | rigeda runs on it | `RIGEDA_LUA` (default `../__Lua/Lua53`) |
+| MinGW 32 bit (`gcc`, `windres`) | builds `rigeda.exe` | `RIGEDA_MINGW` |
+| Inno Setup 7 (`ISCC.exe`) | builds the installer | `RIGEDA_ISCC` |
+| 7-Zip (`7z.exe`) | the zip | `RIGEDA_7ZIP` |
+| ngspice for Windows (`bin/ngspice_con.exe`) | goes in the package (`ngspice/`) | `RIGEDA_NGSPICE` |
+| The module repositories beside rigeda: lua-gl, LuaTerminal, logging (LuaLogging), tableUtils, subModSearcher, bit, dkjson | their `src` folders go in the package | `RIGEDA_REPOS` (default `..`) |
+
+From the Lua folder it takes (the lists are at the top of `package.lua`):
+
+* C modules: `wx.dll` (wxLua, the GUI), `lfs.dll` (LuaFileSystem), `lanes_core.dll` and `lanes.lua` (Lanes, background
+  Lua jobs), `gnuplot.dll` and `libgnuplot.dll` (luagnuplot: the waveform plots), `socket/core.dll`, `mime/core.dll`
+  and `socket.lua`, `socket/*.lua`, `mime.lua`, `ltn12.lua` (LuaSocket: the MCP server);
+* the DLLs those load (found with `objdump -p`, recursively): the MinGW runtime (`libgcc_s_dw2-1`, `libstdc++-6`,
+  `libwinpthread-1`) and gnuplot's: libgd, fontconfig, freetype, harfbuzz, graphite2, glib, libintl, libiconv, pcre2,
+  expat, brotli, bzip2, zlib, libpng, libjpeg, libtiff, libwebp, sharpyuv, Lerc, libdeflate, jbig, liblzma, zstd,
+  readline, termcap. A new DLL in a module means a new line in `DLLS`; the check finds a missing one.
+
+**The package** (`build/windows/rigeda`): `rigeda.exe`, the DLLs, `lua/` (the modules: a repository's `src` as
+`lua/<repository>/src`, the layout subModSearcher expects), `src/`, `plugins/`, `libs/`, `doc/tutorials/`,
+`config.lua` (the shipped one, with `ngspice = "ngspice"`), `ngspice/`, `LICENSE`, `README.md` and
+`THIRD-PARTY.txt` (the licenses of what comes with it).
+
+**rigeda.exe** (`tools/windows/rigeda.c`, its icon and version in `rigeda.rc`) runs `src/main.lua` with Lua and the
+modules of its own folder only: it sets `package.path` and `package.cpath` to the package, `arg` as `lua.exe` would,
+and `RIGEDA_EXE`. It has no console: an error that stops rigeda shows in a message box. The Lua code stays as files,
+so help() has its comments, plugins and background jobs load modules as they do from the source, and the installed
+rigeda can be changed like the source.
+
+**The installer** (`tools/windows/rigeda.iss`) asks whether to install for all users or only for the user, adds a
+Start menu entry (and a desktop one if chosen) and an uninstaller. An update replaces `src/` and `lua/` as a whole.
+The user's files are in `<home>/.rigeda` (the configuration, the log) and stay.
+
 ## Layout
 
 ```
@@ -523,6 +579,8 @@ test/                    tests, the test library, test projects (test/projects/R
 doc/Plan.md              the plan
 doc/Tasks.md             the task stack (what is next)
 doc/tutorials/           the tutorials' plugins (bom, xyce; the tutorials are on the website)
+tools/windows/           the Windows package: package.lua, rigeda.c (rigeda.exe), rigeda.rc, rigeda.iss
+build/                   what the packages are made in (not in git)
 ```
 
 ## License

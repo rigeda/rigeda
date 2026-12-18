@@ -1,0 +1,30 @@
+// rigeda.exe's resources: the application icon (made by tools/appicon.lua) and the version (package.lua writes
+// version.h: VERSION_NUMS, such as 1,2026,1216,1, and VERSION_TEXT, such as "1.2026.12.16.01")
+#include <winver.h>
+#include "version.h"
+1 ICON "../../src/rigeda/images/appicon.ico"
+
+1 VERSIONINFO
+FILEVERSION VERSION_NUMS
+PRODUCTVERSION VERSION_NUMS
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+	BLOCK "StringFileInfo"
+	BEGIN
+		BLOCK "040904B0"
+		BEGIN
+			VALUE "CompanyName", "rigeda"
+			VALUE "FileDescription", "rigeda schematic editor"
+			VALUE "FileVersion", VERSION_TEXT
+			VALUE "ProductName", "rigeda"
+			VALUE "ProductVersion", VERSION_TEXT
+			VALUE "OriginalFilename", "rigeda.exe"
+			VALUE "LegalCopyright", "MIT license"
+		END
+	END
+	BLOCK "VarFileInfo"
+	BEGIN
+		VALUE "Translation", 0x409, 1200
+	END
+END
