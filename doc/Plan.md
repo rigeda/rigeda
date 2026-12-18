@@ -685,3 +685,35 @@ The stack, in order. Each is a plugin; the core gains nothing it does not need.
   references), which file details an instance; it overrides the traversal list. Its setups are saved in the project.
 * Matching views (a symbol's pins and the schematic's ports, a model's pin order) are checked by the netlisters or an
   error checking plugin, not by the core.
+
+## 22. Back annotation (Dec 2026, decided with the user)
+
+Results shown as text on the schematic: device values (a MOS's gm, vth, vdsat ...), pin voltages and currents. The
+plots on the schematic (20) are the other form of back annotation.
+
+* **Format texts with namespaces** (core): `expand()` asks resolvers registered by plugins for a prefix
+  (`R.formats.register("@", function(inst, key, opts) ... end)`); `$(@gm)` is a result, `$(W)` stays a property.
+  Values are never written into the properties. Numbers in engineering notation with the unit, or `$(@gm|%.3g)`.
+  A text whose result values are missing (not simulated, not saved) is not shown at all; values older than the last
+  change of the schematic are drawn dimmed.
+* **Device values from the results** (each simulator plugin): `results:device(path, param, at)` with the instance
+  path through the hierarchy and `at = {kind = "op"} | {kind = "tran", x = t} | {kind = "dc", x = v}`. ngspice:
+  `@m3[gm]`, `@m.x1.m3[gm]` in subcircuits, an alias table for the names models use.
+* **What is saved** (an option, off by default): the annotations can ask for what they show before the netlist is
+  written (`simulationPrepare(sch, request)`, `request:save{inst =, params =}`; ngspice: `.save` lines). Otherwise
+  the user saves what they want, and only what was saved shows: annotate one device, or a pin's voltage and current
+  (the current shows only if it was saved), or everything.
+* **The annotation point**: one per schematic: the operating point, a transient at a time, a DC sweep at a value
+  (all analyses from the first version). It can follow cursor 1 of the waveform viewer; values not saved over the
+  analysis (a device's operating point values in a transient) go blank and the voltages and currents remain. A text
+  can fix its own point (`$(@gm@op)`). Reset clears the point and the values.
+* **The last values are kept in the schematic file**, so it opens annotated (as the plots keep their last picture).
+* **The Annotate command** (right click an instance, a pin, a selection) comes with the waves plugin: it adds the
+  texts for the values chosen from those the simulator has for the device.
+* **Hierarchy**: a block used twice shows the values of the instance it was descended through: the editor gives the
+  resolver the instance path.
+* Split: core (the resolver registry, simulationPrepare, the descent path, redrawing texts on annotationsChanged);
+  the ngspice plugin (results:device, the saves, aliases); the waves plugin (the @ resolver, the annotation point,
+  the cursor link, Annotate, Reset, keeping the values).
+* Not decided: default annotation sets (texts a device shows without being annotated, from its library symbol or
+  from settings per device type); left out until the Annotate command is in use.

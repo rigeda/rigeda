@@ -5,8 +5,13 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Stack
 
-1. **Calculator plugin**: post-processing of waveforms on the plot object (`plugins/waves/plot.lua`).
-2. **Hierarchy editor plugin**: per simulation setup and per instance (by the path of instance ids), which file of
+1. **Back annotation** (Plan 22): `$(@gm)` result texts, results:device in the ngspice plugin, the annotation point
+   (operating point, transient at a time, DC at a value; following the viewer's cursor), Annotate and Reset in the
+   waves plugin, the optional saves, the values kept in the file, the hierarchy path.
+2. **Simulation setup plugin**: the results folder, the analyses, measurements.
+3. **Corner simulations**, scripted in Lua.
+4. **Calculator plugin**: post-processing of waveforms on the plot object (`plugins/waves/plot.lua`).
+5. **Hierarchy editor plugin**: per simulation setup and per instance (by the path of instance ids), which file of
    a component details it; overrides the netlisters' traversal lists (Plan 21).
 
 ## For the user to try
