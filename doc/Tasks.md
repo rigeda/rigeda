@@ -5,10 +5,8 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Stack
 
-1. **Resizing shapes**: drag handles on a selected rectangle, ellipse or plot (lua-gl's task list has object resize);
-   a plot is now sized by the box it is drawn with, and from Lua.
-2. **Calculator plugin**: post-processing of waveforms on the plot object (`plugins/waves/plot.lua`).
-3. **Hierarchy editor plugin**: per simulation setup and per instance (by the path of instance ids), which file of
+1. **Calculator plugin**: post-processing of waveforms on the plot object (`plugins/waves/plot.lua`).
+2. **Hierarchy editor plugin**: per simulation setup and per instance (by the path of instance ids), which file of
    a component details it; overrides the netlisters' traversal lists (Plan 21).
 
 ## For the user to try
@@ -25,6 +23,10 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
+* 2026-12-18: resizing shapes by their handles. lua-gl: `getHandles`, `resizeObj` (to a point, or following the
+  mouse; one undo step; a shape of no size is refused), `cnvobj.handles` shows them (`viewOptions.handleMarker`),
+  `getHandleFromXY` (test/testResize.lua). rigeda: a single selected shape of no instance shows its handles in the
+  selection color; pressing on one and moving resizes it, releasing ends it. Plots redraw at their new size.
 * 2026-12-18: plots on the schematic (`plugins/waves/sheet.lua`, README: Plots on the schematic): Tools > Plot on the
   schematic, right click a wire > Probe (it keeps its point on the wire: follows it, shows the net there), right
   click a plot > Signals, Analysis, Title, viewer; redrawn from every simulation at the size drawn, a picture of the

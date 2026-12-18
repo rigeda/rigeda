@@ -637,7 +637,7 @@ The stack, in order. Each is a plugin; the core gains nothing it does not need.
     drawn (`cnvobj.options.imageSource`), not a wxPanel over the canvas: a child window would not print, would lag
     behind zoom and pan, and would take the mouse from selecting and moving. A picture of the last results is kept in
     the object (base64 PNG) and saved. A probe keeps its point in `data.anchor`; the editor moves anchored objects
-    with their wire, as it moves labels. Resizing by dragging is still to do (lua-gl has no object resize yet);
+    with their wire, as it moves labels. A selected plot is resized by its handles, as any shape (lua-gl resizeObj);
   * everything **scriptable from the Lua terminal** (`rigeda.waves`): open results, add and remove signals, zoom, place
     cursors, add measurements. That API is the base of a later **calculator / post processing plugin** (expressions on
     signals, measurements, results across runs).

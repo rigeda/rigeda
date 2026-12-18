@@ -37,6 +37,8 @@
 -- clicking again on the selection selects the next part down the group tree toward the shape clicked (a sub group,
 -- then the shape), and a click on the deepest part comes back to the whole. Ctrl adds or removes. Pressing on the
 -- selection and moving drags exactly what is selected (wires stay connected); releasing drops it.
+-- A single selected shape of no instance (a rectangle, an ellipse, an arc, a line, a plot) shows its resize handles:
+-- pressing on one and moving resizes the shape (snapped to the grid); releasing ends it, as one undo step.
 -- During a drag or a placement, rotate and flip turn the items around the mouse.
 
 local ipairs = ipairs
@@ -152,12 +154,28 @@ local function indexOf(item)
 	end
 end
 
+-- The shape whose resize handles show: the only selected item, a shape of no instance that has handles
+local function resizable()
+	local c = cnv()
+	local s = #selection == 1 and selection[1]
+	if c and s and s.kind == "object" and c:checkObj(s.obj) and #(c:getHandles(s.obj) or {}) > 0 then
+		return s.obj
+	end
+end
+
 -- Show the selection with the selection color
 function highlight()
 	local c = cnv()
 	if not c then return end
 	c:clearHighlights()
 	local color = R.config.colors.selection
+	local ro = resizable()
+	c.handles = ro and {ro} or nil
+	local hm = c.viewOptions.handleMarker
+	if ro and hm and type(color) == "table" and (hm.color[1] ~= color[1] or hm.color[2] ~= color[2] or hm.color[3] ~= color[3]) then
+		-- a new table: lua-gl keeps the drawing attributes per table
+		c.viewOptions.handleMarker = {color = {color[1],color[2],color[3]},size = hm.size}
+	end
 	for _,s in ipairs(selection) do
 		if s.kind == "wire" then
 			local seg = s.conn.segments[s.seg]
@@ -1427,6 +1445,14 @@ local function onButton(button,pressed,x,y,status)
 		end
 		return
 	end
+	if pressed == 1 and not status.ctrl and c.handles then
+		-- on a resize handle of the selected shape: resize it while the button is down
+		local ho,hi = c:getHandleFromXY(x,y)
+		if ho then
+			track(function() return c:resizeObj(ho,hi) end,{endOnRelease = true})
+			return
+		end
+	end
 	if pressed == 1 then
 		local h = hit(x,y)
 		local cycle
@@ -1510,7 +1536,7 @@ function attach()
 	R.addCanvasHook("MOUSEMOTION",onMotion,"rigeda editor motion")
 	local function reset()
 		local c = cnv()
-		if c then c.rubberBand = nil end
+		if c then c.rubberBand,c.handles = nil,nil end
 		op,press,labelSpec,skipRightRelease,drawShape,panFrom = nil,nil,nil,nil,nil,nil
 		mode = "select"
 		selection = {}
