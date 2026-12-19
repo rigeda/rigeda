@@ -73,22 +73,23 @@ local function bitmapOf(obj,sch,res,w,h)
 	local bmp = wx.wxBitmap(w,h,24)
 	local dc = wx.wxMemoryDC()
 	dc:SelectObject(bmp)
-	local ok,err = pcall(function() plotOf(obj,sch,res):draw(dc,w,h,env.theme()) end)
+	local ok,err = pcall(function() return plotOf(obj,sch,res):draw(dc,w,h,env.theme()) end)
 	dc:SelectObject(wx.wxNullBitmap)
 	dc:delete()
 	if not ok then
 		R.report("warning","A plot on the schematic: "..tostring(err))
 		return nil
 	end
+	if not err then return nil end		-- gnuplot was busy
 	return bmp
 end
 
--- What changes a plot's picture (besides its size): the results, its spec, the schematic (a probe's net)
+-- What changes a plot's picture (besides its size): the results, its spec, the signals it shows (a probe's net
+-- name). Other changes of the schematic leave it (a long transient takes seconds to plot again)
 local function contentOf(obj,sch,res)
 	local spec = obj.data.plot
-	local u = sch.undo
-	return table.concat({tostring(res),table.concat(spec.signals or {},","),tostring(spec.kind),tostring(spec.title),
-		tostring(spec.probe),u and (#u.undoStack..":"..#u.redoStack) or ""},"|")
+	return table.concat({tostring(res),table.concat(S.signals(obj,sch),","),tostring(spec.kind),tostring(spec.title),
+		tostring(spec.probe)},"|")
 end
 
 -- gnuplot's commands of a plot at w x h stretched to sw x sh (a quick stand-in while the size changes)
@@ -141,26 +142,69 @@ end
 -- Draw a plot on a DC at x,y, w x h pixels, only inside clip ({x,y,w,h}) (the canvas's imageDraw). false before the
 -- first results (the canvas then draws the picture kept in the object). exact (a print): gnuplot runs for its size
 local drawCache = setmetatable({},{__mode = "k"})	-- obj -> {content =, w =, h =, plot =, commands =}
+S.MINW,S.MINH = 40,30		-- smaller than this (a box just started) a plot is only its outline
+S.STRETCH = 3				-- the last commands are stretched at most this much (or shrunk): else the outline
+
+-- The outline of a plot's box (while it is too small to plot, or its size changes a lot)
+local function outline(dc,x,y,w,h,clip,theme)
+	if clip then dc:SetClippingRegion(clip[1],clip[2],clip[3],clip[4]) end
+	local g = theme.grid or {160,160,160}
+	dc:SetPen(wx.wxPen(wx.wxColour(g[1],g[2],g[3]),1,wx.wxPENSTYLE_SHORT_DASH))
+	dc:SetBrush(wx.wxBrush(wx.wxColour(0,0,0),wx.wxBRUSHSTYLE_TRANSPARENT))
+	dc:DrawRectangle(math.floor(x + 0.5),math.floor(y + 0.5),math.max(1,math.floor(w + 0.5)),math.max(1,math.floor(h + 0.5)))
+	if clip then dc:DestroyClippingRegion() end
+end
+
 function S.draw(obj,sch,dc,x,y,w,h,clip,exact)
 	local res = env.results()
 	if not res or not wx then return false end
 	local ok,err = pcall(function()
+		if w < S.MINW or h < S.MINH then
+			-- a box just started (a thin line): gnuplot waits for a size to plot in
+			outline(dc,x,y,w,h,clip,env.theme())
+			return
+		end
 		local content = contentOf(obj,sch,res)
 		local c = drawCache[obj]
 		local theme = env.theme()
+		-- the plot object (its signals found in the results) is kept while the content stays: for any size
+		local function plot()
+			if c and c.content == content then return c.plot end
+			return plotOf(obj,sch,res)
+		end
 		if exact and not (c and c.content == content and c.w == w and c.h == h) then
-			local p = plotOf(obj,sch,res)
-			p:drawCommands(dc,p:commands(w,h,theme),w,h,theme,x,y,clip)
+			local p = plot()
+			local cm = p:commands(w,h,theme)
+			if cm then p:drawCommands(dc,cm,w,h,theme,x,y,clip) else outline(dc,x,y,w,h,clip,theme) end
 			return
 		end
 		if c and c.content == content and (c.w ~= w or c.h ~= h) and not settled[obj] and S.SETTLE > 0 then
-			c.plot:drawCommands(dc,stretched(c.commands,c.w,c.h,w,h),w,h,theme,x,y,clip)
+			-- the size changes: the last commands stretched, or (much more or less than that) the outline
+			local fx,fy = w/c.w,h/c.h
+			local k = S.STRETCH
+			if fx <= k and fx >= 1/k and fy <= k and fy >= 1/k then
+				c.plot:drawCommands(dc,stretched(c.commands,c.w,c.h,w,h),w,h,theme,x,y,clip)
+			else
+				outline(dc,x,y,w,h,clip,theme)
+			end
 			settleLater(obj,sch)
 			return
 		end
 		if not c or c.content ~= content or c.w ~= w or c.h ~= h then
-			local p = plotOf(obj,sch,res)
-			c = {content = content,w = w,h = h,plot = p,commands = p:commands(w,h,theme)}
+			local p = plot()
+			local cm = p:commands(w,h,theme)
+			if not cm then
+				-- a paint in the middle of gnuplot (it lets messages through): what there is now, and again later
+				if c and c.content == content then
+					c.plot:drawCommands(dc,stretched(c.commands,c.w,c.h,w,h),w,h,theme,x,y,clip)
+				else
+					outline(dc,x,y,w,h,clip,theme)
+				end
+				settled[obj] = true
+				settleLater(obj,sch)
+				return
+			end
+			c = {content = content,w = w,h = h,plot = p,commands = cm}
 			drawCache[obj] = c
 		end
 		settled[obj] = nil

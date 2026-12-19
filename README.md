@@ -614,7 +614,7 @@ The switchcap plugin has its own tests in its repository (`switchcap/rigeda/test
 1. Open a terminal in the `test` folder.
 2. Run `lua run.lua`. It takes about 10 seconds. Each group prints its name (`== netlister: hierarchy`); a check
    that fails prints `FAIL [group] what was checked (got ..., expected ...)` and the line in `run.lua`. The last
-   line is the count: `1348 passed, 0 failed`.
+   line is the count: `1358 passed, 0 failed`.
 3. Run `lua checkglobals.lua`: it should print `0 problem(s)`. (It uses the `luac` next to `lua`; give another as
    its argument.)
 4. Go back to the rigeda folder and run `luacheck src plugins tools test`: it should print `0 warnings / 0 errors`.

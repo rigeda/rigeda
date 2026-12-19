@@ -18,8 +18,10 @@
 --   plot:addMeasure(signal, kind[, a, b])   a measurement the hosts show; plot:measurements()
 --   plot:toPixel(x, y, w, h), plot:fromPixel(px, py, w, h)   between data and a w x h drawing
 --   plot:script(w, h, theme)      the gnuplot commands (and the data blocks) of the plot
---   plot:draw(dc, w, h, theme)    draws it (wx; gnuplot): theme = {background=, text=, grid=, cursor=} {r,g,b} each
---   plot:commands(w, h, theme)    gnuplot's drawing commands of the plot at w x h (to keep and draw again)
+--   plot:draw(dc, w, h, theme)    draws it (wx; gnuplot): theme = {background=, text=, grid=, cursor=} {r,g,b} each;
+--                                 false (nothing drawn) while gnuplot is busy
+--   plot:commands(w, h, theme)    gnuplot's drawing commands of the plot at w x h (to keep and draw again); nil
+--                                 while gnuplot is busy (Plot.busy(): a paint that came in the middle of it)
 --   plot:drawCommands(dc, commands, w, h, theme[, x, y, clip])   draws them with the background and the cursors: at
 --                                 x,y of the dc (default 0,0), only inside clip = {x, y, w, h} (dc pixels) if given.
 --                                 The cost is that of the commands, not of the size: a plot far bigger than the dc
@@ -62,10 +64,15 @@ local function resolve(self,t)
 	if not pl then return nil,"No "..tostring(t.plot or "").." plot in the results" end
 	local y,x = pl:get(t.signal)
 	if not y then return nil,"No signal "..t.signal.." in the "..tostring(pl.kind).." plot" end
-	local xs,ys = {},{}
-	for k = 1,#y do
-		xs[k] = type(x[k]) == "table" and x[k][1] or x[k]
-		ys[k] = partOf(y[k],t.part)
+	-- real values are used as they are (no copy: a long transient has hundreds of thousands of points)
+	local xs,ys = x,y
+	if type(x[1]) == "table" then
+		xs = {}
+		for k = 1,#x do xs[k] = type(x[k]) == "table" and x[k][1] or x[k] end
+	end
+	if type(y[1]) == "table" then
+		ys = {}
+		for k = 1,#y do ys[k] = partOf(y[k],t.part) end
 	end
 	t.complex = type(y[1]) == "table"
 	t.kind = pl.kind
@@ -128,18 +135,76 @@ end
 ------------------------------------------------------------------------------------------------------------------------
 -- Ranges
 
+-- A trace's extents, worked out once: {n =, xa =, xb =, ya =, yb =, mono = <x never goes down>}
+local function infoOf(t)
+	local xs,ys = t.x,t.y
+	local i = t._info
+	if i and i.n == #xs and i.x == xs then return i end
+	local xa,xb,ya,yb = math.huge,-math.huge,math.huge,-math.huge
+	local mono,prev = true,-math.huge
+	for k = 1,#xs do
+		local x,y = xs[k],ys[k]
+		if x < xa then xa = x end
+		if x > xb then xb = x end
+		if x < prev then mono = false end
+		prev = x
+		if y == y then
+			if y < ya then ya = y end
+			if y > yb then yb = y end
+		end
+	end
+	i = {n = #xs,x = xs,xa = xa,xb = xb,ya = ya <= yb and ya or nil,yb = ya <= yb and yb or nil,mono = mono}
+	t._info = i
+	return i
+end
+
+-- The first index whose x is >= v (x never going down), from 1 to n + 1
+local function lowerBound(xs,v)
+	local lo,hi = 1,#xs + 1
+	while lo < hi do
+		local mid = (lo + hi)//2
+		if xs[mid] < v then lo = mid + 1 else hi = mid end
+	end
+	return lo
+end
+
+-- The indices of a trace's points from x1 to x2 (with one point beyond each end): i1, i2
+local function span(t,x1,x2)
+	local n = #t.x
+	if not x1 or not infoOf(t).mono then return 1,n end
+	local i1 = math.max(1,lowerBound(t.x,x1) - 1)
+	local i2 = math.min(n,lowerBound(t.x,x2) + 1)
+	return i1,i2
+end
+
 -- The x and y extents of the traces (y only over x1..x2 when given)
 local function extents(self,x1,x2)
 	local xa,xb,ya,yb
 	for _,t in ipairs(self.list) do
-		if t.x then
-			for k = 1,#t.x do
-				local x,y = t.x[k],t.y[k]
-				xa,xb = math.min(xa or x,x),math.max(xb or x,x)
-				if y and y == y and (not x1 or (x >= x1 and x <= x2)) then
-					ya,yb = math.min(ya or y,y),math.max(yb or y,y)
+		if t.x and #t.x > 0 then
+			local i = infoOf(t)
+			xa,xb = math.min(xa or i.xa,i.xa),math.max(xb or i.xb,i.xb)
+			local ta,tb
+			if not x1 or (x1 <= i.xa and x2 >= i.xb) then
+				ta,tb = i.ya,i.yb
+			else
+				local c = t._yr
+				if c and c[1] == x1 and c[2] == x2 and c[5] == i then
+					ta,tb = c[3],c[4]
+				else
+					local xs,ys = t.x,t.y
+					local i1,i2 = span(t,x1,x2)
+					for k = i1,i2 do
+						local x,y = xs[k],ys[k]
+						if y == y and x >= x1 and x <= x2 then
+							if not ta or y < ta then ta = y end
+							if not tb or y > tb then tb = y end
+						end
+					end
+					t._yr = {x1,x2,ta,tb,i}
 				end
 			end
+			if ta then ya,yb = math.min(ya or ta,ta),math.max(yb or tb,tb) end
 		end
 	end
 	return xa,xb,ya,yb
@@ -393,6 +458,54 @@ local function quote(s)
 	return '"'..tostring(s):gsub('"',"'")..'"'
 end
 
+-- The points of a trace gnuplot needs to draw it cols pixels wide over x1..x2: of each run of points in one pixel
+-- column, the first, the lowest, the highest and the last, in their order (the line looks the same, its peaks
+-- kept), and the points outside the range (one column each side). Returns the array of indices (all of them when
+-- there are not many). NaN values are left out. i1, i2: only the points from i1 to i2 (default all)
+function M.thin(xs,ys,x1,x2,cols,logx,i1,i2)
+	local n = #xs
+	i1,i2 = i1 or 1,i2 or n
+	local out = {}
+	if i2 - i1 + 1 <= 4*cols then
+		for k = i1,i2 do
+			if ys[k] == ys[k] then out[#out + 1] = k end
+		end
+		return out
+	end
+	local fx = logx and function(x) return x > 0 and math.log(x,10) or -math.huge end or function(x) return x end
+	local a,b = fx(x1),fx(x2)
+	if not (b > a) then a,b = a - 1,a + 1 end
+	local scale = cols/(b - a)
+	local col,first,last,lo,hi
+	local function flush()
+		if not first then return end
+		local idx = {first,lo,hi,last}
+		table.sort(idx)
+		local prev
+		for _,k in ipairs(idx) do
+			if k ~= prev then out[#out + 1] = k end
+			prev = k
+		end
+	end
+	for k = i1,i2 do
+		local y = ys[k]
+		if y == y then
+			local c = math.floor((fx(xs[k]) - a)*scale)
+			if c < 0 then c = -1 elseif c >= cols then c = cols end
+			if c ~= col then
+				flush()
+				col,first,lo,hi = c,k,k,k
+			else
+				if y < ys[lo] then lo = k end
+				if y > ys[hi] then hi = k end
+			end
+			last = k
+		end
+	end
+	flush()
+	return out
+end
+
 -- The gnuplot commands of the plot (a list) and its data blocks ({name = text})
 function Plot:script(w,h,theme)
 	theme = theme or {}
@@ -426,11 +539,13 @@ function Plot:script(w,h,theme)
 	end
 	if self.title then cmds[#cmds + 1] = "set title "..quote(self.title).." textcolor rgb "..quote(text) end
 	local blocks,parts = {},{}
+	local cols = math.max(50,math.floor(w*(MARGIN.right - MARGIN.left)))
 	for i,t in ipairs(self.list) do
 		if t.x then
 			local rows = {}
-			for k = 1,#t.x do
-				if t.y[k] == t.y[k] then rows[#rows + 1] = string.format("%.10g %.10g",t.x[k],t.y[k]) end
+			local i1,i2 = span(t,x1,x2)
+			for _,k in ipairs(M.thin(t.x,t.y,x1,x2,cols,self:isXlog(),i1,i2)) do
+				rows[#rows + 1] = string.format("%.10g %.10g",t.x[k],t.y[k])
 			end
 			local name = "$T"..i
 			blocks[name] = table.concat(rows,"\n")
@@ -466,6 +581,9 @@ local function render(dc,commands,ox,oy,clip)
 	end
 	local function X(v) return floor(v + ox + 0.5) end
 	local function Y(v) return floor(v + oy + 0.5) end
+	-- a point the DC can take: finite, and not far outside any canvas (a huge one makes GDI+ crawl)
+	local LIMIT = 1e6
+	local function ok(x,y) return x == x and y == y and x > -LIMIT and x < LIMIT and y > -LIMIT and y < LIMIT end
 	local colour = wx.wxColour(0,0,0)
 	local width,style = 1,wx.wxPENSTYLE_SOLID
 	local justify,angle = 0,0
@@ -500,7 +618,10 @@ local function render(dc,commands,ox,oy,clip)
 	end
 	for _,c in ipairs(commands) do
 		local t = c.type
-		if t == CMD.MOVE then
+		if (t == CMD.MOVE or t == CMD.VECTOR or t == CMD.TEXT or t == CMD.POINT or t == CMD.FILLBOX) and
+				not ok(c.x or 0,c.y or 0) then
+			flush()		-- a point the DC cannot take: the line breaks there
+		elseif t == CMD.MOVE then
 			flush()
 			pts = {{X(c.x),Y(c.y)}}
 		elseif t == CMD.VECTOR then
@@ -548,14 +669,27 @@ local function render(dc,commands,ox,oy,clip)
 end
 
 local gnuplot
+-- gnuplot is running: on Windows it lets the window messages through while it works, so a paint (or a timer) can
+-- come in the middle of it; gnuplot must not be started again then (it is one gnuplot, and each such paint would
+-- start the next one: the window repaints forever)
+local running = false
+function M.busy() return running end
+
 function Plot:commands(w,h,theme)
+	if running then return nil end
 	gnuplot = gnuplot or require("gnuplot")
-	if not gnuplot.is_initialized() then gnuplot.init() end
-	local cmds,blocks = self:script(w,h,theme or {})
-	for name,text in pairs(blocks) do gnuplot.set_datablock(name,text) end
-	for _,c in ipairs(cmds) do gnuplot.cmd(c) end
-	local res = gnuplot.get_commands()
-	return res and res.commands or {}
+	running = true
+	local ok,res = pcall(function()
+		if not gnuplot.is_initialized() then gnuplot.init() end
+		local cmds,blocks = self:script(w,h,theme or {})
+		for name,text in pairs(blocks) do gnuplot.set_datablock(name,text) end
+		for _,c in ipairs(cmds) do gnuplot.cmd(c) end
+		local r = gnuplot.get_commands()
+		return r and r.commands or {}
+	end)
+	running = false
+	if not ok then error(res,0) end
+	return res
 end
 
 function Plot:drawCommands(dc,commands,w,h,theme,x,y,clip)
@@ -587,14 +721,17 @@ end
 
 -- (on a wxGCDC over the DC for smooth lines, when the DC is one wxGCDC takes)
 function Plot:draw(dc,w,h,theme)
+	if running then return false end
 	theme = theme or {}
 	local bg = theme.background or {255,255,255}
 	dc:SetBackground(wx.wxBrush(wx.wxColour(bg[1],bg[2],bg[3]),wx.wxBRUSHSTYLE_SOLID))
 	dc:Clear()
 	local ok,gdc = pcall(wx.wxGCDC,dc)
 	if not ok then gdc = nil end
-	self:drawCommands(gdc or dc,self:commands(w,h,theme),w,h,theme)
+	local commands = self:commands(w,h,theme)
+	if commands then self:drawCommands(gdc or dc,commands,w,h,theme) end
 	if gdc then gdc:delete() end
+	return commands ~= nil
 end
 
 M.MARGIN = MARGIN

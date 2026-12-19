@@ -3499,6 +3499,44 @@ test("waveforms: plot object and API",function()
 	check(all:find("set terminal luacmd size 800,500",1,true) and all:find("set xrange",1,true) and blocks["$T1"],
 		"the gnuplot script and its data")
 	check(not all:find("logscale",1,true),"a transient plot is linear")
+	-- many points: gnuplot gets a few per pixel column, the peaks kept
+	local manyx,manyy = {},{}
+	for k = 1,400000 do
+		manyx[k] = (k - 1)*5e-8
+		manyy[k] = math.sin(2*math.pi*1000*manyx[k])
+	end
+	manyy[123457] = 5			-- a one-point spike
+	manyy[200000] = 0/0		-- a NaN
+	local big = Plot.new()
+	big.list = {{signal = "b",x = manyx,y = manyy,color = {0,0,0}}}
+	local t0 = os.clock()
+	local _,bb = big:script(800,500)
+	local secs = os.clock() - t0
+	local nrows = select(2,bb["$T1"]:gsub("\n","")) + 1
+	check(nrows < 4*800,"400000 points: "..nrows.." rows for gnuplot")
+	check(secs < 2,"and quickly: "..string.format("%.2f s",secs))
+	check(bb["$T1"]:find(" 5\n",1,true),"the spike is kept")
+	check(not bb["$T1"]:find("nan",1,true),"no NaN")
+	local idx = Plot.thin(manyx,manyy,0.005,0.01,700)
+	check(manyx[idx[1]] < 0.005 and manyx[idx[#idx]] > 0.01,"zoomed: a point beyond each end of the range")
+	check(#idx < 4*700 + 10,"zoomed: few points")
+	eq(#Plot.thin({1,2,3},{4,5,6},1,3,100),3,"few points: all of them")
+	-- the ranges: worked out once, and over a zoom only the points in it
+	local rx1,rx2,_,ry2 = big:ranges()
+	check(rx1 == 0 and math.abs(rx2 - manyx[#manyx]) < 1e-12 and ry2 > 5,"the ranges of 400000 points, the spike in")
+	big:zoom(0.0001,0.0002)
+	t0 = os.clock()
+	local _,_,zy1,zy2 = big:ranges()
+	check(os.clock() - t0 < 0.05,"zoomed: the y range quickly")
+	local lo,hi = math.huge,-math.huge
+	for k = 1,#manyx do
+		if manyx[k] >= 0.0001 and manyx[k] <= 0.0002 and manyy[k] == manyy[k] then
+			lo,hi = math.min(lo,manyy[k]),math.max(hi,manyy[k])
+		end
+	end
+	local m = (hi - lo)*0.06
+	check(math.abs(zy1 - (lo - m)) < 1e-9 and math.abs(zy2 - (hi + m)) < 1e-9,"zoomed: the y range of the points in it")
+	big:autoscale()
 	-- AC: in dB on a log frequency axis
 	local q = Plot.new()
 	q:setData(results)

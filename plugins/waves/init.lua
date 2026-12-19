@@ -149,6 +149,7 @@ local function openViewer()
 	split:SetMinimumPaneSize(120)
 
 	local cache,cw,ch			-- the plot drawn (gnuplot is asked again only when the plot changed)
+	local fresh = false			-- the picture is of the plot as it is (else it is drawn again, kept till then)
 	local drag					-- {x0, x} while dragging a zoom
 	local filling = false
 
@@ -211,7 +212,7 @@ local function openViewer()
 	end
 
 	function v.refresh()
-		cache = nil
+		fresh = false
 		canvas:Refresh(false)
 		showReadout()
 	end
@@ -221,20 +222,29 @@ local function openViewer()
 		v.refresh()
 	end
 
+	local later = wx.wxTimer(canvas)
+	canvas:Connect(wx.wxEVT_TIMER,function() canvas:Refresh(false) end)
 	canvas:Connect(wx.wxEVT_PAINT,function()
 		local dc = wx.wxPaintDC(canvas)
 		local w,h = canvas:GetClientSizeWH()
 		if w > 40 and h > 40 then
-			if not cache or cw ~= w or ch ~= h then
-				cache,cw,ch = wx.wxBitmap(w,h,24),w,h
+			if not fresh or cw ~= w or ch ~= h then
+				local bmp = wx.wxBitmap(w,h,24)
 				local mdc = wx.wxMemoryDC()
-				mdc:SelectObject(cache)
+				mdc:SelectObject(bmp)
 				local ok,err = pcall(v.plot.draw,v.plot,mdc,w,h,theme())
 				mdc:SelectObject(wx.wxNullBitmap)
 				mdc:delete()
 				if not ok then R.report("error","Waveforms: "..tostring(err)) end
+				if ok and err == false then
+					-- a paint in the middle of gnuplot (busy with a plot on the schematic): the last picture
+					-- stays, and the plot is drawn again a bit later
+					later:StartOnce(100)
+				else
+					cache,cw,ch,fresh = bmp,w,h,true
+				end
 			end
-			dc:DrawBitmap(cache,0,0,false)
+			if cache then dc:DrawBitmap(cache,0,0,false) end
 			if drag then
 				dc:SetPen(wx.wxPen(wx.wxColour(120,120,120),1,wx.wxPENSTYLE_DOT))
 				dc:SetBrush(wx.wxTRANSPARENT_BRUSH)
