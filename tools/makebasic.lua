@@ -110,7 +110,7 @@ local comps = {
 		symbol = {
 			rects = {{-6,-20,6,20}},
 			pins = vpins("1","2"),
-			texts = {{12,-4,"$(ref)"},{12,12,"$(VALUE)"}},
+			texts = {{12,-4,"$(ref)"},{12,12,"$(VALUE)"},{12,28,"I=$(@i.1)"}},
 		},
 		ngspice = spice("$(ref) %(1) %(2) $(VALUE)?( TC1=$(TC1))?( TC2=$(TC2))"),
 	},
@@ -125,7 +125,7 @@ local comps = {
 		symbol = {
 			lines = {{-15,-4,15,-4},{-15,4,15,4}},
 			pins = vpins("1","2",4),
-			texts = {{18,-4,"$(ref)"},{18,12,"$(VALUE)"}},
+			texts = {{18,-4,"$(ref)"},{18,12,"$(VALUE)"},{18,28,"I=$(@i.1)"}},
 		},
 		ngspice = spice("$(ref) %(1) %(2) $(VALUE)?( IC=$(IC))"),
 	},
@@ -140,7 +140,7 @@ local comps = {
 		symbol = {
 			arcs = coil(),
 			pins = vpins("1","2"),
-			texts = {{12,-4,"$(ref)"},{12,12,"$(VALUE)"}},
+			texts = {{12,-4,"$(ref)"},{12,12,"$(VALUE)"},{12,28,"I=$(@i.1)"}},
 		},
 		ngspice = spice("$(ref) %(1) %(2) $(VALUE)?( IC=$(IC))"),
 	},
@@ -156,7 +156,7 @@ local comps = {
 			polys = {{-10,-8,10,-8,0,8,-10,-8}},
 			lines = {{-10,8,10,8}},
 			pins = vpins("A","K",8),
-			texts = {{16,-4,"$(ref)"},{16,12,"$(MODEL)"}},
+			texts = {{16,-4,"$(ref)"},{16,12,"$(MODEL)"},{16,28,"id=$(@id)"}},
 		},
 		ngspice = spice("$(ref) %(1) %(2) $(MODEL)?( $(AREA))","D",".model D D"),
 	},
@@ -267,7 +267,7 @@ local comps = {
 			{name = "MODEL",default = "NPN",visible = true,description = "Model name (NPN: the default model)"},
 			{name = "AREA",default = "",description = "Area factor"},
 		},
-		symbol = join(bjt(false),{texts = {{26,-4,"$(ref)"},{26,12,"$(MODEL)"}}}),
+		symbol = join(bjt(false),{texts = {{26,-4,"$(ref)"},{26,12,"$(MODEL)"},{26,28,"ic=$(@ic)"},{26,44,"gm=$(@gm)"}}}),
 		ngspice = spice("$(ref) %(1) %(2) %(3) $(MODEL)?( $(AREA))","NPN",".model NPN NPN"),
 	},
 	PNP = {
@@ -278,7 +278,7 @@ local comps = {
 			{name = "MODEL",default = "PNP",visible = true,description = "Model name (PNP: the default model)"},
 			{name = "AREA",default = "",description = "Area factor"},
 		},
-		symbol = join(bjt(true),{texts = {{26,-4,"$(ref)"},{26,12,"$(MODEL)"}}}),
+		symbol = join(bjt(true),{texts = {{26,-4,"$(ref)"},{26,12,"$(MODEL)"},{26,28,"ic=$(@ic)"},{26,44,"gm=$(@gm)"}}}),
 		ngspice = spice("$(ref) %(1) %(2) %(3) $(MODEL)?( $(AREA))","PNP",".model PNP PNP"),
 	},
 	NMOS = {
@@ -290,7 +290,7 @@ local comps = {
 			{name = "W",default = "10u",visible = true,format = "W=$(W)",description = "Channel width"},
 			{name = "L",default = "1u",visible = true,format = "L=$(L)",description = "Channel length"},
 		},
-		symbol = join(mos(false,true),{texts = {{44,-20,"$(ref)"},{44,-4,"$(MODEL)"},{44,12,"W=$(W)"},{44,28,"L=$(L)"}}}),
+		symbol = join(mos(false,true),{texts = {{44,-20,"$(ref)"},{44,-4,"$(MODEL)"},{44,12,"W=$(W)"},{44,28,"L=$(L)"},{44,44,"id=$(@id)"},{44,60,"gm=$(@gm)"},{44,76,"vth=$(@vth)"}}}),
 		ngspice = spice("$(ref) %(1) %(2) %(3) %(4) $(MODEL)?( W=$(W))?( L=$(L))","NMOS",".model NMOS NMOS level=1"),
 	},
 	PMOS = {
@@ -302,7 +302,7 @@ local comps = {
 			{name = "W",default = "20u",visible = true,format = "W=$(W)",description = "Channel width"},
 			{name = "L",default = "1u",visible = true,format = "L=$(L)",description = "Channel length"},
 		},
-		symbol = join(mos(true,true),{texts = {{44,-20,"$(ref)"},{44,-4,"$(MODEL)"},{44,12,"W=$(W)"},{44,28,"L=$(L)"}}}),
+		symbol = join(mos(true,true),{texts = {{44,-20,"$(ref)"},{44,-4,"$(MODEL)"},{44,12,"W=$(W)"},{44,28,"L=$(L)"},{44,44,"id=$(@id)"},{44,60,"gm=$(@gm)"},{44,76,"vth=$(@vth)"}}}),
 		ngspice = spice("$(ref) %(1) %(2) %(3) %(4) $(MODEL)?( W=$(W))?( L=$(L))","PMOS",".model PMOS PMOS level=1"),
 	},
 	NMOS3 = {
@@ -314,7 +314,7 @@ local comps = {
 			{name = "W",default = "10u",visible = true,format = "W=$(W)",description = "Channel width"},
 			{name = "L",default = "1u",visible = true,format = "L=$(L)",description = "Channel length"},
 		},
-		symbol = join(mos(false,false),{texts = {{26,-20,"$(ref)"},{26,-4,"$(MODEL)"},{26,12,"W=$(W)"},{26,28,"L=$(L)"}}}),
+		symbol = join(mos(false,false),{texts = {{26,-20,"$(ref)"},{26,-4,"$(MODEL)"},{26,12,"W=$(W)"},{26,28,"L=$(L)"},{26,44,"id=$(@id)"},{26,60,"gm=$(@gm)"},{26,76,"vth=$(@vth)"}}}),
 		ngspice = spice("$(ref) %(1) %(2) %(3) %(3) $(MODEL)?( W=$(W))?( L=$(L))","NMOS",".model NMOS NMOS level=1"),
 	},
 	PMOS3 = {
@@ -326,7 +326,7 @@ local comps = {
 			{name = "W",default = "20u",visible = true,format = "W=$(W)",description = "Channel width"},
 			{name = "L",default = "1u",visible = true,format = "L=$(L)",description = "Channel length"},
 		},
-		symbol = join(mos(true,false),{texts = {{26,-20,"$(ref)"},{26,-4,"$(MODEL)"},{26,12,"W=$(W)"},{26,28,"L=$(L)"}}}),
+		symbol = join(mos(true,false),{texts = {{26,-20,"$(ref)"},{26,-4,"$(MODEL)"},{26,12,"W=$(W)"},{26,28,"L=$(L)"},{26,44,"id=$(@id)"},{26,60,"gm=$(@gm)"},{26,76,"vth=$(@vth)"}}}),
 		ngspice = spice("$(ref) %(1) %(2) %(3) %(3) $(MODEL)?( W=$(W))?( L=$(L))","PMOS",".model PMOS PMOS level=1"),
 	},
 	SPICE = {

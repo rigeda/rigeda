@@ -309,10 +309,11 @@ end
 -- those its kind usually has) and the voltage and current of each pin
 function A.choices(inst)
 	local out,seen = {},{}
+	local shown = A.shownKeys(inst)
 	local function add(key,label)
 		if not seen[key] then
 			seen[key] = true
-			out[#out + 1] = {key = key,label = label}
+			out[#out + 1] = {key = key,label = label..(shown[key] and " (shown)" or ""),shown = shown[key] or nil}
 		end
 	end
 	local sch = inst.schematic
@@ -346,16 +347,32 @@ function A.formatOf(key)
 	return key.."=$(@"..key..")"
 end
 
--- Add annotation texts to an instance (one per key, in a column under its texts). One undo step. Returns the texts
+-- The keys an instance's texts show already ({[key] = true}: its symbol's placeholders, texts added before)
+function A.shownKeys(inst)
+	local out = {}
+	for _,o in ipairs(inst:propertyTexts()) do
+		for _,k in ipairs(A.keysOf(o.data.format)) do out[(A.parseKey(k))] = true end
+	end
+	return out
+end
+
+-- Add annotation texts to an instance (one per key, in a column under its texts; not a key it shows already). One
+-- undo step. Returns the texts made
 function A.annotate(inst,keys)
 	local sch = inst.schematic
 	if not sch then return nil,"The instance is not on a schematic" end
 	local made = {}
+	local shown = A.shownKeys(inst)
 	local function addAll()
 		for _,key in ipairs(keys) do
-			local o,msg = inst:addText(A.formatOf(key))
-			if not o then return nil,msg end
-			made[#made + 1] = o
+			if shown[key] then goto continue end
+			do
+				local o,msg = inst:addText(A.formatOf(key))
+				if not o then return nil,msg end
+				made[#made + 1] = o
+				shown[key] = true
+			end
+			::continue::
 		end
 		return true
 	end
