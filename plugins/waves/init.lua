@@ -462,7 +462,7 @@ function P.init(rigeda,s)
 	function P.followCursor(on) return Annot.follow(nil,on) end
 	function P.resetAnnotation() return Annot.reset() end
 	R.formats.register("@",Annot.resolve)
-	R.events.subscribe("schematicOpened",function(sch) Annot.update(sch) end,pluginName)
+	R.events.subscribe("schematicOpened",function(sch) Annot.opened(sch) end,pluginName)
 	R.events.subscribe("simulationPrepare",Annot.prepare,pluginName)
 	R.events.subscribe("contextMenu",Annot.contextMenu,pluginName)
 	R.events.subscribe("schematicOpened",Sheet.attach,pluginName)
@@ -492,9 +492,10 @@ function P.init(rigeda,s)
 		if wx then openViewer() end
 	end)
 	R.gui.addMenu(nil,"&Plot on the schematic",Sheet.startPlace)
+	local function noTexts(what) return Annot.hintNoTexts(nil,what) end
 	R.gui.addMenu("Tools/&Back annotation","At the &operating point",function()
 		P.annotateAt({kind = "op"})
-		R.gui.message("Annotated at the operating point")
+		if not noTexts("Annotating at the operating point, but") then R.gui.message("Annotated at the operating point") end
 	end)
 	R.gui.addMenu("Tools/&Back annotation","&At...",function() if wx then Annot.askPoint() end end)
 	R.gui.addMenu("Tools/&Back annotation","Follow the &cursor",function()
@@ -502,8 +503,10 @@ function P.init(rigeda,s)
 		if not sch then return end
 		local on = not Annot.state(sch).follow
 		Annot.follow(sch,on)
-		R.gui.message(on and "The annotation follows cursor 1 of the waveform viewer" or
-			"The annotation stays at "..Annot.describe(Annot.point(sch)))
+		if not (on and noTexts("The annotation follows cursor 1, but")) then
+			R.gui.message(on and "The annotation follows cursor 1 of the waveform viewer" or
+				"The annotation stays at "..Annot.describe(Annot.point(sch)))
+		end
 	end,{checked = function()
 		local sch = R.schematic()
 		return sch and sch.kind ~= "drawing" and Annot.state(sch).follow and true or false

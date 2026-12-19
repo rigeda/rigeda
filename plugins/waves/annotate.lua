@@ -138,9 +138,7 @@ function A.update(sch)
 	if not sch or sch.kind == "drawing" then return 0 end
 	local st = A.state(sch)
 	local res = liveResults()
-	local changed = false
 	if st.point == false then
-		changed = next(st.values) ~= nil
 		st.values = {}
 	elseif res then
 		local pt = A.point(sch,res)
@@ -156,19 +154,13 @@ function A.update(sch)
 			if at then v,u = res:annotation(path,base,at) end
 			if v then fresh[valueKey(path,key)] = {v,u or ""} end
 		end)
-		for k,e in pairs(st.values) do
-			if k:sub(1,#prefix) == prefix and not fresh[k] then
-				st.values[k] = nil
-				changed = true
-			end
+		for k in pairs(st.values) do
+			if k:sub(1,#prefix) == prefix and not fresh[k] then st.values[k] = nil end
 		end
-		for k,e in pairs(fresh) do
-			local old = st.values[k]
-			if not old or old[1] ~= e[1] or old[2] ~= e[2] then changed = true end
-			st.values[k] = e
-		end
+		for k,e in pairs(fresh) do st.values[k] = e end
 	end
-	if changed then sch.dirty = true end
+	-- (the values are kept in the file when it is saved, but they are no change of their own: going up and down the
+	-- hierarchy would ask to save after every simulation)
 	sch:updateTexts()
 	R.events.emit("annotationsChanged",sch)
 	local n = 0
@@ -176,11 +168,52 @@ function A.update(sch)
 	return n
 end
 
+-- The point and the following of the design annotated last (by its top): a schematic of the same design that opens
+-- (going up or down the hierarchy) takes them
+local shared = {}
+local function topOf(sch)
+	return topKey(sch.path and sch.path.top or (sch.representation and sch.representation.file))
+end
+local function share(sch)
+	local st = A.state(sch)
+	shared = {top = topOf(sch),point = st.point,follow = st.follow}
+end
+
+-- A schematic opened: the point and following of its design, then its values
+function A.opened(sch)
+	if sch and sch.kind ~= "drawing" and shared.top and shared.top == topOf(sch) then
+		local st = A.state(sch)
+		st.point,st.follow = shared.point,shared.follow
+	end
+	return A.update(sch)
+end
+
+-- The number of annotation texts (@ keys) of a schematic
+function A.count(sch)
+	local n = 0
+	if sch and sch.kind ~= "drawing" then eachKey(sch,function() n = n + 1 end) end
+	return n
+end
+
+-- A schematic without annotation texts shows nothing: say so, and how to add them (what: the start of the
+-- message). Returns true when it has none
+function A.hintNoTexts(sch,what)
+	sch = sch or R.schematic()
+	if sch and sch.kind ~= "drawing" and A.count(sch) == 0 then
+		local msg = what.." "..sch.component.name.." has no annotation texts yet: right click a part > Waveforms > "..
+			"Annotate... to add some"
+		R.gui.message(msg)
+		R.report("info",msg)
+		return true
+	end
+end
+
 -- Annotate at this point ({kind = "op"} or {kind =, x =}; nil: auto)
 function A.setPoint(sch,pt)
 	sch = sch or R.schematic()
 	if not sch then return nil,"No schematic is open" end
 	A.state(sch).point = pt
+	share(sch)
 	return A.update(sch)
 end
 
@@ -191,6 +224,7 @@ function A.reset(sch)
 	local st = A.state(sch)
 	st.point = false
 	st.follow = nil
+	share(sch)
 	return A.update(sch)
 end
 
@@ -199,6 +233,7 @@ function A.follow(sch,on)
 	sch = sch or R.schematic()
 	if not sch then return nil,"No schematic is open" end
 	A.state(sch).follow = on and true or nil
+	share(sch)
 	return true
 end
 
@@ -209,6 +244,7 @@ function A.cursorMoved(n,x,kind)
 	local st = A.state(sch)
 	if not st.follow then return end
 	st.point = {kind = kind or "tran",x = x}
+	share(sch)
 	A.update(sch)
 end
 
@@ -218,6 +254,7 @@ function A.simulationDone()
 	if not sch or sch.kind == "drawing" then return end
 	local st = A.state(sch)
 	if st.point == false then st.point = nil end
+	share(sch)
 	A.update(sch)
 end
 
@@ -380,7 +417,9 @@ function A.askPoint()
 		end
 		A.setPoint(sch,{kind = kind:lower(),x = x})
 	end
-	R.gui.message("Annotated at "..A.describe(A.point(sch)))
+	if not A.hintNoTexts(sch,"Annotating at "..A.describe(A.point(sch))..", but") then
+		R.gui.message("Annotated at "..A.describe(A.point(sch)))
+	end
 end
 
 return A
