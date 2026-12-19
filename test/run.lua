@@ -3256,6 +3256,74 @@ test("back annotation: texts on the schematic",function()
 	top.dirty = false
 end)
 
+test("hierarchy: the tree, going up, opening an instance",function()
+	local _,PMG = loadPhase3Plugins()
+	stdProject()
+	local prj = rigeda.project()
+	local own = prj:ownLibrary()
+	for _,n in ipairs{"hinner","hmid","htop"} do
+		if own:component(n) then files.removeTree(files.join(own.folder,n)) end
+	end
+	own:refresh()
+	-- the inner block: a resistor between its ports
+	local inner = assert(rigeda.openSchematic(assert(PMG.newSchematic("hinner"))))
+	local B = builder(inner,"std")
+	local r1 = B.place("R",0,0,"R1")
+	B.label("A",r1,"1","port") B.label("B",r1,"2","port")
+	assert(inner:save())
+	assert(PMG.addSymbol("hinner"))
+	-- the middle: two of it in series
+	local mid = assert(rigeda.openSchematic(assert(PMG.newSchematic("hmid"))))
+	B = builder(mid,"std")
+	local a2 = B.place("hinner",400,0,"A2",nil,"proj")
+	local a1 = B.place("hinner",0,0,"A1",nil,"proj")
+	B.label("X",a1,"A","port") B.label("m",a1,"B") B.label("m",a2,"A") B.label("Y",a2,"B","port")
+	B.place("SPICE",0,-300,nil,{TEXT = ".op"})
+	assert(mid:save())
+	assert(PMG.addSymbol("hmid"))
+	-- the top: the middle once
+	local top = assert(rigeda.openSchematic(assert(PMG.newSchematic("htop"))))
+	B = builder(top,"std")
+	local m1 = B.place("hmid",0,0,"M1",nil,"proj")
+	B.label("in",m1,"X") B.label("out",m1,"Y")
+	assert(top:save())
+	local topRep = top.representation
+	-- the tree
+	local h = PMG.hierarchy(topRep)
+	eq(#h,1,"the top: one part")
+	eq(h[1].ref.."|"..tostring(h[1].sub and h[1].sub.component.name),"M1|hmid","M1, a block")
+	local kids = h[1].children or {}
+	eq(#kids,2,"inside it two parts")
+	eq((kids[1] and kids[1].ref or "").."|"..(kids[2] and kids[2].ref or ""),"A1|A2","by reference")
+	local leaf = kids[2] and kids[2].children and kids[2].children[1]
+	check(leaf and leaf.ref == "R1" and not leaf.sub,"inside A2: R1, a part")
+	eq(leaf and table.concat(leaf.path.ids,","),m1.id..","..a2.id..","..r1.id,"its path: the ids")
+	eq(leaf and table.concat(leaf.path.refs,">"),"M1>A2>R1","and the references")
+	eq(#PMG.children(own:component("hmid"):representation("schematic")),2,"children: the directive left out")
+	-- descend twice (the path the way Descend makes it), then go up twice
+	local s = assert(rigeda.openSchematic(own:component("hmid"),{path = top:instancePath(m1)}))
+	eq(table.concat(s.path.refs,">"),"M1","the path's references")
+	s = assert(rigeda.openSchematic(own:component("hinner"),{path = s:instancePath(s:instance("A2"))}))
+	eq(table.concat(s.path.refs,">"),"M1>A2","descended again")
+	local up,inst = rigeda.ascend()
+	check(up and up.component.name == "hmid","up: the middle")
+	eq(inst and inst.ref,"A2","the instance it was reached through")
+	eq(up.path and table.concat(up.path.ids,","),m1.id,"its path: through M1")
+	up,inst = rigeda.ascend()
+	check(up and up.component.name == "htop","up again: the top")
+	eq(inst and inst.ref,"M1","through M1")
+	eq(up.path,nil,"the top has no path")
+	local none,msg = rigeda.ascend()
+	check(not none and tostring(msg):find("Not inside a block",1,true),"at the top: no way up: "..tostring(msg))
+	-- open from the tree: a block (inside, as that copy), a part (its schematic, it selected)
+	local sb = assert(PMG.openInstance(kids[1]))
+	check(sb.component.name == "hinner" and table.concat(sb.path.refs,">") == "M1>A1","a block: its inside, as A1")
+	local sp,ri = PMG.openInstance(leaf)
+	check(sp and sp.component.name == "hinner" and table.concat(sp.path.refs,">") == "M1>A2","a part: the schematic it is in")
+	eq(ri and ri.ref,"R1","and the part")
+	eq(rigeda.parentOf(nil),nil,"parentOf without a path")
+end)
+
 test("tutorials: the bom and xyce plugins",function()
 	-- a stand-in for Xyce (or the real one: XYCE=<Xyce program>): it writes a raw file and a log
 	local fake = OUT.."/fakexyce"

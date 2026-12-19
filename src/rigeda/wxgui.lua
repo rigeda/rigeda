@@ -757,7 +757,33 @@ function result(ok,msg)
 end
 
 local function docName(sch)
-	return sch.component.name.." / "..sch.representation.name
+	local name = sch.component.name.." / "..sch.representation.name
+	local p = sch.path
+	if p and p.ids and #p.ids > 0 then
+		-- inside a block: where (the top schematic and the instances on the way)
+		local top = R.representationOf(p.top)
+		local refs = {}
+		for i,id in ipairs(p.ids) do refs[i] = p.refs and p.refs[i] or id end
+		name = name.."   (in "..(top and top.component.name or R.files.name(p.top)).." > "..table.concat(refs," > ")..")"
+	end
+	return name
+end
+
+-- Go up from a block descended into: the schematic above, with the instance it was reached through selected
+function goUp()
+	local sch = R.schematic()
+	if not (sch and sch.path and sch.path.ids and #sch.path.ids > 0) then
+		-- at the top already: a note, not an error
+		statusBar:SetStatusText("At the top: this schematic was not reached by descending into a block",0)
+		return
+	end
+	if not askSave() then return end
+	local s,inst = R.ascend()
+	if not result(s,inst) then return end
+	if inst then
+		editor.select({{kind = "instance",inst = inst}})
+		cnvobj:refresh()
+	end
 end
 
 -- Asked by the core before a library's code (its library.lua) runs the first time
@@ -1655,6 +1681,7 @@ local function buildMenus()
 	end
 
 	local view = top("&View")
+	item(view,"Go &up a level (out of the block)",function() goUp() end,{shortcut = "Alt+Up"})
 	local zoom = sub(view,"&Zoom")
 	item(zoom,"Zoom &in   (])",zoomIn)
 	item(zoom,"Zoom &out   ([)",zoomOut)
@@ -1826,6 +1853,7 @@ local function buildToolbar()
 	toggles.blocking = toolButton("blockingRectVisible","Show blocking rectangles",setBlockingVisible,true)
 	toggles.ports = toolButton("showports","Show the ports (pins): a small square on each",setPortsVisible,true)
 	separator()
+	toolButton("wxART_GO_UP","Go up a level, out of the block descended into (Alt+Up)",function() goUp() end)
 	toolButton("zoomIn","Zoom in (])",zoomIn)
 	toolButton("zoomOut","Zoom out ([)",zoomOut)
 	toolButton("zoomReset","Zoom 1:1",zoomReset)

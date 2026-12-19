@@ -1,7 +1,10 @@
 -- Project manager plugin: a window of its own with the project and its libraries, in two tabs:
 --   Project: the project's tree (its schematics and components) and below it the libraries it links components from
 --            (a library whose components are embedded is not listed: its components are copied into the project);
---   Libraries: the libraries of the configuration (and the project's other ones) with their components.
+--   Libraries: the libraries of the configuration (and the project's other ones) with their components;
+--   Hierarchy: each schematic of the project with its parts, a block's parts below it (read when it is opened in the
+--            tree); double click a block to open its inside as that copy, a part to open its schematic with it
+--            selected.
 --
 --  * New and open projects (a library folder opens as a project too: right click a library > Edit the library as a
 --    project); the project's components (its schematics and blocks) and their representations: open a
@@ -46,6 +49,14 @@
 --                                    = {inst, ...} numbers only those. One undo step. Returns the number set
 --   repeatedReferences(sch)          {[ref] = {inst, ...}} of the references more than one instance has
 --   sameReference(inst)              the other instances of the schematic with inst's reference
+--   children(rep)                    the parts of a schematic (representation), by reference: {{id=, ref=, comp=,
+--                                    lib=, sub = <the schematic of a block> or nil}, ...} (not the ones whose reference
+--                                    starts with #: directives, grounds)
+--   hierarchy(rep[, depth])          the tree of a schematic: children(rep), each with path = <its instance path
+--                                    {top=, ids=, refs=}> and a block's children = {...} (recursive = true for a block
+--                                    inside itself, or past depth, default 20)
+--   openInstance(entry)              opens a block of the tree inside (as that copy: its path), or for a part the
+--                                    schematic it is in with the part selected; returns the schematic, the instance
 --   show()                           the window (wx)
 local name = ...
 
@@ -435,6 +446,68 @@ function P.newComponent(lname,cname,spec)
 	return c,msg
 end
 
+-- Natural order of references: U2 before U10
+local function refLess(a,b)
+	local ra,rb = tostring(a.ref or a.id),tostring(b.ref or b.id)
+	local pa,na = ra:match("^(.-)(%d+)$")
+	local pb,nb = rb:match("^(.-)(%d+)$")
+	if pa and pb and pa == pb then return tonumber(na) < tonumber(nb) end
+	return ra < rb
+end
+
+function P.children(rep)
+	local sch,msg = R.readSchematic(rep)
+	if not sch then return nil,msg end
+	local out = {}
+	for _,inst in ipairs(sch:instances()) do
+		if not tostring(inst.ref or ""):match("^#") then
+			local sub = inst:descend()
+			out[#out + 1] = {id = inst.id,ref = inst.ref,comp = inst.comp,lib = inst.lib,
+				sub = sub and sub:kind() == "schematic" and sub or nil}
+		end
+	end
+	table.sort(out,refLess)
+	return out
+end
+
+function P.hierarchy(rep,depth)
+	depth = depth or 20
+	local top = rep.file
+	local function walk(r,ids,refs,seen,level)
+		local list = P.children(r) or {}
+		for _,e in ipairs(list) do
+			local pids,prefs = {table.unpack(ids)},{table.unpack(refs)}
+			pids[#pids + 1],prefs[#prefs + 1] = e.id,e.ref or e.id
+			e.path = {top = top,ids = pids,refs = prefs}
+			if e.sub then
+				local key = R.files.norm(e.sub.file):lower()
+				if seen[key] or level >= depth then
+					e.recursive = true
+				else
+					seen[key] = true
+					e.children = walk(e.sub,pids,prefs,seen,level + 1)
+					seen[key] = nil
+				end
+			end
+		end
+		return list
+	end
+	return walk(rep,{},{},{[R.files.norm(top):lower()] = true},1)
+end
+
+function P.openInstance(e)
+	if not e or not e.path then return nil,"Not an instance of the hierarchy" end
+	if e.sub then
+		local sch,msg = R.openSchematic(e.sub,{path = e.path})
+		return sch,msg
+	end
+	local prep,ppath,id = R.parentOf(e.path)
+	if not prep then return nil,ppath end
+	local sch,msg = R.openSchematic(prep,ppath and {path = ppath} or nil)
+	if not sch then return nil,msg end
+	return sch,sch:instance(id)
+end
+
 -- The lua-gl drawing (save string) of a block symbol: a box with a pin for every port, {name=, x=} (x: where the port
 -- is in the schematic: ports left of the middle go on the left side, the others on the right), the pin names inside,
 -- $(ref) above and title below. Lines and ports are on the 10 grid
@@ -798,8 +871,14 @@ local function buildWindow()
 	prjPage:SetSashGravity(1)
 	-- Libraries tab: the libraries of the configuration (and the project's others) with their components
 	local tree = wx.wxTreeCtrl(book,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,TREESTYLE)
+	-- Hierarchy tab: each schematic of the project, its parts below it, a block's parts below the block (read when
+	-- the block is opened in the tree)
+	local htree = wx.wxTreeCtrl(book,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,TREESTYLE)
+	htree:SetToolTip("The design's hierarchy: open a block to see its parts. Double click a block to open its inside "..
+		"(as that copy), a part to open its schematic with it selected")
 	book:AddPage(prjPage,"Project")
 	book:AddPage(tree,"Libraries")
+	book:AddPage(htree,"Hierarchy")
 	local lower = wx.wxPanel(split,wx.wxID_ANY)
 	-- The preview of the selection, in a titled border (the box is made first: the controls drawn over it)
 	local previewBox = wx.wxStaticBox(lower,wx.wxID_ANY,"Preview")
@@ -843,7 +922,7 @@ local function buildWindow()
 
 	-- itemData[tree][item value]: what a tree item is ({kind = "library"|"component"|"representation", lib=, comp=,
 	-- rep=}); usedLibs[i]: the library of line i of the linked libraries list
-	itemData = {[prjTree] = {},[tree] = {}}
+	itemData = {[prjTree] = {},[tree] = {},[htree] = {}}
 	local usedLibs = {}
 	local libItems = {}	-- the library items of the Libraries tab by name
 	local fill,show
@@ -878,11 +957,78 @@ local function buildWindow()
 		end
 		return li,any
 	end
+	-- the items under a hierarchy item: what children() gives, a block with a placeholder until it is opened
+	local function libEntry(lname)
+		for _,l in ipairs(P.libraries()) do
+			if l.name == lname then return l end
+		end
+	end
+	local function hierItems(item,rep,path,ancestors)
+		local data = itemData[htree]
+		local list,msg = P.children(rep)
+		if not list then
+			htree:AppendItem(item,"(cannot read it: "..tostring(msg)..")")
+			return
+		end
+		if #list == 0 then htree:AppendItem(item,"(no parts)") end
+		for _,e in ipairs(list) do
+			local ids,refs = {table.unpack(path and path.ids or {})},{table.unpack(path and path.refs or {})}
+			ids[#ids + 1],refs[#refs + 1] = e.id,e.ref or e.id
+			e.path = {top = path and path.top or rep.file,ids = ids,refs = refs}
+			local l = libEntry(e.lib)
+			local comp = l and l.library and l.library:component(e.comp)
+			local own = l and l.library and l.library.isProject
+			local label = (e.ref or e.id).."   "..tostring(e.comp)..(own and "" or ("  ("..tostring(e.lib)..")"))
+			local key = e.sub and R.files.norm(e.sub.file):lower()
+			if key and ancestors[key] then label = label.."   (inside itself)" end
+			local it = htree:AppendItem(item,label)
+			data[it:GetValue()] = {kind = "component",lib = l or {name = tostring(e.lib)},comp = comp,hier = e,
+				ancestors = ancestors}
+			if e.sub and not ancestors[key] then
+				htree:AppendItem(it,"...")		-- read when opened
+			end
+		end
+	end
+	local function hierFill(prj)
+		htree:DeleteAllItems()
+		local hroot = htree:AddRoot("root")
+		if not prj then return end
+		local own = prj:ownLibrary()
+		local l = libEntry(own.name)
+		for _,c in ipairs(own:components()) do
+			local r = c:representation("schematic")
+			if r then
+				local it = htree:AppendItem(hroot,c.name)
+				itemData[htree][it:GetValue()] = {kind = "representation",lib = l or {name = own.name},comp = c,rep = r,
+					hierTop = true,ancestors = {[R.files.norm(r.file):lower()] = true}}
+				htree:AppendItem(it,"...")
+			end
+		end
+	end
+	htree:Connect(wx.wxEVT_COMMAND_TREE_ITEM_EXPANDING,function(event)
+		local item = event:GetItem()
+		local d = itemData[htree][item:GetValue()]
+		if not d or d.loaded then return end
+		d.loaded = true
+		local ok,err = pcall(function()
+			htree:DeleteChildren(item)
+			if d.hierTop then
+				hierItems(item,d.rep,nil,d.ancestors)
+			elseif d.hier and d.hier.sub then
+				local anc = {}
+				for k,v in pairs(d.ancestors) do anc[k] = v end
+				anc[R.files.norm(d.hier.sub.file):lower()] = true
+				hierItems(item,d.hier.sub,d.hier.path,anc)
+			end
+		end)
+		if not ok then R.report("error",err) end
+	end)
+
 	fill = function()
 		prjTree:DeleteAllItems()
 		tree:DeleteAllItems()
 		used:Clear()
-		itemData = {[prjTree] = {},[tree] = {}}
+		itemData = {[prjTree] = {},[tree] = {},[htree] = {}}
 		usedLibs = {}
 		libItems = {}
 		local prj = R.project()
@@ -915,6 +1061,7 @@ local function buildWindow()
 			usedLibs[#usedLibs + 1] = l
 		end
 		book:SetPageText(0,prj and ("Project "..prj.name) or "Project")
+		hierFill(prj)
 	end
 
 	show = function(d)
@@ -984,6 +1131,7 @@ local function buildWindow()
 		local placing = d.rep or defRep
 		placeB:Enable(placing ~= nil and placing:kind() ~= "file")
 		openB:Enable(rep ~= nil and (d.lib.inProject or false))
+		if d.hier or d.hierTop then openB:Enable(true) end
 	end
 
 	local function placeSelected()
@@ -999,8 +1147,26 @@ local function buildWindow()
 		end
 	end
 
+	-- Open what a hierarchy item is: a schematic, a block's inside (as that copy), a part's schematic (it selected)
+	local function openHier(d)
+		if not wxgui.askSave() then return end
+		if d.hierTop then
+			if result(R.openSchematic(d.rep)) then wxgui.frame:Raise() end
+			return
+		end
+		local sch,inst = P.openInstance(d.hier)
+		if result(sch,inst) then
+			if inst and type(inst) == "table" then
+				require("rigeda.editor").select({{kind = "instance",inst = inst}})
+				sch.cnvobj:refresh()
+			end
+			wxgui.frame:Raise()
+		end
+	end
+
 	local function openSelected()
 		local d = selected
+		if d and (d.hier or d.hierTop) then return openHier(d) end
 		if not d or d.kind == "library" then return end
 		local rep = d.rep or d.comp:representation("schematic") or d.comp:defaultRepresentation()
 		if not rep then return end
@@ -1251,6 +1417,17 @@ local function buildWindow()
 		local ok,err = xpcall(f,debug.traceback,...)
 		if not ok then R.report("error",err) end
 	end
+	htree:Connect(wx.wxEVT_COMMAND_TREE_SEL_CHANGED,function(event)
+		local d = itemData[htree][event:GetItem():GetValue()]
+		if d and d.comp then guarded(show,d) end
+	end)
+	htree:Connect(wx.wxEVT_COMMAND_TREE_ITEM_ACTIVATED,function(event)
+		local d = itemData[htree][event:GetItem():GetValue()]
+		if d then
+			selected = d
+			guarded(openHier,d)
+		end
+	end)
 	for _,tr in ipairs{prjTree,tree} do
 		tr:Connect(wx.wxEVT_COMMAND_TREE_SEL_CHANGED,function(event)
 			guarded(show,itemData[tr][event:GetItem():GetValue()])
@@ -1325,13 +1502,17 @@ local function buildWindow()
 	fill()
 	show(nil)
 	-- For scripts: the widgets and the functions of the window
-	P.window = {frame = frame,tree = tree,projectTree = prjTree,used = used,book = book,search = search,preview = preview,
-		info = info,fill = fill,
+	P.window = {frame = frame,tree = tree,projectTree = prjTree,hierarchyTree = htree,used = used,book = book,
+		search = search,preview = preview,info = info,fill = fill,
 		show = function(lname,cname,rname)
 			local c = P.component(lname,cname)
 			show(c and {kind = "component",lib = offered(lname),comp = c,rep = rname and c:representation(rname) or nil})
 		end,
-		place = placeSelected,open = openSelected}
+		place = placeSelected,open = openSelected,
+		openHierarchy = function(item)		-- what a double click on an item of the Hierarchy tab does
+			local d = itemData[htree][item:GetValue()]
+			if d then openHier(d) end
+		end}
 end
 
 function P.show()

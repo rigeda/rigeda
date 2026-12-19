@@ -7,6 +7,11 @@
 --   rigeda.openSchematic(rep[, opts]), rigeda.schematic()   the open document: a schematic, or a drawing (a .dia
 --                                           representation such as a symbol) opened for editing (kind "drawing").
 --                                           opts.path: the instance path it is reached by (descending into a block)
+--   rigeda.ascend()                         go up from a block descended into: opens the schematic it was reached
+--                                           from; returns it and the instance it was reached through
+--   rigeda.parentOf(path)                   the schematic one level up of an instance path: its representation,
+--                                           its own path (nil at the top) and the id of the instance; or nil,msg
+--   rigeda.representationOf(file)           the representation of the project (its libraries) with this file
 --   rigeda.formats.register(prefix, resolver), .unregister(prefix), .prefixes()   namespaces of the property texts:
 --                                           $(<prefix><key>) is resolver(inst, key) (value[, unit]), not a property
 --                                           (schematic.lua: Property texts); rigeda.formats.eng(v) 1.5m, 2.2k
@@ -495,6 +500,53 @@ function openSchematic(rep,opts)
 	canvas:refresh()
 	events.emit("schematicOpened",sch)
 	return sch
+end
+
+-- The representation of the project (its own library, then the others) that is this file, or nil
+function representationOf(file)
+	if not currentProject or not file then return nil end
+	local f = files.norm(file):lower()
+	for _,lib in ipairs(currentProject:libraries()) do
+		for _,c in ipairs(lib:components()) do
+			for _,r in ipairs(c:representations()) do
+				if r.file and files.norm(r.file):lower() == f then return r end
+			end
+		end
+	end
+	return nil
+end
+
+function parentOf(path)
+	if type(path) ~= "table" or type(path.ids) ~= "table" or #path.ids == 0 then
+		return nil,"Not inside a block (descend into one first)"
+	end
+	local rep = representationOf(path.top)
+	if not rep then
+		return nil,"The top schematic is not in the project: "..tostring(path.top)
+	end
+	-- down from the top along the path, but for its last instance
+	local ids,refs = {},{}
+	for k = 1,#path.ids - 1 do
+		local s,msg = readSchematic(rep)
+		if not s then return nil,msg end
+		local inst = s:instance(path.ids[k])
+		if not inst then return nil,"The instance "..tostring(path.ids[k]).." of the path is not there any more" end
+		ids[k],refs[k] = inst.id,inst.ref or inst.id
+		rep = inst:descend()
+		if not rep then return nil,(inst.ref or inst.id).." is not a block any more" end
+	end
+	return rep,#ids > 0 and {top = path.top,ids = ids,refs = refs} or nil,path.ids[#path.ids]
+end
+
+-- Go up from a block: the schematic it was reached from (the open one is closed without saving: check dirty first)
+function ascend()
+	local sch = currentSchematic
+	if not sch then return nil,"No schematic is open" end
+	local rep,parentPath,id = parentOf(sch.path)
+	if not rep then return nil,parentPath end
+	local s,msg = openSchematic(rep,parentPath and {path = parentPath} or nil)
+	if not s then return nil,msg end
+	return s,s:instance(id)
 end
 
 -- Read a schematic representation that is not the open document (for the netlister): it is opened on a canvas of

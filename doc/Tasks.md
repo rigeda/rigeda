@@ -27,6 +27,11 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
+* 2026-12-18: the hierarchy. `rigeda.ascend()` and View > Go up a level (Alt+Up, a button on the top bar): the
+  schematic above, the block selected; `rigeda.parentOf(path)`, `rigeda.representationOf(file)`; instance paths
+  carry the references (the title shows `(in ringosc > U3)`). The project manager's Hierarchy tab, and
+  `children(rep)`, `hierarchy(rep)`, `openInstance(entry)` without a window. The test project RLC is now analog,
+  with a CMOS inverter block and a five stage ring oscillator.
 * 2026-12-18: the menus organized (README: Their menus). `rigeda.gui.addMenu(path, label, action[, opts])`: paths
   with submenus (`"View/Grid"`), check marks and radio items (`checked`, `radio`); a plugin's items go in its own
   submenu, Tools > <its title> (`menuTitle`, else `_DESCRIPTION` before the colon), `placeOf` says where. Right

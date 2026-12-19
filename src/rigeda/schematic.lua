@@ -1024,13 +1024,18 @@ function Schematic:updateTexts()
 end
 
 -- The path of an instance of this schematic from the top schematic it was reached from (see Instance paths):
--- {top = <file>, ids = {...}}; the top is this schematic when it was not reached by descending
+-- {top = <file>, ids = {...}, refs = {...}} (refs: the references of those instances, for showing where it is); the
+-- top is this schematic when it was not reached by descending
 function Schematic:instancePath(inst)
 	local base = self.path
-	local ids = {}
-	for i,id in ipairs(base and base.ids or {}) do ids[i] = id end
+	local ids,refs = {},{}
+	for i,id in ipairs(base and base.ids or {}) do
+		ids[i] = id
+		refs[i] = base.refs and base.refs[i] or id
+	end
 	ids[#ids + 1] = inst.id
-	return {top = base and base.top or (self.representation and self.representation.file),ids = ids}
+	refs[#refs + 1] = inst.ref or inst.id
+	return {top = base and base.top or (self.representation and self.representation.file),ids = ids,refs = refs}
 end
 
 -- An instance by its id or reference
