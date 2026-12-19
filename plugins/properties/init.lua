@@ -28,6 +28,9 @@
 --   itemRows(sch, item[, count])    the title and the rows of an editor selection item: {{name=, value=,
 --                                   set = function(v) (editable), shown = <boolean>, setShown = function(on)}, ...}
 --   setText(sch, obj, text)         a text's text (a property text in a drawing: its format). One undo step
+--   setPinField(sch, port, field, value)   in a symbol: a pin's "number" or "type" (one of the library's pin types,
+--                                   "" for none) in its component's component.lua; pins that followed the symbol are
+--                                   listed from then on. One undo step. true or nil,msg
 local name = ...
 
 local P = {
@@ -354,6 +357,64 @@ function P.setText(sch,obj,text)
 	return true
 end
 
+function P.setPinField(sch,portName,field,value)
+	local comp = sch and sch.kind == "drawing" and sch.component
+	if not comp then return nil,"Pins are changed in a symbol (its drawing)" end
+	value = tostring(value or "")
+	if field == "type" and value ~= "" then
+		local types = comp.library and comp.library:pinTypes() or {}
+		local ok = #types == 0
+		for _,t in ipairs(types) do if t == value then ok = true end end
+		if not ok then
+			return nil,value.." is not a pin type of the library "..comp.library.name.." ("..table.concat(types,", ")..")"
+		end
+	elseif field == "number" then
+		if value == "" then return nil,"A pin needs a number" end
+	elseif field ~= "type" then
+		return nil,"Not a pin field: "..tostring(field)
+	end
+	local function copy(list)
+		if type(list) ~= "table" then return false end
+		local out = {}
+		for i,p in ipairs(list) do
+			out[i] = {}
+			for k,v in pairs(p) do out[i][k] = v end
+		end
+		return out
+	end
+	local before = copy(comp.manifest.pins)
+	local pins = {}
+	for _,p in ipairs(comp:pins()) do
+		pins[#pins + 1] = {number = tostring(p.number),name = p.name,type = p.type,port = p.port or p.name}
+	end
+	local pin
+	for _,p in ipairs(pins) do
+		if p.port == portName or (not pin and p.name == portName) then pin = p end
+	end
+	if not pin then return nil,"The component has no pin "..tostring(portName) end
+	if field == "number" then
+		for _,p in ipairs(pins) do
+			if p ~= pin and p.number == value then return nil,"Pin number "..value.." is "..tostring(p.name).."'s" end
+		end
+		pin.number = value
+	else
+		pin.type = value ~= "" and value or nil
+	end
+	local ok,msg = comp:setFields({pins = pins})
+	if not ok then return nil,msg end
+	local after = copy(pins)
+	local back
+	back = function()
+		comp:setFields({pins = copy(before)})
+		return function()
+			comp:setFields({pins = copy(after)})
+			return back
+		end
+	end
+	sch.undo:func(back)
+	return true
+end
+
 local SHAPES = {LINE = "Line",RECT = "Rectangle",FILLEDRECT = "Filled rectangle",BLOCKINGRECT = "Blocking rectangle",
 	ELLIPSE = "Ellipse",FILLEDELLIPSE = "Filled ellipse",ARC = "Arc",FILLEDARC = "Sector",TEXT = "Text",IMAGE = "Picture"}
 
@@ -437,8 +498,15 @@ function P.itemRows(sch,item,count)
 		local comp = sch.kind == "drawing" and sch.component
 		for _,d in ipairs(comp and comp:pins() or {}) do
 			if d.port == p.name or (not d.port and d.name == p.name) then
-				row("Number",d.number)
-				row("Type",d.type)
+				-- its number and type: in the component's component.lua (the type one of the library's)
+				row("Number",d.number,function(v) return P.setPinField(sch,p.name,"number",v) end)
+				row("Type",d.type or "",function(v) return P.setPinField(sch,p.name,"type",v) end)
+				local types = comp.library and comp.library:pinTypes() or {}
+				if #types > 0 then
+					local ch = {""}
+					for _,t in ipairs(types) do ch[#ch + 1] = t end
+					rows[#rows].choices = ch
+				end
 			end
 		end
 		row("Position",p.x..","..p.y)
@@ -581,6 +649,9 @@ local function panel(parent)
 			grid:SetReadOnly(i-1,0,(seg ~= nil and not r.edit) or (other ~= nil and not r.set))
 			grid:SetReadOnly(i-1,1,seg ~= nil or (other ~= nil and not r.setShown))
 			grid:SetReadOnly(i-1,2,seg ~= nil or other ~= nil)
+			if other and r.choices and r.set then
+				grid:SetCellEditor(i-1,0,wx.wxGridCellChoiceEditor(r.choices))
+			end
 			if seg or other then
 				grid:AutoSizeRow(i-1,false)
 			end

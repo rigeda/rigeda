@@ -1681,6 +1681,43 @@ test("properties plugin: pins, texts, shapes, groups",function()
 	eq(title,"2 items selected","several items")
 	editor.select({})
 	d.dirty = false
+	-- a symbol's pin: its number and type edited (in the component's component.lua), undone
+	local own = prj:ownLibrary()
+	if own:component("pinpart") then files.removeTree(files.join(own.folder,"pinpart")) own:refresh() end
+	local _,PMGp = loadPhase3Plugins()
+	local pc = assert(PMGp.newComponent(own.name,"pinpart"))
+	symbols.write(pc:representation("symbol").file,{rects = {{-20,-20,20,20}},
+		pins = {{name = "A",-20,0,-40,0},{name = "B",20,0,40,0}}})
+	own:refresh()
+	pc = own:component("pinpart")
+	eq(pc.manifest.pins,nil,"a new part: its pins follow the symbol")
+	local ps = assert(rigeda.openSchematic(pc:representation("symbol")))
+	editor.detach() editor.attach()
+	local pa
+	for _,o in ipairs(ps.cnvobj.drawn.obj) do if o.port and o.port[1] and o.port[1].name == "A" then pa = o end end
+	editor.select({{kind = "object",obj = pa}})
+	local _,prow = PP.itemRows(ps,PP.item())
+	local pby = {}
+	for _,r in ipairs(prow) do pby[r.name] = r end
+	check(pby.Type.set and pby.Number.set,"a symbol's pin: its number and type editable")
+	check(pby.Type.choices and pby.Type.choices[2] == "passive","the type: one of the library's")
+	assert(pby.Type.set("input"))
+	local pinA
+	for _,p in ipairs(ps.component:pins()) do if p.name == "A" then pinA = p end end
+	eq(pinA and pinA.type,"input","the type set")
+	eq(#ps.component.manifest.pins,2,"the pins are listed in component.lua now")
+	local bad,why = pby.Type.set("sideways")
+	check(not bad and why:find("not a pin type",1,true),"a type the library does not have: refused")
+	assert(pby.Number.set("7"))
+	local numA
+	for _,p in ipairs(ps.component:pins()) do if p.name == "A" then numA = p.number end end
+	eq(numA,"7","the number set")
+	bad,why = pby.Number.set("2")
+	check(not bad and why:find("is B's",1,true),"a number another pin has: refused")
+	ps:undoLast() ps:undoLast()
+	eq(ps.component.manifest.pins,nil,"undone twice: the pins follow the symbol again")
+	editor.select({})
+	ps.dirty = false
 	-- a placed part: the whole part shows its properties, the items inside it themselves
 	local sch = freshSchematic("propsub")
 	local m = assert(sch:place("std","NMOS",nil,0,0))
