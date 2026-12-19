@@ -97,11 +97,34 @@ local function transistorPins(names,types)
 	return out
 end
 
--- The texts of a MOS symbol at x: reference, model, W, L, then the annotation placeholders (hidden until there is a
--- value: back annotation)
+-- The texts of a MOS symbol at x: reference, model, W, L
 local function mosTexts(x)
-	return {{x,-20,"$(ref)"},{x,-4,"$(MODEL)"},{x,12,"W=$(W)"},{x,28,"L=$(L)"},{x,44,"id=$(@id)"},{x,60,"gm=$(@gm)"},
-		{x,76,"vth=$(@vth)"}}
+	return {{x,-20,"$(ref)"},{x,-4,"$(MODEL)"},{x,12,"W=$(W)"},{x,28,"L=$(L)"}}
+end
+
+-- The annotation slots of a part in the column of its texts at x, from y down (doc/Plan.md 23: an annotator fills
+-- them, the waves plugin with results): n of them
+local function partSlots(x,y,n)
+	local out = {}
+	for i = 1,n do out[i] = {x,y + 16*(i-1),i} end
+	return out
+end
+
+-- Two annotation slots for every pin, beside its end: right of a vertical pin, above a horizontal one (y down here)
+local function pinSlots(pins)
+	local out = {}
+	for _,p in ipairs(pins or {}) do
+		local x1,y1,x2,y2 = p[1],p[2],p[3],p[4]
+		if x1 == x2 then
+			local dy = y2 < y1 and 1 or -1		-- from the end towards the body
+			out[#out + 1] = {x2 + 4,y2 + dy*4,1,p.name}
+			out[#out + 1] = {x2 + 4,y2 + dy*16,2,p.name}
+		else
+			out[#out + 1] = {x2,y2 - 18,1,p.name}
+			out[#out + 1] = {x2,y2 - 6,2,p.name}
+		end
+	end
+	return out
 end
 
 local comps = {
@@ -117,7 +140,8 @@ local comps = {
 		symbol = {
 			rects = {{-6,-20,6,20}},
 			pins = vpins("1","2"),
-			texts = {{12,-4,"$(ref)"},{12,12,"$(VALUE)"},{12,28,"I=$(@i.1)"}},
+			texts = {{12,-4,"$(ref)"},{12,12,"$(VALUE)"}},
+			slots = partSlots(12,28,1),
 		},
 		ngspice = spice("$(ref) %(1) %(2) $(VALUE)?( TC1=$(TC1))?( TC2=$(TC2))"),
 	},
@@ -132,7 +156,8 @@ local comps = {
 		symbol = {
 			lines = {{-15,-4,15,-4},{-15,4,15,4}},
 			pins = vpins("1","2",4),
-			texts = {{18,-4,"$(ref)"},{18,12,"$(VALUE)"},{18,28,"I=$(@i.1)"}},
+			texts = {{18,-4,"$(ref)"},{18,12,"$(VALUE)"}},
+			slots = partSlots(18,28,1),
 		},
 		ngspice = spice("$(ref) %(1) %(2) $(VALUE)?( IC=$(IC))"),
 	},
@@ -147,7 +172,8 @@ local comps = {
 		symbol = {
 			arcs = coil(),
 			pins = vpins("1","2"),
-			texts = {{12,-4,"$(ref)"},{12,12,"$(VALUE)"},{12,28,"I=$(@i.1)"}},
+			texts = {{12,-4,"$(ref)"},{12,12,"$(VALUE)"}},
+			slots = partSlots(12,28,1),
 		},
 		ngspice = spice("$(ref) %(1) %(2) $(VALUE)?( IC=$(IC))"),
 	},
@@ -163,7 +189,8 @@ local comps = {
 			polys = {{-10,-8,10,-8,0,8,-10,-8}},
 			lines = {{-10,8,10,8}},
 			pins = vpins("A","K",8),
-			texts = {{16,-4,"$(ref)"},{16,12,"$(MODEL)"},{16,28,"id=$(@id)"}},
+			texts = {{16,-4,"$(ref)"},{16,12,"$(MODEL)"}},
+			slots = partSlots(16,28,1),
 		},
 		ngspice = spice("$(ref) %(1) %(2) $(MODEL)?( $(AREA))","D",".model D D"),
 	},
@@ -180,6 +207,7 @@ local comps = {
 			ellipses = {{-20,-20,20,20}},
 			pins = vpins("P","N"),
 			texts = {{26,-4,"$(ref)"},{26,12,"DC $(DC)"}},
+			slots = partSlots(26,28,1),
 		},plusMinus),
 		ngspice = spice("$(ref) %(1) %(2)?( DC $(DC))?( AC $(AC))?( $(TRAN))"),
 	},
@@ -274,7 +302,7 @@ local comps = {
 			{name = "MODEL",default = "NPN",visible = true,description = "Model name (NPN: the default model)"},
 			{name = "AREA",default = "",description = "Area factor"},
 		},
-		symbol = join(bjt(false),{texts = {{26,-4,"$(ref)"},{26,12,"$(MODEL)"},{26,28,"ic=$(@ic)"},{26,44,"gm=$(@gm)"}}}),
+		symbol = join(bjt(false),{texts = {{26,-4,"$(ref)"},{26,12,"$(MODEL)"}},slots = partSlots(26,28,2)}),
 		ngspice = spice("$(ref) %(1) %(2) %(3) $(MODEL)?( $(AREA))","NPN",".model NPN NPN"),
 	},
 	PNP = {
@@ -285,7 +313,7 @@ local comps = {
 			{name = "MODEL",default = "PNP",visible = true,description = "Model name (PNP: the default model)"},
 			{name = "AREA",default = "",description = "Area factor"},
 		},
-		symbol = join(bjt(true),{texts = {{26,-4,"$(ref)"},{26,12,"$(MODEL)"},{26,28,"ic=$(@ic)"},{26,44,"gm=$(@gm)"}}}),
+		symbol = join(bjt(true),{texts = {{26,-4,"$(ref)"},{26,12,"$(MODEL)"}},slots = partSlots(26,28,2)}),
 		ngspice = spice("$(ref) %(1) %(2) %(3) $(MODEL)?( $(AREA))","PNP",".model PNP PNP"),
 	},
 	NMOS = {
@@ -297,7 +325,7 @@ local comps = {
 			{name = "W",default = "10u",visible = true,format = "W=$(W)",description = "Channel width"},
 			{name = "L",default = "1u",visible = true,format = "L=$(L)",description = "Channel length"},
 		},
-		symbol = join(mos(false,true),{texts = mosTexts(44)}),
+		symbol = join(mos(false,true),{texts = mosTexts(44),slots = partSlots(44,44,3)}),
 		ngspice = spice("$(ref) %(1) %(2) %(3) %(4) $(MODEL)?( W=$(W))?( L=$(L))","NMOS",".model NMOS NMOS level=1"),
 	},
 	PMOS = {
@@ -309,7 +337,7 @@ local comps = {
 			{name = "W",default = "20u",visible = true,format = "W=$(W)",description = "Channel width"},
 			{name = "L",default = "1u",visible = true,format = "L=$(L)",description = "Channel length"},
 		},
-		symbol = join(mos(true,true),{texts = mosTexts(44)}),
+		symbol = join(mos(true,true),{texts = mosTexts(44),slots = partSlots(44,44,3)}),
 		ngspice = spice("$(ref) %(1) %(2) %(3) %(4) $(MODEL)?( W=$(W))?( L=$(L))","PMOS",".model PMOS PMOS level=1"),
 	},
 	NMOS3 = {
@@ -321,7 +349,7 @@ local comps = {
 			{name = "W",default = "10u",visible = true,format = "W=$(W)",description = "Channel width"},
 			{name = "L",default = "1u",visible = true,format = "L=$(L)",description = "Channel length"},
 		},
-		symbol = join(mos(false,false),{texts = mosTexts(26)}),
+		symbol = join(mos(false,false),{texts = mosTexts(26),slots = partSlots(26,44,3)}),
 		ngspice = spice("$(ref) %(1) %(2) %(3) %(3) $(MODEL)?( W=$(W))?( L=$(L))","NMOS",".model NMOS NMOS level=1"),
 	},
 	PMOS3 = {
@@ -333,7 +361,7 @@ local comps = {
 			{name = "W",default = "20u",visible = true,format = "W=$(W)",description = "Channel width"},
 			{name = "L",default = "1u",visible = true,format = "L=$(L)",description = "Channel length"},
 		},
-		symbol = join(mos(true,false),{texts = mosTexts(26)}),
+		symbol = join(mos(true,false),{texts = mosTexts(26),slots = partSlots(26,44,3)}),
 		ngspice = spice("$(ref) %(1) %(2) %(3) %(3) $(MODEL)?( W=$(W))?( L=$(L))","PMOS",".model PMOS PMOS level=1"),
 	},
 	SPICE = {
@@ -400,7 +428,7 @@ local function flipY(spec)
 				a[5],a[6],a[7],a[8] = a[7],a[8],a[5],a[6]
 				out[k][#out[k] + 1] = a
 			end
-		elseif k == "texts" or k == "labels" then
+		elseif k == "texts" or k == "labels" or k == "slots" then
 			out[k] = points(list,{2})
 		else
 			out[k] = points(list,{2,4})
@@ -464,6 +492,11 @@ for _,name in ipairs(names) do
 		assert(files.writeFile(dir.."/netlist.ngspice.lua",c.ngspice))
 	end
 	assert(data.save(dir.."/component.lua",manifest,"rigeda component (rigeda library format)"))
+	-- every pin gets two annotation slots (not the ground and the directive: no pins to annotate)
+	if c.symbol.pins and #c.symbol.pins > 0 and name ~= "GND" then
+		c.symbol.slots = c.symbol.slots or {}
+		for _,sl in ipairs(pinSlots(c.symbol.pins)) do c.symbol.slots[#c.symbol.slots + 1] = sl end
+	end
 	local box = blocking(name,c.symbol)
 	if box then
 		c.symbol.blocking = {box}

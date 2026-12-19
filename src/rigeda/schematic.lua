@@ -2619,7 +2619,16 @@ function Schematic:save()
 	local t = emptyFile()
 	t.created = self.created
 	t.modified = self.modified
+	-- the annotation slots are written empty: what an annotator shows in them is not kept (doc/Plan.md 23)
+	local shown = {}
+	for _,inst in ipairs(self:instances()) do
+		for _,sl in ipairs(inst:slots()) do
+			shown[sl.obj] = sl.obj.data.text
+			sl.obj.data.text = ""
+		end
+	end
 	t.drawing = self.cnvobj:save()
+	for o,txt in pairs(shown) do o.data.text = txt end
 	t.data = self.data
 	t.nextId = self.nextId
 	for _,inst in ipairs(self:instances()) do

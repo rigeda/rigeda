@@ -1600,7 +1600,8 @@ test("properties plugin",function()
 	local nt = assert(PP.setFormat(r,"VALUE","R=$(VALUE)"))
 	eq(nt.data.text,"R=10k","new format")
 	eq(nt.x[1]..","..nt.y[1],x..","..y,"same place")
-	eq(#r:propertyTexts(),4,"no extra text (ref, value, the current placeholder, TC1)")
+	local function ownTexts(i) local n = 0 for _,o in ipairs(i:propertyTexts()) do if not o.data.slot then n = n + 1 end end return n end
+	eq(ownTexts(r),3,"no extra text (ref, value, TC1; the slots aside)")
 	sch:undoLast()
 	eq(PP.rows(r)[2].format,"$(VALUE)","format change undone at once")
 	assert(PP.setShown(r,"TC1",false))
@@ -1612,10 +1613,10 @@ test("properties plugin",function()
 	PP.setShown(r,"NOTE",true)
 	PP.removeProperty(r,"NOTE")
 	eq(r.properties.NOTE,nil,"property removed")
-	eq(#r:propertyTexts(),3,"its text removed")
+	eq(ownTexts(r),2,"its text removed")
 	sch:undoLast()
 	eq(r.properties.NOTE,"hi","removal undone at once")
-	eq(#r:propertyTexts(),4,"text back")
+	eq(ownTexts(r),3,"text back")
 	-- the choice of shown properties is saved
 	assert(sch:save())
 	sch = assert(rigeda.openSchematic("props3"))
@@ -3266,7 +3267,7 @@ test("back annotation: device and pin values from ngspice",function()
 	top.dirty = false
 end)
 
-test("back annotation: texts on the schematic",function()
+test("back annotation: the waves annotator fills the slots",function()
 	loadPhase3Plugins()
 	local NG = dofile("../plugins/ngspice/init.lua")
 	local NGPATH = os.getenv("NGSPICE") or "G:/Milind/Documents/Programs/Spice64/bin/ngspice_con.exe"
@@ -3279,7 +3280,7 @@ test("back annotation: texts on the schematic",function()
 	rigeda.plugins.get = function(n) if n == "ngspice" then return NG end return getPlugin(n) end
 	stdProject()
 	local own = rigeda.project():ownLibrary()
-	-- the circuit of the test before (made again: a block with a MOS, twice, and a MOS at the top)
+	-- the circuit of the test before: a block with a MOS, twice, and a MOS (with slots: the basic library) at the top
 	local amp = own:component("baamp")
 	check(amp,"the block of the test before")
 	if not amp then rigeda.plugins.get = getPlugin return end
@@ -3294,135 +3295,110 @@ test("back annotation: texts on the schematic",function()
 		if not r then error("simulation: "..table.concat(pr or {},"; "),2) end
 		return r
 	end
-	local function textOf(inst,fmt)
-		for _,o in ipairs(inst:propertyTexts()) do
-			if o.data.format == fmt then return o.data.text end
+	local function slot(inst,pin,n)
+		for _,e in ipairs(inst:slots()) do
+			if e.pin == pin and e.n == n then return e.obj.data.text end
 		end
 	end
-	-- annotate before any results: the texts are there, hidden
-	local ch = W.annotationChoices(m1)
-	local keys = {}
-	for _,c in ipairs(ch) do keys[c.key] = true end
-	check(keys.gm and keys.vth and keys["v.D"] and keys["i.S"],"the choices: device values and pins")
-	local lowest
-	for _,o in ipairs(m1:propertyTexts()) do lowest = math.min(lowest or o.y[1],o.y[1]) end
-	-- (the symbol shows id, gm and vth already: placeholders of the basic library)
-	eq(#assert(W.annotate(m1,{"gm"})),0,"a value the symbol shows already: no second text")
-	local gmChoice
-	for _,c in ipairs(ch) do if c.key == "gm" then gmChoice = c end end
-	check(gmChoice and gmChoice.shown and gmChoice.label:find("(shown)",1,true),"in the choices: marked shown")
-	local made = assert(W.annotate(m1,{"gds","v.D","i.D"}))
-	eq(#made,3,"three texts")
-	check(made[1].y[1] < lowest and made[2].y[1] < made[1].y[1] and made[3].y[1] < made[2].y[1] and
-		made[2].x[1] == made[1].x[1],"in a column under the instance's texts, in order")
-	eq(textOf(m1,"gm=$(@gm)"),"","no results yet: hidden")
-	eq(textOf(m1,"V(D)=$(@v.D)"),"","hidden")
-	top:undoLast()
-	eq(textOf(m1,"gds=$(@gds)"),nil,"adding them is one undo step")
-	top:redoLast()
-	m1:addText("gm3=$(@gm|%.3g)")
-	m1:addText("$(ref) $(@gm@op) $(@nothing)")
-	-- a simulation (it saves gm for the texts with saveAnnotated; here the test asks)
+	eq(#m1:slots(),3 + 2*3,"the MOS (3 pins) from the basic library: 3 slots of its own, 2 for every pin")
+	eq(slot(m1,nil,2),"","the waves annotator off: empty")
+	assert(W.annotate(true))
+	check(W.annotating() and rigeda.annotators.active() == "waves","on: the active annotator")
+	eq(slot(m1,nil,2),"","no results yet: empty")
+	-- a simulation, saving gm and the drain current (saveAnnotated would save what the slots show)
 	rigeda.events.subscribe("simulationPrepare",function(sch,req)
 		req:save(sch:instancePath(m1),"gm") req:save(sch:instancePath(m1),"i.D")
 	end,"batest")
 	local res = sim(top)
 	rigeda.events.unsubscribeOwner("batest")
-	local gm = res:annotation(top:instancePath(m1),"gm")
-	local vd = res:annotation(top:instancePath(m1),"v.D")
-	eq(textOf(m1,"gm=$(@gm)"),"gm="..rigeda.formats.eng(gm).."S","after the simulation: gm at the operating point")
-	eq(textOf(m1,"V(D)=$(@v.D)"),"V(D)="..rigeda.formats.eng(vd).."V","a pin's voltage")
-	check(textOf(m1,"I(D)=$(@i.D)"):match("^I%(D%)=[%d%.]+uA$"),"a pin's current: "..textOf(m1,"I(D)=$(@i.D)"))
-	eq(textOf(m1,"gm3=$(@gm|%.3g)"),"gm3="..string.format("%.3g",gm),"a printf format")
-	eq(textOf(m1,"$(ref) $(@gm@op) $(@nothing)"),"","a value missing hides the whole text")
+	local p = top:instancePath(m1)
+	local gm,vd = res:annotation(p,"gm"),res:annotation(p,"v.D")
+	eq(slot(m1,nil,2),"gm="..rigeda.formats.eng(gm).."S","a MOS's second slot: gm at the operating point")
+	eq(slot(m1,nil,1),"","its first slot (vth): not saved, empty")
+	eq(slot(m1,"D",1),rigeda.formats.eng(vd).."V","a pin's first slot: its voltage")
+	check(slot(m1,"D",2):match("^[%d%.]+uA$"),"its second slot: the current into it: "..slot(m1,"D",2))
 	eq(W.annotationPoint().kind,"op","the point: auto, the operating point")
-	check(top.dirty,"the values are kept in the schematic: it changed")
+	check(not top.dirty,"the values are no change of the schematic")
+	eq(W.annotationText(m1,{n = 2}),slot(m1,nil,2),"annotationText: what a slot shows")
 	-- another point: the transient after the step
 	W.annotateAt({kind = "tran",x = 1.5e-3})
-	local g2 = res:annotation(top:instancePath(m1),"gm",{kind = "tran",x = 1.5e-3})
-	eq(textOf(m1,"gm=$(@gm)"),"gm="..rigeda.formats.eng(g2).."S","at a time of the transient")
+	local g2 = res:annotation(p,"gm",{kind = "tran",x = 1.5e-3})
+	eq(slot(m1,nil,2),"gm="..rigeda.formats.eng(g2).."S","at a time of the transient")
 	-- following the viewer's cursor
 	W.followCursor(true)
 	W.add("d1",{plot = "tran"})
 	W.cursor(1,0.5e-3)
-	local g3 = res:annotation(top:instancePath(m1),"gm",{kind = "tran",x = 0.5e-3})
-	eq(textOf(m1,"gm=$(@gm)"),"gm="..rigeda.formats.eng(g3).."S","the cursor moved: the values follow")
+	local g3 = res:annotation(p,"gm",{kind = "tran",x = 0.5e-3})
+	eq(slot(m1,nil,2),"gm="..rigeda.formats.eng(g3).."S","the cursor moved: the values follow")
 	W.cursor(2,1.5e-3)
-	eq(textOf(m1,"gm=$(@gm)"),"gm="..rigeda.formats.eng(g3).."S","cursor 2 does not move them")
+	eq(slot(m1,nil,2),"gm="..rigeda.formats.eng(g3).."S","cursor 2 does not move them")
 	W.followCursor(false)
-	-- reset: hidden until the next simulation
+	-- reset: empty until the next simulation
 	W.resetAnnotation()
-	eq(textOf(m1,"gm=$(@gm)"),"","reset: hidden")
+	eq(slot(m1,nil,2),"","reset: empty")
 	eq(W.annotationPoint(),nil,"no point")
 	W.cursor(1,0.2e-3)
-	eq(textOf(m1,"gm=$(@gm)"),"","the cursor does not bring them back")
-	-- the hierarchy: the block's MOS, annotated in the block, shows the values of the copy descended through
-	assert(top:save())
-	local bs = assert(rigeda.openSchematic(amp))
-	local bm = bs:instance("M1")
-	assert(W.annotate(bm,{"gm","v.D"}))
-	assert(bs:save())
-	top = assert(rigeda.openSchematic(own:component("batop")))
-	m1 = top:instance("M1")
+	eq(slot(m1,nil,2),"","the cursor does not bring them back")
+	-- another annotator takes the slots: no mixing
+	rigeda.annotators.register("other",{text = function(_,sl) return sl.pin and "o" or nil end})
+	rigeda.annotators.activate("other")
+	check(not W.annotating(),"another annotator on: the waves one off")
+	eq(slot(m1,"D",1).."|"..slot(m1,nil,2),"o|","its texts, the others empty")
+	rigeda.annotators.unregister("other")
+	assert(W.annotate(true))
 	res = sim(top)
-	check(textOf(m1,"V(D)=$(@v.D)"):match("^V%(D%)=.+V$"),"the next simulation annotates again")
-	-- a block at the top: the voltages of its pins (no currents offered: a subcircuit's pin has none)
-	local bkeys = {}
-	local bu2 = top:instance("U2")
-	for _,c in ipairs(W.annotationChoices(bu2)) do bkeys[#bkeys + 1] = c.key end
-	eq(table.concat(bkeys,","),"v.IN,v.OUT,v.VDD","a block's choices: its pins' voltages")
-	assert(W.annotate(bu2,{"v.IN"}))
-	eq(textOf(bu2,"V(IN)=$(@v.IN)"),"V(IN)="..rigeda.formats.eng(res:plot("op"):get("o1")[1]).."V","a block's pin voltage")
-	eq(textOf(m1,"gm=$(@gm)"),"","gm was not saved this time: hidden")
-	assert(top:save())		-- (the values are kept in the file)
+	check(slot(m1,"D",1):match("V$"),"on again, the next simulation: shown")
+	-- the hierarchy: the block's MOS shows the values of the copy descended through
 	local function inner(u)
-		local s = assert(rigeda.openSchematic(amp:representation("schematic"),{path = top:instancePath(u)}))
-		return s,s:instance("M1")
+		local s2 = assert(rigeda.openSchematic(amp:representation("schematic"),{path = top:instancePath(u)}))
+		return s2,s2:instance("M1")
 	end
 	local _,bm1 = inner(u1)
-	local v1 = textOf(bm1,"V(D)=$(@v.D)")
-	eq(v1,"V(D)="..rigeda.formats.eng(res:plot("op"):get("o1")[1]).."V","descended through U1: its drain is o1")
-	local s2,bm2 = inner(u2)
-	eq(textOf(bm2,"V(D)=$(@v.D)"),"V(D)="..rigeda.formats.eng(res:plot("op"):get("o2")[1]).."V",
-		"through U2: o2")
-	eq(textOf(bm2,"gm=$(@gm)"),"","gm inside the block was not saved: hidden")
-	s2.dirty = false
+	eq(slot(bm1,"D",1),rigeda.formats.eng(res:plot("op"):get("o1")[1]).."V","descended through U1: its drain is o1")
+	local _,bm2 = inner(u2)
+	eq(slot(bm2,"D",1),rigeda.formats.eng(res:plot("op"):get("o2")[1]).."V","through U2: o2")
+	eq(slot(bm2,nil,2),"","gm inside the block was not saved: empty")
 	local plain = assert(rigeda.openSchematic(amp))
-	eq(textOf(plain:instance("M1"),"V(D)=$(@v.D)"),"","opened on its own: not the simulated top, hidden")
-	plain.dirty = false
-	-- the values are kept in the file: a waves plugin without results shows them
+	eq(slot(plain:instance("M1"),"D",1),"","opened on its own: not the simulated top, empty")
+	-- nothing is saved: the file has no values
 	top = assert(rigeda.openSchematic(own:component("batop")))
 	m1 = top:instance("M1")
-	local shown = textOf(m1,"V(D)=$(@v.D)")
-	check(shown:match("^V%(D%)=.+V$"),"a value shown: "..shown)
+	top.dirty = true
 	assert(top:save())
+	local text = files.readFile(top.representation.file)
+	check(not text:find("annotation",1,true) and not text:find(rigeda.formats.eng(vd).."V",1,true),
+		"the schematic file keeps no annotation and no values")
+	-- the results of that simulation opened again (after the session): the slots show them
+	local raw = res.raw
 	W.unload()
 	local W2 = loadfile("../plugins/waves/init.lua")("waves","../plugins/waves")
 	W2.headless = true
 	W2.init(rigeda,{saveAnnotated = true})
 	top = assert(rigeda.openSchematic(own:component("batop")))
 	m1 = top:instance("M1")
-	eq(textOf(m1,"V(D)=$(@v.D)"),shown,"opened again without results: the kept values")
-	-- saveAnnotated: the simulation saves what the texts show
+	eq(slot(m1,"D",1),"","a new session: nothing shown")
+	local opened = assert(NG.open(raw,top))
+	assert(W2.annotate(true))
+	eq(slot(m1,"D",1),rigeda.formats.eng(opened:annotation(top:instancePath(m1),"v.D")).."V",
+		"results opened again: annotated")
+	eq(slot(m1,"D",1),rigeda.formats.eng(vd).."V","the same values as then")
+	-- saveAnnotated: the simulation saves what the slots would show, inside the blocks for every copy
 	res = sim(top)
-	local deck = files.readFile(res.deck)
-	check(deck:find("@m1[gm]",1,true) and deck:find("@m1[id]",1,true),"saveAnnotated: the deck saves gm and id")
-	local d = deck:lower()
+	local d = files.readFile(res.deck):lower()
+	check(d:find("@m1[vth]",1,true) and d:find("@m1[gm]",1,true) and d:find("@m1[vdsat]",1,true) and
+		d:find("@m1[id]",1,true),"saveAnnotated: the deck saves the MOS's vth, gm, vdsat and its drain current")
 	check(d:find("@m.xu1.m1[gm]",1,true) and d:find("@m.xu2.m1[gm]",1,true),
-		"saveAnnotated: gm of the M1 inside the block, for both copies")
-	local _,bm1b = inner(u1)
-	check(textOf(bm1b,"gm=$(@gm)"):match("^gm=.+S$"),"inside the block through U1: gm saved, shown: "..textOf(bm1b,"gm=$(@gm)"))
-	local s2b,bm2b = inner(u2)
-	check(textOf(bm2b,"gm=$(@gm)"):match("^gm=.+S$"),"through U2 too")
-	s2b.dirty = false
-	top = assert(rigeda.openSchematic(own:component("batop")))
-	m1 = top:instance("M1")
-	check(top:contextMenu(m1)[1] and (function()
-		for _,it in ipairs(top:contextMenu(m1)) do if it.id == "annotate" then return true end end
-	end)(),"right click an instance: Annotate...")
+		"inside the block, for both copies")
+	check(slot(m1,nil,1):match("^vth=") and slot(m1,nil,3):match("^vdsat="),"saved: vth and vdsat shown")
+	local _,bmb = inner(u2)
+	check(slot(bmb,nil,2):match("^gm=.+S$"),"inside the block through U2: gm shown")
 	W2.unload()
+	local listed = {}
+	for _,an in ipairs(rigeda.annotators.list()) do listed[#listed + 1] = an.name end
+	check(not table.concat(listed,","):find("waves"),"the plugin unloaded: its annotator gone")
+	eq(rigeda.annotators.active(),nil,"no annotator active")
 	rigeda.plugins.get = getPlugin
-	top.dirty = false
+	rigeda.schematic().dirty = false
 end)
 
 test("hierarchy: the tree, going up, opening an instance",function()

@@ -23,21 +23,25 @@
 --   waves.setPlot(obj, {signals =, kind =, title =})   change a plot (can be undone); false removes a key
 --   waves.plotSignals(obj)          the signals a plot shows (a probe's net now)
 --   waves.updatePictures([sch])     keep each plot's picture from the last results (done after every simulation)
--- Back annotation (annotate.lua): property texts $(@gm), $(@v.D), $(@i.D) show results on the instances.
---   waves.annotate(inst, keys)      add annotation texts to an instance (keys: "gm", "v.D", "i.D" ...); returns them
---   waves.annotationChoices(inst)   what can be annotated on it: {{key =, label =}, ...}
---   waves.annotateAt(point)         the open schematic's annotation point: {kind = "op"} or {kind = "tran", x = 1e-3};
+-- Back annotation (annotate.lua): the waves annotator fills the parts' annotation slots (rigeda.annotators) with
+-- results: by the device letter (M: vth, gm, vdsat; Q: ic, gm; D: id; R, C, L, V: the current), a pin's slots its
+-- voltage and current.
+--   waves.annotate(on)              the waves annotator on (it fills the slots) or off
+--   waves.annotating()              whether it is the active annotator
+--   waves.annotationText(inst, slot)   what it shows in a slot ({n =, pin =}), or nil
+--   waves.annotateAt(point)         the annotation point: {kind = "op"} or {kind = "tran", x = 1e-3};
 --                                   nil: auto (the operating point, else the end of the last analysis)
 --   waves.annotationPoint()         the point in use (nil: none)
 --   waves.followCursor(on)          the annotation point follows cursor 1 of the viewer
---   waves.resetAnnotation()         clear the values (the texts hide) until the next simulation
---   waves.updateAnnotation([sch])   work out the values again (done after each simulation and opening)
+--   waves.resetAnnotation()         empty the slots until the next simulation
+--   waves.openResults(file)         the results of an earlier simulation (its raw file; the ngspice plugin's open)
 -- GUI (in the Waveforms submenus): Tools > Waveforms > Waveform viewer, Plot on the schematic (the signals, then drag
--- its box); right click a wire > Waveforms > Probe; right click a plot > Waveforms > Signals, Analysis, Title, Open in
--- the waveform viewer. Right click an instance > Waveforms > Annotate...; Tools > Waveforms > Back annotation > At the
--- operating point, At..., Follow the cursor (a check mark), Reset.
--- Settings: autoOpen (true), followSelection (true), saveAnnotated (false: the simulation saves what the
--- annotation texts show, the open schematic's and those inside its blocks).
+-- its box), Open simulation results...; right click a wire > Waveforms > Probe; right click a plot > Waveforms >
+-- Signals, Analysis, Title, Open in the waveform viewer. Tools > Waveforms > Back annotation > Annotate (on or off),
+-- At the operating point, At..., Follow the cursor (a check mark), Reset.
+-- Settings: autoOpen (true), followSelection (true), saveAnnotated (false: the simulation saves what the slots would
+-- show, the open schematic's and those inside its blocks), annotateKinds ({<device letter> = {<keys of the part's
+-- slots>}}), annotatePins ({<key of a pin's first slot>, <second>}: default {"v", "i"}).
 local pluginName,folder = ...
 
 local P = {
@@ -430,7 +434,7 @@ function P.unload()
 	local sch = R and R.schematic()
 	if sch and sch.cnvobj and sch.cnvobj.options then sch.cnvobj.options.imageDraw = nil end
 	if Sheet then Sheet.stopSettling() end
-	if R and R.formats then R.formats.unregister("@") end
+	if R and R.annotators and Annot then R.annotators.unregister(Annot.NAME) end
 	headless = nil
 	if R and R.waves == P then R.waves = nil end
 end
@@ -456,15 +460,17 @@ function P.init(rigeda,s)
 	Sheet.attach(R.schematic())
 	Annot = dofile((folder or "plugins/waves").."/annotate.lua"){R = R,
 		results = function() return lastResults end,settings = function() return settings end}
-	P.annotate,P.annotationChoices,P.updateAnnotation = Annot.annotate,Annot.choices,Annot.update
-	function P.annotateAt(pt) return Annot.setPoint(nil,pt) end
-	function P.annotationPoint() local sch = R.schematic() return sch and Annot.point(sch) end
-	function P.followCursor(on) return Annot.follow(nil,on) end
-	function P.resetAnnotation() return Annot.reset() end
-	R.formats.register("@",Annot.resolve)
-	R.events.subscribe("schematicOpened",function(sch) Annot.opened(sch) end,pluginName)
+	P.annotate,P.annotating,P.annotationText = Annot.annotate,Annot.active,Annot.text
+	P.annotateAt,P.followCursor,P.resetAnnotation = Annot.setPoint,Annot.follow,Annot.reset
+	function P.annotationPoint() return Annot.point() end
+	function P.openResults(file)
+		local NG = R.plugins.get("ngspice")
+		if not NG or not NG.open then return nil,"Opening results needs the ngspice plugin" end
+		return NG.open(file)
+	end
+	R.annotators.register(Annot.NAME,{label = "Back annotation (waveforms)",text = Annot.text})
+	R.events.subscribe("schematicOpened",function() if Annot.active() then R.annotators.refresh() end end,pluginName)
 	R.events.subscribe("simulationPrepare",Annot.prepare,pluginName)
-	R.events.subscribe("contextMenu",Annot.contextMenu,pluginName)
 	R.events.subscribe("schematicOpened",Sheet.attach,pluginName)
 	R.events.subscribe("itemMenu",Sheet.itemMenu,pluginName)
 	R.events.subscribe("simulationDone",function(_,res)
@@ -492,25 +498,41 @@ function P.init(rigeda,s)
 		if wx then openViewer() end
 	end)
 	R.gui.addMenu(nil,"&Plot on the schematic",Sheet.startPlace)
-	local function noTexts(what) return Annot.hintNoTexts(nil,what) end
+	R.gui.addMenu(nil,"&Open simulation results...",function()
+		if not wx then return end
+		local okG,G = pcall(require,"rigeda.wxgui")
+		local sch = R.schematic()
+		local dir = sch and sch.component and R.files.join(sch.component.folder,"sim") or ""
+		local dlg = wx.wxFileDialog(okG and G.frame or wx.NULL,"The results of an earlier simulation (its raw file)",dir,
+			"","ngspice results (*.raw)|*.raw|All files|*.*",wx.wxFD_OPEN + wx.wxFD_FILE_MUST_EXIST)
+		if dlg:ShowModal() == wx.wxID_OK then
+			local res,msg = P.openResults(dlg:GetPath())
+			if not res then R.report("error",tostring(msg)) end
+		end
+		dlg:Destroy()
+	end)
+	-- back annotation: on or off, the point, following the cursor
+	local function hint(what) return Annot.hintNoSlots(what) end
+	R.gui.addMenu("Tools/&Back annotation","A&nnotate",function()
+		local on = not Annot.active()
+		Annot.annotate(on)
+		if on and not hint("Annotating, but") then
+			R.gui.message("Annotating at "..Annot.describe(Annot.point()))
+		elseif not on then
+			R.gui.message("Back annotation is off")
+		end
+	end,{checked = function() return Annot.active() end})
 	R.gui.addMenu("Tools/&Back annotation","At the &operating point",function()
 		P.annotateAt({kind = "op"})
-		if not noTexts("Annotating at the operating point, but") then R.gui.message("Annotated at the operating point") end
+		R.gui.message("Annotating at the operating point"..(Annot.active() and "" or " (turn Annotate on to see it)"))
 	end)
 	R.gui.addMenu("Tools/&Back annotation","&At...",function() if wx then Annot.askPoint() end end)
 	R.gui.addMenu("Tools/&Back annotation","Follow the &cursor",function()
-		local sch = R.schematic()
-		if not sch then return end
-		local on = not Annot.state(sch).follow
-		Annot.follow(sch,on)
-		if not (on and noTexts("The annotation follows cursor 1, but")) then
-			R.gui.message(on and "The annotation follows cursor 1 of the waveform viewer" or
-				"The annotation stays at "..Annot.describe(Annot.point(sch)))
-		end
-	end,{checked = function()
-		local sch = R.schematic()
-		return sch and sch.kind ~= "drawing" and Annot.state(sch).follow and true or false
-	end})
+		local on = not Annot.state().follow
+		Annot.follow(on)
+		R.gui.message(on and "The annotation follows cursor 1 of the waveform viewer" or
+			"The annotation stays at "..Annot.describe(Annot.point()))
+	end,{checked = function() return Annot.state().follow and true or false end})
 	R.gui.addMenu("Tools/&Back annotation","&Reset",function()
 		P.resetAnnotation()
 		R.gui.message("The annotation was reset")

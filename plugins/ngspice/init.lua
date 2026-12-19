@@ -26,6 +26,9 @@
 --                          Tools > Stop background jobs kills ngspice): the job, or nil and the problems.
 --                          onDone(results) or onDone(nil, problems) when it ends. Tools > ngspice > Simulate (F9) uses it
 --   readRaw(text)          the plots of a raw file's text (ASCII or binary)
+--   open(raw[, sch])       the results of an earlier simulation: its raw file, with the names of the design's netlist
+--                          made again (the design should be as it was simulated); sends simulationDone like a
+--                          simulation. sch: the open schematic by default (a block descended into: its top's design)
 --   program()              the ngspice program used, or nil
 --   last                   the last results
 --   commonValues(letter)   the values a device of a kind usually has (by the first letter of its name: m, q, d, r ...)
@@ -236,7 +239,9 @@ local function prepare(sch)
 				wanted[#wanted + 1] = v
 			end
 		end
-	end}
+	end,
+	-- the name an instance has in the netlist (m1, m.xu3.m1: its letter is its kind), or nil
+	deviceName = function(_,path) return probe:deviceName(path) end}
 	R.events.emit("simulationPrepare",sch,request)
 	if #wanted > 0 then
 		local own = false
@@ -275,6 +280,28 @@ local function prepare(sch)
 	os.remove(log)
 	return {sch = sch,deck = deck,raw = raw,log = log,problems = problems,names = names,
 		command = string.format('"%s" -b -r "%s" -o "%s" "%s"',prog,raw,log,deck)}
+end
+
+function P.open(raw,sch)
+	sch = sch or R.schematic()
+	if not sch or sch.kind == "drawing" then return nil,"Open the schematic that was simulated first" end
+	local top = sch
+	if sch.path and sch.path.top then
+		local rep = R.representationOf(sch.path.top)
+		local t = rep and R.readSchematic(rep)
+		if t then top = t end
+	end
+	local NL = R.plugins.get("netlister")
+	if not NL then return nil,"The netlister plugin is not loaded" end
+	local _,_,names = NL.netlist(top,"ngspice")
+	local text = R.files.readFile(raw)
+	if not text or text == "" then return nil,"Cannot read "..tostring(raw) end
+	local ok,plots = pcall(P.readRaw,text)
+	if not ok or type(plots) ~= "table" or #plots == 0 then return nil,"No results in "..tostring(raw) end
+	local res = setmetatable({raw = raw,problems = {},plots = plots,names = names,top = names and names.top},Results)
+	P.last = res
+	R.events.emit("simulationDone",sch,res)
+	return res
 end
 
 -- The results of a simulation that ran (ngspice's log and raw file); sends simulationDone
