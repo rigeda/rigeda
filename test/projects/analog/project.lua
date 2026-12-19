@@ -15,5 +15,5 @@ return {
 			pathMode = "absolute",
 		},
 	},
-	name = "RLC",
+	name = "analog",
 }

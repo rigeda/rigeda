@@ -604,7 +604,7 @@ rigeda.Instance.hello = function(inst) return "I am "..inst.ref end   -- plugins
 | `test/run.lua` | all the automatic tests: 64 groups, about 1230 checks, headless (no window) |
 | `test/checkglobals.lua` | finds globals in the modules that would be nil when they run |
 | `test/libs/basic` | the small library the tests use (made by `test/makelib.lua`) |
-| `test/projects/RLC` | a project to open by hand: a series RLC circuit with a step input |
+| `test/projects/analog` | a project to open by hand: a series RLC circuit with a step input, a CMOS inverter (a block with its symbol) and a ring oscillator of five of them |
 | `test/out` | where the tests write their projects; deleted at the start of every run |
 
 The switchcap plugin has its own tests in its repository (`switchcap/rigeda/test.lua`).
@@ -759,7 +759,7 @@ libs/basic, libs/sheets  the libraries
 src/rigeda/images/       toolbar icons; appicon*.png and .ico, the app icon
 tools/                   makebasic.lua, makesheets.lua, symbols.lua (drawings from a short description), appicon.lua,
                          apidoc.lua (the website's API reference pages)
-test/                    tests, the test library, test projects (test/projects/RLC)
+test/                    tests, the test library, test projects (test/projects/analog)
 doc/Plan.md              the plan
 doc/Tasks.md             the task stack (what is next)
 doc/tutorials/           the tutorials' plugins (bom, xyce; the tutorials are on the website)
