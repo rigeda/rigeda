@@ -19,6 +19,8 @@ return {
 		{name = "waves", path = "plugins/waves", settings = {autoOpen = true, followSelection = true}},
 		{name = "properties", path = "plugins/properties", settings = {}},
 		{name = "instances", path = "plugins/instances", settings = {}},
+		-- an annotator: a pin's annotation slot shows how many pins of other parts its net reaches
+		{name = "connections", path = "plugins/connections", settings = {}},
 		-- AI clients (Claude Code) control rigeda over HTTP on this computer; Tools > MCP server shows how to connect
 		{name = "mcpserver", path = "plugins/mcpserver", settings = {port = 8765, autoStart = true}},
 	},

@@ -2485,6 +2485,45 @@ local function builder(sch,lib)
 	return B
 end
 
+test("connections plugin: an annotator of connection counts",function()
+	loadPhase3Plugins()
+	local C = dofile("../plugins/connections/init.lua")
+	C.init(rigeda)
+	stdProject()
+	local sch = freshSchematic("conn1")
+	local B = builder(sch,"std")
+	local v = B.place("V",0,0,"V1")
+	local r1 = B.place("R",300,0,"R1")
+	local r2 = B.place("R",600,0,"R2")
+	B.label("a",v,"P") B.label("a",r1,"1")
+	B.label("b",r1,"2") B.label("b",r2,"1")
+	B.ground(v,"N") B.ground(r2,"2")
+	local function slot(inst,pin,n)
+		for _,e in ipairs(inst:slots()) do if e.pin == pin and e.n == n then return e.obj.data.text end end
+	end
+	eq(slot(r1,"1",1),"","off: empty")
+	assert(C.annotate(true))
+	check(C.annotating(),"on")
+	eq(slot(r1,"1",1),"1","R1 pin 1: the net a reaches V1")
+	eq(slot(r1,"2",1),"1","R1 pin 2: R2")
+	eq(slot(r2,"2",1),"3","R2 pin 2: the ground net, V1 and the two ground symbols")
+	eq(slot(r1,"1",2),"","a pin's second slot: not this annotator's")
+	eq(slot(r1,nil,1),"","nor the part's slots")
+	-- the wiring changes: the counts follow
+	local r3 = B.place("R",900,0,"R3")
+	B.label("a",r3,"1")
+	eq(slot(r1,"1",1),"2","another part on net a: 2")
+	eq(C.count(r3:port("1")),2,"count(port)")
+	-- another annotator takes the slots
+	rigeda.annotators.register("t2",{text = function() return nil end})
+	rigeda.annotators.activate("t2")
+	eq(slot(r1,"1",1),"","another annotator: the counts gone")
+	rigeda.annotators.unregister("t2")
+	C.unload()
+	eq(rigeda.annotators.active(),nil,"unloaded: off")
+	sch.dirty = false
+end)
+
 test("netlister: template language",function()
 	local _,_,NL = loadPhase3Plugins()
 	local nets = {["1"] = "in",["2"] = "0",["3"] = "c1",["4"] = "0"}
