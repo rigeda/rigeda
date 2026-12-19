@@ -458,7 +458,7 @@ To write one, start with the [tutorials](#tutorials).
 | Plugin | What it does |
 |---|---|
 | projectmanager | The Project manager window (Ctrl+M): projects, libraries, components, search, preview, placing. Numbering, in Tools > Project manager: Number the references (the `R?` parts), Number all the references again, Check the references. |
-| properties | The Properties page: the selected part's properties, or the selected wire's net (its name, signals, buses and pins; editing the name renames its labels); anything else selected shows its own: a pin (name, number, type; the name editable, and whether it shows), a text (editable), a shape, a group, several items. |
+| properties | The Properties page: the selected part's properties, or the selected wire's net (its name, signals, buses and pins; editing the name renames its labels); anything else selected shows its own, also an item inside a part (the clicks after the first): a pin (in a symbol its name, number and type editable, the type one of the library's, written to component.lua; on a placed part read only, with its net), a text (editable; a property text its format), a shape, a slot, a group, several items. |
 | netlister | Tools > Netlister > Write the ngspice netlist writes `<schematic>.cir`; Show the ngspice netlist shows it. Blocks become `.subckt`s. Reports unnumbered or repeated references, unconnected pins, missing values and wrong bus widths. |
 | ngspice | Tools > ngspice > Simulate (F9), in the background. Other plugins get the results with the `simulationDone` event. |
 | waves | The waveform viewer and `rigeda.waves`; plots on the schematic; the back annotation annotator (fills the parts' annotation slots with results). |
