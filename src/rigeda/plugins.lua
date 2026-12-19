@@ -28,11 +28,20 @@ local files = require("rigeda.files")
 local gui = require("rigeda.gui")
 local table = table
 
+local function titleOf(p,name)
+	if type(p) == "table" then
+		if type(p.menuTitle) == "string" then return p.menuTitle end
+		local t = type(p._DESCRIPTION) == "string" and p._DESCRIPTION:match("^([^:]+):")
+		if t then return t end
+	end
+	return name
+end
+
 -- Run a plugin's init with what it adds to the GUI marked as its own
 local function runInit(p,name,rigeda,settings)
-	gui.owner = name
+	gui.owner,gui.ownerTitle = name,titleOf(p,name)
 	local ok,err = xpcall(p.init,debug.traceback,rigeda,settings)
-	gui.owner = nil
+	gui.owner,gui.ownerTitle = nil,nil
 	if not ok then
 		rigeda.events.unsubscribeOwner(name)
 		gui.removeOwner(name)
@@ -263,6 +272,11 @@ function reload(name,entry,baseDir)
 end
 
 -- The plugin table of a loaded plugin, or nil,msg
+-- A plugin's title (its submenu): its menuTitle, else its _DESCRIPTION before a colon, else its name
+function title(name)
+	return titleOf(loaded[name],name)
+end
+
 function get(name)
 	if loaded[name] then
 		return loaded[name]

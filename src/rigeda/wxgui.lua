@@ -23,6 +23,8 @@ local require = require
 local tostring = tostring
 local tonumber = tonumber
 local ipairs = ipairs
+local pairs = pairs
+local pcall = pcall
 local type = type
 local table = table
 local string = string
@@ -49,8 +51,10 @@ local bars = {}
 local bar
 local cnvobj
 local nextId = wx.wxID_HIGHEST + 1
-local menus = {}		-- title -> wxMenu
-local fileInsert		-- position in the File menu where plugin items go (before Exit)
+-- The menus as nodes: {menu = wxMenu, subs = {[name] = node}, n = <items>, parent =, item = <its item in the parent>,
+-- insertAt = <where new items go, nil: the end>}; the top ones by name (no &, lower case)
+local menuNodes = {}
+local menuChecks = {}	-- item id -> {fn = function() return on end, radio =}
 local modeButtons = {}	-- {button=, mode=, shape=}
 local toggles = {}		-- name -> toggle button (grid, snap, blocking rectangles, side panel)
 
@@ -502,48 +506,130 @@ end
 ------------------------------------------------------------------------------------------------------------------------
 -- Menus and toolbar
 
-local function menuNamed(title)
-	if menus[title] then
-		return menus[title]
+local function plainName(name)
+	return (tostring(name):gsub("&",""):match("^%s*(.-)%s*$"):lower())
+end
+
+-- A new item where the node takes them: id, text, then a submenu (wxMenu) or the kind; id wxID_SEPARATOR a separator.
+-- Only wxMenu's Append and Insert make the items (they give the menu the item and the submenu: a wxMenuItem or a
+-- wxMenu made in Lua and handed over otherwise stays Lua's, and its collection crashes the menu later)
+local function insertItem(node,id,text,subOrKind)
+	local m,item = node.menu
+	local sub = type(subOrKind) == "userdata" and subOrKind
+	if node.insertAt then
+		if id == wx.wxID_SEPARATOR then
+			item = m:InsertSeparator(node.insertAt)
+		elseif sub then
+			item = m:Insert(node.insertAt,id,text,sub,"")
+		else
+			item = m:Insert(node.insertAt,id,text,"",subOrKind or wx.wxITEM_NORMAL)
+		end
+		node.insertAt = node.insertAt + 1
+	else
+		if id == wx.wxID_SEPARATOR then
+			item = m:AppendSeparator()
+		elseif sub then
+			item = m:Append(id,text,sub,"")
+		else
+			item = m:Append(id,text,"",subOrKind or wx.wxITEM_NORMAL)
+		end
 	end
+	node.n = node.n + 1
+	return item
+end
+
+-- A top menu (made before Help when it is new)
+local function topNode(title)
+	local key = plainName(title)
+	if menuNodes[key] then return menuNodes[key] end
+	local label = tostring(title):find("&",1,true) and title or ("&"..title)
 	local m = wx.wxMenu()
-	menus[title] = m
-	-- Plugin menus go before Plugins and Help
-	local pos = menuBar:FindMenu("&Plugins")
+	local node = {menu = m,subs = {},n = 0,title = label,key = key}
+	menuNodes[key] = node
+	local pos = menuBar:FindMenu("Help")
 	if pos == wx.wxNOT_FOUND then
-		pos = menuBar:FindMenu("&Help")
-	end
-	if pos == wx.wxNOT_FOUND then
-		menuBar:Append(m,title)
+		menuBar:Append(m,label)
 	else
-		menuBar:Insert(pos,m,title)
+		menuBar:Insert(pos,m,label)
 	end
-	return m
+	return node
 end
 
-local function addMenuItem(menu,label,action,shortcut,pos)
+local function subNode(parent,name)
+	local key = plainName(name)
+	if parent.subs[key] then return parent.subs[key] end
+	local m = wx.wxMenu()
+	local node = {menu = m,subs = {},n = 0,parent = parent,key = key}
+	node.item = insertItem(parent,newId(),name,m)
+	parent.subs[key] = node
+	return node
+end
+
+-- The node of a path (an array of names, the top menu first)
+local function nodeOf(parts)
+	local node = topNode(parts[1] or "Tools")
+	for i = 2,#parts do node = subNode(node,parts[i]) end
+	return node
+end
+
+-- An item in a node: spec = {label =, action =, shortcut =, checked = function() end, radio =}; label "-" a
+-- separator. Returns the wxMenuItem
+local function addItem(node,spec)
+	if spec.label == "-" then
+		return insertItem(node,wx.wxID_SEPARATOR)
+	end
 	local id = newId()
-	local text = shortcut and (label.."\t"..shortcut) or label
-	if pos then
-		menu:Insert(pos,id,text)
-	else
-		menu:Append(id,text)
-	end
-	frame:Connect(id,wx.wxEVT_COMMAND_MENU_SELECTED,function()
-		guarded(action)
-	end)
-	return id
+	local kind = spec.radio and wx.wxITEM_RADIO or spec.checked and wx.wxITEM_CHECK or wx.wxITEM_NORMAL
+	local item = insertItem(node,id,spec.shortcut and (spec.label.."\t"..spec.shortcut) or spec.label,kind)
+	local action = spec.action
+	frame:Connect(id,wx.wxEVT_COMMAND_MENU_SELECTED,function() guarded(action) end)
+	if spec.checked then menuChecks[id] = {fn = spec.checked,radio = spec.radio} end
+	return item
 end
 
--- A menu item of a plugin: File items go before Exit
-local function pluginMenuItem(s)
-	if s.menu == "&File" or s.menu == "File" then
-		s._menu,s._id = menus["&File"],addMenuItem(menus["&File"],s.label,s.action,s.shortcut,fileInsert)
-		fileInsert = fileInsert + 1
-	else
-		s._menu = menuNamed(s.menu)
-		s._id = addMenuItem(s._menu,s.label,s.action,s.shortcut)
+-- The check marks follow their state each time a menu opens
+local function updateChecks()
+	for id,c in pairs(menuChecks) do
+		local ok,on = pcall(c.fn)
+		if ok and menuBar:FindItem(id) then
+			if on then
+				menuBar:Check(id,true)
+			elseif not c.radio then
+				menuBar:Check(id,false)
+			end
+		end
 	end
+end
+
+-- Take an item away; a submenu left empty goes too (a top menu only when it is not the core's)
+local function removeItem(node,item)
+	local id = item:GetId()
+	if id ~= wx.wxID_SEPARATOR then
+		frame:Disconnect(id,wx.wxEVT_COMMAND_MENU_SELECTED)
+		menuChecks[id] = nil
+	end
+	node.menu:Destroy(item)
+	node.n = node.n - 1
+	if node.insertAt then node.insertAt = node.insertAt - 1 end
+	if node.n <= 0 and not node.core then
+		if node.parent then
+			node.parent.subs[node.key] = nil
+			removeItem(node.parent,node.item)
+		else
+			local pos = menuBar:FindMenu(node.title)
+			if pos ~= wx.wxNOT_FOUND then
+				local m = menuBar:Remove(pos)
+				if m then m:delete() end
+			end
+			menuNodes[node.key] = nil
+		end
+	end
+end
+
+-- A menu item of a plugin (rigeda.gui.addMenu): where rigeda.gui.placeOf puts it
+local function pluginMenuItem(s)
+	local node = nodeOf(gui.placeOf(s))
+	s._node,s._item = node,addItem(node,s)
 end
 
 -- A tool bar: a panel of the frame with a row (or a column: vertical) of buttons
@@ -641,12 +727,8 @@ end
 
 -- Take away what a plugin added (it was unloaded or is reloaded)
 local function removePluginItem(kind,spec)
-	if kind == "menu" and spec._menu and spec._id then
-		frame:Disconnect(spec._id,wx.wxEVT_COMMAND_MENU_SELECTED)
-		spec._menu:Destroy(spec._id)
-		if spec._menu == menus["&File"] then
-			fileInsert = fileInsert - 1
-		end
+	if kind == "menu" and spec._node and spec._item then
+		removeItem(spec._node,spec._item)
 	elseif kind == "tool" and spec._button then
 		spec._button:Destroy()
 		bars.right.panel:Layout()
@@ -660,7 +742,7 @@ local function removePluginItem(kind,spec)
 			end
 		end
 	end
-	spec._menu,spec._id,spec._button,spec._page = nil,nil,nil,nil
+	spec._node,spec._item,spec._button,spec._page = nil,nil,nil,nil
 end
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1409,19 +1491,50 @@ end
 
 -- The right click menu of an instance or another item (editor.showContextMenu): items = {{label =, action =}, ...};
 -- an action is called with what was clicked
-local function contextMenu(inst,items)
-	if #items == 0 then return end
-	local menu = wx.wxMenu()
+-- The wxMenu of a right click menu and its actions (id -> function)
+function contextMenuOf(inst,items)
 	local actions = {}
-	for _,it in ipairs(items) do
-		if it.label == "-" then
-			menu:AppendSeparator()
-		else
-			local id = newId()
-			menu:Append(id,it.label)
-			actions[id] = it.action
+	-- a menu from a tree of rigeda.gui.contextItems: no separator first, last or twice; one before the submenus
+	local function fill(menu,list)
+		local last = "start"
+		for _,e in ipairs(list) do
+			if e.sub then
+				local m = wx.wxMenu()
+				fill(m,e.sub)
+				if m:GetMenuItemCount() > 0 then
+					if last == "item" then menu:AppendSeparator() end
+					menu:Append(newId(),e.label,m,"")
+					last = "sub"
+				else
+					m:delete()
+				end
+			elseif e.label == "-" then
+				if last ~= "start" and last ~= "sep" then last = "pending" end
+			else
+				if last == "pending" then menu:AppendSeparator() end
+				local it = e.item
+				local id = newId()
+				local on = it.checked
+				if type(on) == "function" then
+					local ok,v = pcall(on,inst)
+					on = ok and v
+				end
+				local kind = it.radio and wx.wxITEM_RADIO or it.checked ~= nil and wx.wxITEM_CHECK or wx.wxITEM_NORMAL
+				menu:Append(id,it.label,"",kind)
+				if it.checked ~= nil and (on or not it.radio) then menu:Check(id,on and true or false) end
+				actions[id] = it.action
+				last = "item"
+			end
 		end
 	end
+	local menu = wx.wxMenu()
+	fill(menu,gui.contextItems(items))
+	return menu,actions
+end
+
+local function contextMenu(inst,items)
+	if #items == 0 then return end
+	local menu,actions = contextMenuOf(inst,items)
 	menu:Connect(wx.wxEVT_COMMAND_MENU_SELECTED,function(event)
 		local a = actions[event:GetId()]
 		if a then
@@ -1466,39 +1579,59 @@ local SHAPENAMES = {LINE = "Line",RECT = "Rectangle",FILLEDRECT = "Filled rectan
 local function buildMenus()
 	menuBar = wx.wxMenuBar()
 	frame:SetMenuBar(menuBar)
-	local file = wx.wxMenu()
-	menuBar:Append(file,"&File")
-	menus["&File"] = file
-	addMenuItem(file,"&Save",save,"Ctrl+S")
-	addMenuItem(file,"&Print to scale...",printToScale,"Ctrl+P")
-	addMenuItem(file,"Print &fit to page...",printDocument)
-	addMenuItem(file,"&Close document",closeDocument)
-	fileInsert = file:GetMenuItemCount()	-- plugins' File items go here
-	file:AppendSeparator()
-	addMenuItem(file,"E&xit",function() frame:Close() end)
+	local function top(name)
+		local n = topNode(name)
+		n.core = true
+		return n
+	end
+	local function sub(node,name)
+		local n = subNode(node,name)
+		n.core = true
+		return n
+	end
+	local function item(node,label,action,opts)
+		opts = opts or {}
+		return addItem(node,{label = label,action = action,shortcut = opts.shortcut,checked = opts.checked,
+			radio = opts.radio})
+	end
+	local function sep(node) addItem(node,{label = "-"}) end
 
-	local edit = wx.wxMenu()
-	menuBar:Append(edit,"&Edit")
-	menus["&Edit"] = edit
-	addMenuItem(edit,"&Undo   (Ctrl+Z)",function() editor.key("undo") end)
-	addMenuItem(edit,"&Redo   (Ctrl+Y)",function() editor.key("redo") end)
-	edit:AppendSeparator()
-	addMenuItem(edit,"Cu&t   (Ctrl+X)",function() editor.key("cut") end)
-	addMenuItem(edit,"&Copy   (Ctrl+C)",function() editor.key("copy") end)
-	addMenuItem(edit,"&Paste   (Ctrl+V)",function() editor.key("paste") canvasFocus() end)
-	addMenuItem(edit,"&Delete   (Del)",function() editor.key("delete") end)
-	edit:AppendSeparator()
-	addMenuItem(edit,"&Move   (M)",function() result(editor.startMove("move")) canvasFocus() syncModes() end)
-	addMenuItem(edit,"Dra&g   (D)",function() result(editor.startMove("drag")) canvasFocus() syncModes() end)
-	addMenuItem(edit,"R&otate   (R, Shift+R back)",function() editor.key("rotate") end)
-	addMenuItem(edit,"Flip &horizontally   (H)",function() editor.key("flipH") end)
-	addMenuItem(edit,"Flip &vertically   (V)",function() editor.key("flipV") end)
-	addMenuItem(edit,"&Group shapes   (Ctrl+G)",function() editor.key("group") end)
-	addMenuItem(edit,"&Ungroup   (Ctrl+Shift+G)",function() editor.key("ungroup") end)
-	addMenuItem(edit,"&Attributes...   (Ctrl+E)",attributes)
-	edit:AppendSeparator()
-	addMenuItem(edit,"Pin: show or hide the &name",function() result(editor.showPinNames()) end)
-	addMenuItem(edit,"Pin: re&name...",function()
+	local file = top("&File")
+	item(file,"&Save",save,{shortcut = "Ctrl+S"})
+	local pr = sub(file,"&Print")
+	item(pr,"To &scale...",printToScale,{shortcut = "Ctrl+P"})
+	item(pr,"&Fit to page...",printDocument)
+	item(file,"&Close document",closeDocument)
+	file.insertAt = file.menu:GetMenuItemCount()	-- plugins' File items go here
+	file.menu:AppendSeparator()
+	local exitId = newId()
+	file.menu:Append(exitId,"E&xit")
+	frame:Connect(exitId,wx.wxEVT_COMMAND_MENU_SELECTED,function() frame:Close() end)
+
+	local edit = top("&Edit")
+	item(edit,"&Undo   (Ctrl+Z)",function() editor.key("undo") end)
+	item(edit,"&Redo   (Ctrl+Y)",function() editor.key("redo") end)
+	sep(edit)
+	item(edit,"Cu&t   (Ctrl+X)",function() editor.key("cut") end)
+	item(edit,"&Copy   (Ctrl+C)",function() editor.key("copy") end)
+	item(edit,"&Paste   (Ctrl+V)",function() editor.key("paste") canvasFocus() end)
+	item(edit,"&Delete   (Del)",function() editor.key("delete") end)
+	sep(edit)
+	item(edit,"&Move   (M)",function() result(editor.startMove("move")) canvasFocus() syncModes() end)
+	item(edit,"Dra&g   (D)",function() result(editor.startMove("drag")) canvasFocus() syncModes() end)
+	item(edit,"R&otate   (R, Shift+R back)",function() editor.key("rotate") end)
+	local flip = sub(edit,"&Flip")
+	item(flip,"&Horizontally   (H)",function() editor.key("flipH") end)
+	item(flip,"&Vertically   (V)",function() editor.key("flipV") end)
+	sep(edit)
+	item(edit,"&Select   (Esc)",function() editor.setMode("select") syncModes() end)
+	item(edit,"&Group shapes   (Ctrl+G)",function() editor.key("group") end)
+	item(edit,"&Ungroup   (Ctrl+Shift+G)",function() editor.key("ungroup") end)
+	sep(edit)
+	item(edit,"&Attributes...   (Ctrl+E)",attributes)
+	local pin = sub(edit,"P&in")
+	item(pin,"Show or hide the &name",function() result(editor.showPinNames()) end)
+	item(pin,"Re&name...",function()
 		local ports = editor.selectedPorts()
 		if #ports ~= 1 then
 			return result(nil,"Select one pin (its graphic or its name) first")
@@ -1506,65 +1639,90 @@ local function buildMenus()
 		local n = wx.wxGetTextFromUser("Pin name","Rename pin",ports[1].name or "",frame)
 		if n ~= "" then result(editor.renamePin(n)) end
 	end)
-	addMenuItem(edit,"Pin: change the &graphic...",function() pinGraphic() end)
-	edit:AppendSeparator()
-	addMenuItem(edit,"Pre&ferences...",function() preferences() end)
+	item(pin,"Change the &graphic...",function() pinGraphic() end)
+	sep(edit)
+	item(edit,"Pre&ferences...",function() preferences() end)
 
-	local drawMenu = wx.wxMenu()
-	menuBar:Append(drawMenu,"&Draw")
-	menus["&Draw"] = drawMenu
-	addMenuItem(drawMenu,"&Select   (Esc)",function() editor.setMode("select") syncModes() end)
-	addMenuItem(drawMenu,"&Wire (connector)   (W)",function() editor.key("wire") canvasFocus() syncModes() end)
-	addMenuItem(drawMenu,"Net &label...   (L)",function() addLabel("label") end)
-	addMenuItem(drawMenu,"&Port (pin)...   (P)",addPin)
-	drawMenu:AppendSeparator()
+	local drawMenu = top("&Draw")
+	item(drawMenu,"&Wire (connector)   (W)",function() editor.key("wire") canvasFocus() syncModes() end)
+	item(drawMenu,"Net &label...   (L)",function() addLabel("label") end)
+	item(drawMenu,"&Port (pin)...   (P)",addPin)
+	item(drawMenu,"&Text...   (T)",addText)
+	sep(drawMenu)
+	local shapes = sub(drawMenu,"&Shapes")
 	for _,shape in ipairs{"LINE","RECT","FILLEDRECT","ELLIPSE","FILLEDELLIPSE","ARC","FILLEDARC","BLOCKINGRECT"} do
-		addMenuItem(drawMenu,SHAPENAMES[shape],function() draw(shape) end)
+		item(shapes,SHAPENAMES[shape],function() draw(shape) end)
 	end
-	addMenuItem(drawMenu,"&Text...   (T)",addText)
-	addMenuItem(drawMenu,"Pin &graphic...",pinGraphic)
 
-	local view = wx.wxMenu()
-	menuBar:Append(view,"&View")
-	menus["&View"] = view
-	addMenuItem(view,"Zoom &in   (])",zoomIn)
-	addMenuItem(view,"Zoom &out   ([)",zoomOut)
-	addMenuItem(view,"Zoom &1:1",zoomReset)
-	addMenuItem(view,"Zoom to &fit   (F)",zoomFit)
-	view:AppendSeparator()
-	addMenuItem(view,"Show or hide the &grid",function() setGridVisible(not cnvobj.viewOptions.gridVisibility) end)
-	addMenuItem(view,"&Snap to the grid on or off",function() setSnap(not cnvobj.grid.snapGrid) end)
-	addMenuItem(view,"Grid si&ze...",gridSize)
-	addMenuItem(view,"Show or hide &blocking rectangles",function() setBlockingVisible(not cnvobj.viewOptions.showBlockingRect) end)
-	addMenuItem(view,"Show or hide the &ports (pins)",function() setPortsVisible(not cnvobj.viewOptions.showPorts) end)
-	addMenuItem(view,"Junctions: &dots",function() setJunctions("ELLIPSE",3) end)
-	addMenuItem(view,"Junctions: s&quares",function() setJunctions("RECT",3) end)
-	addMenuItem(view,"Junctions: &none",function() setJunctions("ELLIPSE",0) end)
-	view:AppendSeparator()
-	addMenuItem(view,"&Rulers",function() showRulers() end)
-	addMenuItem(view,"Ruler unit: &mm",function() setRulerUnit("mm") end)
-	addMenuItem(view,"Ruler unit: &inch",function() setRulerUnit("inch") end)
-	addMenuItem(view,"Ruler &origin at the selection's top left",originAtSelection)
-	addMenuItem(view,"Ruler origin &back to 0,0",originReset)
-	view:AppendSeparator()
-	addMenuItem(view,"Side &panel",function() showSidePanel() end)
-	addMenuItem(view,"&Log panel",function() showLogPanel() end)
-	addMenuItem(view,"Lua &terminal",showTerminal,"Ctrl+T")
+	local view = top("&View")
+	local zoom = sub(view,"&Zoom")
+	item(zoom,"Zoom &in   (])",zoomIn)
+	item(zoom,"Zoom &out   ([)",zoomOut)
+	item(zoom,"Zoom &1:1",zoomReset)
+	item(zoom,"Zoom to &fit   (F)",zoomFit)
+	local grid = sub(view,"&Grid")
+	item(grid,"&Show",function() setGridVisible(not cnvobj.viewOptions.gridVisibility) end,
+		{checked = function() return cnvobj.viewOptions.gridVisibility end})
+	item(grid,"S&nap to the grid",function() setSnap(not cnvobj.grid.snapGrid) end,
+		{checked = function() return cnvobj.grid.snapGrid end})
+	item(grid,"Si&ze...",gridSize)
+	local show = sub(view,"&Show")
+	item(show,"&Blocking rectangles",function() setBlockingVisible(not cnvobj.viewOptions.showBlockingRect) end,
+		{checked = function() return cnvobj.viewOptions.showBlockingRect end})
+	item(show,"&Ports (pins)",function() setPortsVisible(not cnvobj.viewOptions.showPorts) end,
+		{checked = function() return cnvobj.viewOptions.showPorts end})
+	local junction = sub(view,"&Junctions")
+	local function jn() local j = R.config.junction or {} return j.shape == "RECT" and "RECT" or "ELLIPSE",tonumber(j.size) or 3 end
+	item(junction,"&Dots",function() setJunctions("ELLIPSE",3) end,
+		{radio = true,checked = function() local sh,sz = jn() return sh == "ELLIPSE" and sz > 0 end})
+	item(junction,"S&quares",function() setJunctions("RECT",3) end,
+		{radio = true,checked = function() local sh,sz = jn() return sh == "RECT" and sz > 0 end})
+	item(junction,"&None",function() setJunctions("ELLIPSE",0) end,
+		{radio = true,checked = function() local _,sz = jn() return sz <= 0 end})
+	local rulers = sub(view,"&Rulers")
+	item(rulers,"&Show",function() showRulers() end,{checked = function() return rulerTop and rulerTop:IsShown() end})
+	sep(rulers)
+	item(rulers,"Unit: &mm",function() setRulerUnit("mm") end,{radio = true,checked = function() return rulerUnit() == 1 end})
+	item(rulers,"Unit: &inch",function() setRulerUnit("inch") end,{radio = true,checked = function() return rulerUnit() ~= 1 end})
+	sep(rulers)
+	item(rulers,"&Origin at the selection's top left",originAtSelection)
+	item(rulers,"Origin &back to 0,0",originReset)
+	sep(view)
+	local panels = sub(view,"&Panels")
+	item(panels,"&Side panel",function() showSidePanel() end,{checked = function() return splitter:IsSplit() end})
+	item(panels,"&Log panel",function() showLogPanel() end,{checked = function() return vsplit:IsSplit() end})
 
-	local pl = wx.wxMenu()
-	menuBar:Append(pl,"&Plugins")
-	menus["&Plugins"] = pl
-	addMenuItem(pl,"Plugin &manager...",function() pluginmanager.show(frame) end)
+	-- Tools: the plugin manager and the Lua terminal, then a submenu for each plugin (rigeda.gui.placeOf), then
+	-- stopping the jobs
+	local tools = top("&Tools")
+	item(tools,"Plugin &manager...",function() pluginmanager.show(frame) end)
+	item(tools,"Lua &terminal",showTerminal,{shortcut = "Ctrl+T"})
+	sep(tools)
+	tools.insertAt = tools.menu:GetMenuItemCount()
+	tools.menu:AppendSeparator()
+	local stopId = newId()
+	tools.menu:Append(stopId,"&Stop background jobs (simulations)")
+	frame:Connect(stopId,wx.wxEVT_COMMAND_MENU_SELECTED,function()
+		guarded(function()
+			if #R.jobs.running() == 0 then
+				R.report("info","Nothing runs in the background")
+			end
+			R.jobs.stopAll()
+		end)
+	end)
 
-	local help = wx.wxMenu()
-	menuBar:Append(help,"&Help")
-	menus["&Help"] = help
-	addMenuItem(help,"&About",function()
-		local lines = {"rigeda "..R._VERSION,"","Plugins:"}
+	local help = top("&Help")
+	item(help,"&About rigeda",function()
+		local lines = {"rigeda "..R._VERSION,"A schematic editor in Lua, built on lua-gl, extended by plugins",
+			"https://rigeda.org","MIT license","","Plugins:"}
 		for _,p in ipairs(R.plugins.describe()) do
 			lines[#lines + 1] = "  "..p.name.." "..p.version.." "..p.state..(p.error and (": "..p.error:match("[^\n]*")) or "")
 		end
 		wx.wxMessageBox(table.concat(lines,"\n"),"About rigeda",wx.wxOK,frame)
+	end)
+	frame:Connect(wx.wxEVT_MENU_OPEN,function(event)
+		updateChecks()
+		event:Skip()
 	end)
 end
 
@@ -1891,13 +2049,6 @@ function build()
 		end
 		showJobs()
 	end,"wxgui")
-	addMenuItem(menuNamed("&Tools"),"&Stop background jobs (simulations)",function()
-		local list = R.jobs.running()
-		if #list == 0 then
-			R.report("info","Nothing runs in the background")
-		end
-		R.jobs.stopAll()
-	end)
 
 	-- Mouse position and title; the background jobs
 	local timer = wx.wxTimer(frame)

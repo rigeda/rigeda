@@ -36,6 +36,7 @@ documentation and the downloads: [rigeda.org](https://rigeda.org).
 * [Plugins](#plugins)
   * [Add, change or reload a plugin](#add-change-or-reload-a-plugin)
   * [The plugins](#the-plugins)
+  * [Their menus](#their-menus)
   * [Long work in a plugin](#long-work-in-a-plugin)
 * [Libraries](#libraries)
 * [Preferences](#preferences)
@@ -155,7 +156,7 @@ list of libraries it uses.
 
 ## Make a project
 
-1. Open the project manager: Tools > Project manager (Ctrl+M). It also opens at start.
+1. Open the project manager: Tools > Project manager > Open the project manager (Ctrl+M). It also opens at start.
 2. Click **New project**, choose a folder and give the project a name.
 3. Click **New schematic** and give it a name. It opens in the main window.
 4. To use another library: click **Add a library**, choose its folder, give it a name and choose "this project".
@@ -188,7 +189,7 @@ materials) and [Add a simulator](https://rigeda.org/docs/Add_a_simulator.html) (
 4. Click to put it down.
 
 A placed part gets a reference like `R?`. Type the reference in the Properties page, or number them all with
-Tools > Annotate.
+Tools > Project manager > Number the references.
 
 ### Draw a wire
 
@@ -249,7 +250,7 @@ wider. Annotate leaves ranges alone.
 1. Save: Ctrl+S.
 2. Print to scale: Ctrl+P. The paper and scale come from the configuration's `print` settings (a sheet sets its own
    paper).
-3. Print fit to page: File > Print fit to page.
+3. Print fit to page: File > Print > Fit to page.
 
 Printing uses the Light colors (white paper). Set `print.colors = "screen"` in the configuration to print the
 screen's colors.
@@ -260,8 +261,8 @@ screen's colors.
 2. Give it a name and a description. Its empty symbol opens in the main window.
 3. Draw the symbol with the shapes of the left bar.
 4. Put the pins: press P, type the first pin's name (`1`, or `A1`: a number at the end counts up), then click where
-   each pin goes. Press R to turn the pin line before clicking; Draw > Pin graphic changes the pin's look. Esc ends.
-5. To rename a pin later: select it, then Edit > Pin: rename.
+   each pin goes. Press R to turn the pin line before clicking; Edit > Pin > Change the graphic changes the pin's look. Esc ends.
+5. To rename a pin later: select it, then Edit > Pin > Rename.
 6. Put texts that show the reference and properties: press T and type `$(ref)` or `$(VALUE)`.
 7. Save (Ctrl+S).
 8. In the project manager, right click the component > **Component settings...**:
@@ -313,11 +314,11 @@ overwrites your changes.
 ### ngspice
 
 1. The installed rigeda comes with ngspice. From the source: install ngspice; if `ngspice_con` is not on the PATH,
-   Plugins > Plugin manager > ngspice > Settings, and set `ngspice` to the program (or its folder). A relative path is
+   Tools > Plugin manager > ngspice > Settings, and set `ngspice` to the program (or its folder). A relative path is
    relative to the configuration's folder, else to rigeda's folder.
 2. Place a **SPICE** part (basic library) and set its TEXT to an analysis, such as `.tran 10u 3m` or
    `.ac dec 20 1 1meg`.
-3. Press F9 (Tools > Simulate). The simulation runs in the background: the status bar shows it, and
+3. Press F9 (Tools > ngspice > Simulate). The simulation runs in the background: the status bar shows it, and
    Tools > Stop background jobs ends it.
 4. The waveform viewer opens with the results.
 
@@ -325,7 +326,7 @@ The netlist, results and log go to `sim/` in the schematic's folder. ngspice's e
 
 ### Look at the waveforms
 
-1. Tools > Waveforms opens the viewer (it opens by itself after a simulation).
+1. Tools > Waveforms > Waveform viewer opens the viewer (it opens by itself after a simulation).
 2. Tick the signals to show and choose the plot (transient, AC ...). Clicking a wire in the schematic adds its net.
 3. Click to put cursor 1, Shift+click for cursor 2: the readout shows each signal's values and the difference.
 4. Drag to zoom into a range; the wheel zooms around the mouse; double click shows all.
@@ -345,7 +346,7 @@ waves.zoom(0, 2e-3)
 
 ### Plots on the schematic
 
-* **A plot:** Tools > Plot on the schematic, type the signals (`out, in`), then click two corners for its box.
+* **A plot:** Tools > Waveforms > Plot on the schematic, type the signals (`out, in`), then click two corners for its box.
 * **A probe:** right click a wire > Probe. A small plot of that net goes beside it. It keeps its point on the wire, so
   it follows the wire when the wire is dragged and shows the net there after every simulation (even when an
   automatic net name changes).
@@ -361,13 +362,13 @@ with a picture) with `data.plot`.
 
 Simulation results shown as text on the parts: a MOS's gm, vth or vdsat, the voltage at a pin, the current into it.
 
-* **Right click a part > Annotate...** and tick the values: its device values (those the simulation saved, and those
+* **Right click a part > Waveforms > Annotate...** and tick the values: its device values (those the simulation saved, and those
   its kind usually has) and the voltage and current of each pin. Each becomes a text under the part's texts
   (`gm=$(@gm)`, `V(D)=$(@v.D)`, `I(D)=$(@i.D)`), moved, edited and deleted like any property text.
-* **Where in the results:** by default the operating point (else the end of the last analysis). Tools > Annotate at...
-  takes an analysis and an x (`tran 1m`, `dc 0.9`); Tools > Annotation follows the cursor makes cursor 1 of the
-  waveform viewer the point, so dragging it through a transient updates every value. A text can fix its own point:
-  `$(@gm@op)`, `$(@gm@tran=1m)`. Tools > Reset the annotation clears the values until the next simulation.
+* **Where in the results:** by default the operating point (else the end of the last analysis). In Tools > Waveforms >
+  Back annotation: At... takes an analysis and an x (`tran 1m`, `dc 0.9`); Follow the cursor (a check mark) makes
+  cursor 1 of the waveform viewer the point, so dragging it through a transient updates every value; Reset clears
+  the values until the next simulation. A text can fix its own point: `$(@gm@op)`, `$(@gm@tran=1m)`.
 * **What shows:** only what the simulation saved. ngspice saves the node voltages; device values (gm ...) and most
   currents need a `.save` (`.save all @m1[gm]`). With the waves plugin's setting `saveAnnotated` the simulation
   saves what the texts show: the open schematic's and those inside its blocks, for every copy of a block. A text
@@ -391,7 +392,7 @@ The log panel under the drawing shows what rigeda reports, what is printed (`pri
 and the simulators' output as they run (ngspice's lines, switchcap's start and end), each line with its time, level
 and source. Errors are red, warnings orange, debug lines grey.
 
-1. Show or hide it: View > Log panel, or the button on the right bar.
+1. Show or hide it: View > Panels > Log panel, or the button on the right bar.
 2. Show only some levels: tick or untick **Errors**, **Warnings**, **Info**, **Debug**.
 3. Find lines: type in **Find** (any case; the source counts, so `ngspice` shows ngspice's lines).
 4. **Record** sets the lowest level kept, in the panel and in `rigeda.log` (DEBUG shows the simulators' progress too).
@@ -406,13 +407,13 @@ adds a line, `rigeda.log.entries{levels = {ERROR = true}}` gives the lines kept,
 ## Control rigeda from Claude Code (MCP)
 
 1. The mcpserver plugin starts a server on `http://127.0.0.1:8765/mcp` (this computer only) when rigeda starts.
-2. Open Tools > MCP server and copy the `claude mcp add ...` command.
+2. Open Tools > MCP server > Start, stop, connect and copy the `claude mcp add ...` command.
 3. Run the command in a terminal. Claude Code can now open schematics, place parts, wire, label, simulate (ngspice,
    or switchcap for switched capacitor circuits), read waveforms and take screenshots. Each change is one undo step.
 4. The second command (the admin token) also gives `run_lua`: Lua with the whole API, files included. Use it only
    when you want that.
 
-Tools > MCP server also has a Start/Stop button and the list of calls. A simulation asked over MCP runs in the
+That window also has a Start/Stop button and the list of calls. A simulation asked over MCP runs in the
 background; the call is answered when it ends.
 
 ## Plugins
@@ -421,7 +422,7 @@ To write one, start with the [tutorials](#tutorials).
 
 ### Add, change or reload a plugin
 
-1. Open Plugins > Plugin manager (also on the right bar).
+1. Open Tools > Plugin manager (also on the right bar).
 2. **Add** a plugin folder (it asks for the plugin's name; the folder's name is offered), or select a plugin to see
    its details.
 3. **Enable/Disable**, **Up/Down** (the load order), **Remove**, **Rename** (the name `rigeda.plugins.get(name)`
@@ -434,13 +435,35 @@ To write one, start with the [tutorials](#tutorials).
 
 | Plugin | What it does |
 |---|---|
-| projectmanager | The Project manager window (Ctrl+M): projects, libraries, components, search, preview, placing. Numbering: Tools > Annotate (numbers the `R?` parts), Annotate all, Check references. |
+| projectmanager | The Project manager window (Ctrl+M): projects, libraries, components, search, preview, placing. Numbering, in Tools > Project manager: Number the references (the `R?` parts), Number all the references again, Check the references. |
 | properties | The Properties page: the selected part's properties, or the selected wire's net (its name, signals, buses and pins; editing the name renames its labels). |
-| netlister | Tools > Netlist (ngspice) writes `<schematic>.cir`; Tools > Show the netlist. Blocks become `.subckt`s. Reports unnumbered or repeated references, unconnected pins, missing values and wrong bus widths. |
-| ngspice | Tools > Simulate (F9), in the background. Other plugins get the results with the `simulationDone` event. |
+| netlister | Tools > Netlister > Write the ngspice netlist writes `<schematic>.cir`; Show the ngspice netlist shows it. Blocks become `.subckt`s. Reports unnumbered or repeated references, unconnected pins, missing values and wrong bus widths. |
+| ngspice | Tools > ngspice > Simulate (F9), in the background. Other plugins get the results with the `simulationDone` event. |
 | waves | The waveform viewer and `rigeda.waves`. |
 | mcpserver | The MCP server for Claude Code and other AI clients. |
 | instances | The Instances page: one line per part (reference, component, properties). Also an example of a plugin. |
+
+### Their menus
+
+The core's menus are File, Edit, Draw, View, Tools and Help. Tools has the Plugin manager and the Lua terminal,
+then a submenu for each plugin with what it adds (Tools > ngspice > Simulate, Tools > Waveforms > Back annotation >
+Reset), then Stop background jobs. A plugin's items on the right click menu of a part, a wire or a plot are in its
+submenu there too (Waveforms > Annotate...); a menu with only one plugin's items, as a plot's, shows them without the
+submenu. So a new plugin adds one submenu, and you find what it brought in under its name.
+
+A plugin adds an item with `rigeda.gui.addMenu(path, label, action[, opts])`:
+
+```lua
+R.gui.addMenu(nil, "Simulate", run, "F9")                   -- Tools > <the plugin's title> > Simulate
+R.gui.addMenu("Tools/Back annotation", "Reset", reset)        -- a submenu of its own submenu
+R.gui.addMenu(nil, "Follow the cursor", toggle, {checked = function() return on end})   -- a check mark
+R.gui.addMenu("View/Junctions", "Hexagons", hex, {radio = true, checked = isHex})   -- elsewhere: the path is kept
+```
+
+The plugin's title is its `menuTitle`, else its `_DESCRIPTION` before a colon (`"Waveforms: plots of ..."`), else
+its name. A right click item (`contextMenu` and `itemMenu` events) takes `path = "Sub/Sub"` for submenus of its own,
+`path = ""` for the top of the menu, and `checked` and `radio` as well. Unloading the plugin takes its items away,
+and an empty submenu goes with them.
 
 ### Long work in a plugin
 
@@ -500,7 +523,7 @@ adds. All other files (`component.lua`, `project.lua`, schematics) are read as d
   17 x 11 in). Its code fills in the names and dates, puts the ruler origin on the paper's corner and sets the paper
   for printing. Made by `tools/makesheets.lua`.
 
-Every part has a blocking rectangle over its body (View > Show blocking rectangles): the guided and auto routers keep
+Every part has a blocking rectangle over its body (View > Show > Blocking rectangles): the guided and auto routers keep
 wires off it.
 
 ## Preferences
@@ -591,7 +614,7 @@ The switchcap plugin has its own tests in its repository (`switchcap/rigeda/test
 1. Open a terminal in the `test` folder.
 2. Run `lua run.lua`. It takes about 10 seconds. Each group prints its name (`== netlister: hierarchy`); a check
    that fails prints `FAIL [group] what was checked (got ..., expected ...)` and the line in `run.lua`. The last
-   line is the count: `1325 passed, 0 failed`.
+   line is the count: `1348 passed, 0 failed`.
 3. Run `lua checkglobals.lua`: it should print `0 problem(s)`. (It uses the `luac` next to `lua`; give another as
    its argument.)
 4. Go back to the rigeda folder and run `luacheck src plugins tools test`: it should print `0 warnings / 0 errors`.

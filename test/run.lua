@@ -603,6 +603,72 @@ test("context menu control",function()
 	eq(r.properties.VALUE,"tuned","the action ran")
 end)
 
+test("menus: paths, a submenu for each plugin, right click submenus",function()
+	local gui = rigeda.gui
+	local function at(menu,owner,title) return table.concat(gui.placeOf({menu = menu,owner = owner,ownerTitle = title}),">") end
+	eq(at("&View/Grid"),"View>Grid","a path: the top menu and a submenu")
+	eq(at("view"),"View","a top menu by name, & and case aside")
+	eq(at(nil),"Tools","no path, not a plugin: Tools")
+	eq(at("Reports"),"Reports","a new top menu")
+	eq(at(nil,"waves","Waveforms"),"Tools>Waveforms","a plugin's item: its own submenu")
+	eq(at("&Tools","waves","Waveforms"),"Tools>Waveforms","a plugin's Tools item too")
+	eq(at("Tools/Back annotation","waves","Waveforms"),"Tools>Waveforms>Back annotation","a submenu of its own")
+	eq(at("Edit/Pin","waves","Waveforms"),"Edit>Pin","another path is kept")
+	eq(at(nil,"x"),"Tools>x","no title: its name")
+	-- the recorded item: options
+	local n = #gui.menus
+	local on = true
+	local spec = gui.addMenu("View","Thing",function() end,{shortcut = "Ctrl+K",checked = function() return on end})
+	eq(#gui.menus,n + 1,"recorded")
+	eq(spec.shortcut,"Ctrl+K","the shortcut")
+	eq(spec.checked(),true,"a check mark")
+	eq(gui.addMenu("View","Old",nil,"F2").shortcut,"F2","the shortcut as before (a string)")
+	table.remove(gui.menus) table.remove(gui.menus)
+	-- the plugins' titles
+	rigeda.plugins.reset()
+	rigeda.config.plugins = {{name = "mt",path = OUT.."/mtplugin"}}
+	files.mkdirs(OUT.."/mtplugin")
+	files.writeFile(OUT.."/mtplugin/init.lua",[[return {_DESCRIPTION = "Menu test: a plugin", requires = {},
+		init = function(R) R.gui.addMenu(nil, "Go", function() end)
+			R.events.subscribe("contextMenu", function(inst, items)
+				items[#items + 1] = {label = "Mine", action = function() end}
+				items[#items + 1] = {label = "At the top", path = "", action = function() end}
+				items[#items + 1] = {label = "Deeper", path = "Menu test/More", action = function() end}
+			end, "mt")
+		end}]])
+	eq(#rigeda.loadPlugins(),0,"loaded")
+	eq(rigeda.plugins.title("mt"),"Menu test","the title: the description before the colon")
+	local mine
+	for _,sp in ipairs(gui.menus) do if sp.owner == "mt" then mine = sp end end
+	eq(table.concat(gui.placeOf(mine),">"),"Tools>Menu test","its item in Tools > Menu test")
+	-- right click: the plugin's items are marked as its own
+	assert(rigeda.openProject(PRJ))
+	local sch = assert(rigeda.openSchematic("top"))
+	local items = sch:contextMenu(sch:instances()[1])
+	local byLabel = {}
+	for _,it in ipairs(items) do byLabel[it.label] = it end
+	eq(byLabel.Mine.owner,"mt","marked with the plugin")
+	eq(byLabel.Delete and byLabel.Delete.owner,nil,"the core's item: not marked")
+	local tree = gui.contextItems(items)
+	local top,sub = {},nil
+	for _,e in ipairs(tree) do
+		top[#top + 1] = e.label
+		if e.sub and e.label == "Menu test" then sub = e.sub end
+	end
+	check(table.concat(top,","):find("Delete",1,true),"the core's items at the top")
+	check(table.concat(top,","):find("At the top",1,true),"path \"\": at the top")
+	check(sub,"the plugin's submenu")
+	local inner = {}
+	for _,e in ipairs(sub or {}) do inner[#inner + 1] = e.label end
+	eq(table.concat(inner,","),"Mine,More","in it: its item, then the submenu its path gives")
+	local only = gui.contextItems({{label = "A",owner = "mt",ownerTitle = "Menu test"},
+		{label = "B",owner = "mt",ownerTitle = "Menu test"}})
+	eq(#only == 2 and only[1].label..only[2].label,"AB","all of the menu in one plugin's submenu: shown without it")
+	rigeda.plugins.unload("mt")
+	for _,sp in ipairs(gui.menus) do check(sp.owner ~= "mt","unloaded: its menu item gone") end
+	rigeda.plugins.reset()
+end)
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Phase 2: undo, placement data, library updates, labels, editing with the mouse
 

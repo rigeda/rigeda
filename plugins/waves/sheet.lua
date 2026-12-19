@@ -289,7 +289,7 @@ function S.splitSignals(text)
 end
 
 ------------------------------------------------------------------------------------------------------------------------
--- The GUI: Tools > Plot on the schematic, and the right click menus of wires and plots
+-- The GUI: Tools > Waveforms > Plot on the schematic, and the right click menus of wires and plots
 
 local function ask(prompt,title,default)
 	if not wx then return nil end
@@ -298,7 +298,7 @@ local function ask(prompt,title,default)
 	return s ~= "" and s or nil
 end
 
--- Tools > Plot on the schematic: the signals to show, then drag its box
+-- Tools > Waveforms > Plot on the schematic: the signals to show, then drag its box
 function S.startPlace()
 	local sch = R.schematic()
 	if not sch or sch.kind == "drawing" then return R.report("warning","Open a schematic to put a plot on it") end

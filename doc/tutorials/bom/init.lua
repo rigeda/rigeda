@@ -85,8 +85,8 @@ function P.init(rigeda,s)
 	R = rigeda
 	settings = s or {}
 
-	-- Tools > Bill of materials: write the file and list the lines in the log
-	R.gui.addMenu("&Tools","Bill of materials",function()
+	-- Tools > BOM > Bill of materials (the plugin's own submenu): write the file and list the lines in the log
+	R.gui.addMenu(nil,"Bill of materials",function()
 		local file,msg = P.write()
 		if not file then
 			R.report("warning",msg)

@@ -428,7 +428,7 @@ function P.netlist(target,modeName)
 			-- references starting with # (ground, directives, sheets) are not in the netlist by name
 			if inst:prefix() and not (inst.ref or inst:prefix()):match("^#") then
 				if not inst.ref or inst.ref == "" or inst.ref:find("?",1,true) then
-					problem(where..": "..(inst.ref or inst.id).." has no reference number (Tools > Annotate)")
+					problem(where..": "..(inst.ref or inst.id).." has no reference number (Tools > Project manager > Number the references)")
 				else
 					for _,r in ipairs(copiesOf(inst) or {inst.ref}) do
 						if refs[r] then
@@ -674,13 +674,13 @@ local function showText(title,text)
 	return f
 end
 
--- The plugin's start: rigeda calls it when the plugin loads, with its settings. Adds Tools > Netlist and
+-- The plugin's start: rigeda calls it when the plugin loads, with its settings. Adds Tools > Netlister > Write and
 -- Show the netlist for every mode
 function P.init(rigeda,s)
 	R = rigeda
 	settings = s or {}
 	for mname in pairs(P.modes) do
-		R.gui.addMenu("&Tools","&Netlist ("..mname..")",function()
+		R.gui.addMenu(nil,"&Write the "..mname.." netlist",function()
 			local file,problems = P.write(nil,mname)
 			if file then
 				report(problems)
@@ -690,7 +690,7 @@ function P.init(rigeda,s)
 				report(problems)
 			end
 		end)
-		R.gui.addMenu("&Tools","&Show the netlist ("..mname..")",function()
+		R.gui.addMenu(nil,"&Show the "..mname.." netlist",function()
 			local text,problems = P.netlist(nil,mname)
 			if not text then
 				return report(problems)

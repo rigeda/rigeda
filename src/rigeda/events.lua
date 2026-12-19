@@ -38,6 +38,9 @@
 --   libraryAdded(project, library)       the project manager added a library to the project
 --   libraryChanged(library)              the project manager changed a library's components
 --
+-- emitEach(name, after, ...) sends an event like emit and calls after(owner) after each listener (rigeda.gui marks
+-- the right click menu items a plugin adds with it).
+--
 -- Before the listeners, the core's forwarder gets each event (rigeda.lua passes the events of an instance or a
 -- schematic to the code of the libraries concerned). events.clear does not remove it.
 
@@ -98,8 +101,20 @@ function unsubscribeOwner(owner)
 	end
 end
 
+local send
+
 -- Send the event to its listeners in the order they subscribed. Returns the number of listeners that failed
 function emit(name,...)
+	return send(name,nil,...)
+end
+
+-- emit, calling after(owner) after each listener (owner: the one subscribe was given)
+function emitEach(name,after,...)
+	return send(name,after,...)
+end
+
+-- emit and emitEach: the listeners, then after(owner) after each one when it is given
+function send(name,after,...)
 	if forwarder then
 		local ok,msg = xpcall(forwarder,debug.traceback,name,...)
 		if not ok and reporter and name ~= "message" then
@@ -115,6 +130,7 @@ function emit(name,...)
 	local copy = table.move(list,1,#list,1,{})
 	for i = 1,#copy do
 		local ok,msg = xpcall(copy[i].fn,debug.traceback,...)
+		if after then after(copy[i].owner) end
 		if not ok then
 			failed = failed + 1
 			if reporter and name ~= "message" then

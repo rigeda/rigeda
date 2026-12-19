@@ -5,13 +5,13 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Stack
 
-1. **Back annotation, what is left**: stale values drawn dimmed after the schematic changes (lua-gl's display
-   styles cover connectors only: objects need them too).
-2. **Simulation setup plugin**: the results folder, the analyses, measurements.
-3. **Corner simulations**, scripted in Lua.
-4. **Calculator plugin**: post-processing of waveforms on the plot object (`plugins/waves/plot.lua`).
-5. **Hierarchy editor plugin**: per simulation setup and per instance (by the path of instance ids), which file of
+1. **Simulation setup plugin**: the results folder, the analyses, measurements.
+2. **Corner simulations**, scripted in Lua.
+3. **Calculator plugin**: post-processing of waveforms on the plot object (`plugins/waves/plot.lua`).
+4. **Hierarchy editor plugin**: per simulation setup and per instance (by the path of instance ids), which file of
    a component details it; overrides the netlisters' traversal lists (Plan 21).
+5. **Back annotation, stale values dimmed** after the schematic changes (low priority: the values are the last
+   ones, and Reset clears them; lua-gl's display styles cover connectors only, objects need them too).
 
 ## For the user to try
 
@@ -27,6 +27,15 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
+* 2026-12-18: the menus organized (README: Their menus). `rigeda.gui.addMenu(path, label, action[, opts])`: paths
+  with submenus (`"View/Grid"`), check marks and radio items (`checked`, `radio`); a plugin's items go in its own
+  submenu, Tools > <its title> (`menuTitle`, else `_DESCRIPTION` before the colon), `placeOf` says where. Right
+  click menus: a plugin's items in its submenu (`rigeda.gui.collectItems` marks them, `events.emitEach`), `path`,
+  `checked`, `radio`. Core: File > Print submenu; Edit: Flip and Pin submenus, Select; Draw: Shapes submenu (Pin
+  graphic only in Edit > Pin); View: Zoom, Grid, Show, Junctions, Rulers, Panels submenus with check marks; Tools:
+  Plugin manager, Lua terminal, the plugins' submenus, Stop background jobs (the Plugins menu is gone); Help >
+  About rigeda. The plugins' labels shortened (Tools > ngspice > Simulate); the project manager's Annotate is now
+  Number the references.
 * 2026-12-18: back annotation (Plan 22, README: Back annotation). Core: format namespaces (`rigeda.formats`,
   `$(@gm)`; a missing value hides the text), `Schematic:updateTexts`, `Schematic:instancePath`, the path recorded
   when descending; new texts go under the instance's texts, in their column. Netlister: the names each instance was

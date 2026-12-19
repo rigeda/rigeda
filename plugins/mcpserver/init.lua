@@ -7,7 +7,7 @@
 -- in the background (rigeda.jobs), the window stays live, and the client's request is answered when it ends.
 --
 -- Claude Code:  claude mcp add --transport http rigeda http://127.0.0.1:<port>/mcp --header "Authorization: Bearer <token>"
--- Tools > MCP server shows the address, both commands, a Start/Stop button and the calls coming in.
+-- Tools > MCP server > Start, stop, connect shows the address, both commands, a Start/Stop button and the calls coming in.
 --
 -- Settings: port (8765), autoStart (true: the server starts when the plugin loads), token, adminToken (made when
 -- missing).
@@ -328,7 +328,7 @@ local function switchcapPlugin()
 			return p
 		end
 	end
-	error("The switchcap plugin is not loaded (Plugins > Plugin manager: add switchcap/rigeda/plugin as switchcap)",0)
+	error("The switchcap plugin is not loaded (Tools > Plugin manager: add switchcap/rigeda/plugin as switchcap)",0)
 end
 
 -- The results of the last simulation of any simulator (simulationDone)
@@ -939,7 +939,7 @@ function P.init(rigeda,s)
 		end
 	end
 	settings.port = tonumber(settings.port) or 8765
-	R.gui.addMenu("&Tools","&MCP server (start, stop, connect)...",function()
+	R.gui.addMenu(nil,"&Start, stop, connect...",function()
 		if wx then showWindow() end
 	end)
 	if settings.autoStart ~= false and not P.noAutoStart then

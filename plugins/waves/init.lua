@@ -32,9 +32,10 @@
 --   waves.followCursor(on)          the annotation point follows cursor 1 of the viewer
 --   waves.resetAnnotation()         clear the values (the texts hide) until the next simulation
 --   waves.updateAnnotation([sch])   work out the values again (done after each simulation and opening)
--- GUI: Tools > Plot on the schematic (the signals, then drag its box); right click a wire > Probe; right click a plot
--- > Signals, Analysis, Title, Open in the waveform viewer. Right click an instance > Annotate...; Tools > Annotate at
--- the operating point, Annotate at..., Annotation follows the cursor, Reset the annotation.
+-- GUI (in the Waveforms submenus): Tools > Waveforms > Waveform viewer, Plot on the schematic (the signals, then drag
+-- its box); right click a wire > Waveforms > Probe; right click a plot > Waveforms > Signals, Analysis, Title, Open in
+-- the waveform viewer. Right click an instance > Waveforms > Annotate...; Tools > Waveforms > Back annotation > At the
+-- operating point, At..., Follow the cursor (a check mark), Reset.
 -- Settings: autoOpen (true), followSelection (true), saveAnnotated (false: the simulation saves what the
 -- annotation texts show, the open schematic's and those inside its blocks).
 local pluginName,folder = ...
@@ -477,24 +478,27 @@ function P.init(rigeda,s)
 			viewerObj.reload()
 		end
 	end,pluginName)
-	R.gui.addMenu("&Tools","&Waveforms",function()
+	R.gui.addMenu(nil,"&Waveform viewer",function()
 		if wx then openViewer() end
 	end)
-	R.gui.addMenu("&Tools","&Plot on the schematic",Sheet.startPlace)
-	R.gui.addMenu("&Tools","Annotate at the &operating point",function()
+	R.gui.addMenu(nil,"&Plot on the schematic",Sheet.startPlace)
+	R.gui.addMenu("Tools/&Back annotation","At the &operating point",function()
 		P.annotateAt({kind = "op"})
 		R.gui.message("Annotated at the operating point")
 	end)
-	R.gui.addMenu("&Tools","Annotate at...",function() if wx then Annot.askPoint() end end)
-	R.gui.addMenu("&Tools","Annotation follows the &cursor (on/off)",function()
+	R.gui.addMenu("Tools/&Back annotation","&At...",function() if wx then Annot.askPoint() end end)
+	R.gui.addMenu("Tools/&Back annotation","Follow the &cursor",function()
 		local sch = R.schematic()
 		if not sch then return end
 		local on = not Annot.state(sch).follow
 		Annot.follow(sch,on)
 		R.gui.message(on and "The annotation follows cursor 1 of the waveform viewer" or
 			"The annotation stays at "..Annot.describe(Annot.point(sch)))
-	end)
-	R.gui.addMenu("&Tools","&Reset the annotation",function()
+	end,{checked = function()
+		local sch = R.schematic()
+		return sch and sch.kind ~= "drawing" and Annot.state(sch).follow and true or false
+	end})
+	R.gui.addMenu("Tools/&Back annotation","&Reset",function()
 		P.resetAnnotation()
 		R.gui.message("The annotation was reset")
 	end)

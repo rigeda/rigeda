@@ -112,11 +112,11 @@ function P.start(sch,onDone)
 	return job
 end
 
--- The plugin's start: rigeda calls it when the plugin loads, with its settings. Adds Tools > Simulate (Xyce)
+-- The plugin's start: rigeda calls it when the plugin loads, with its settings. Adds Tools > Xyce > Simulate
 function P.init(rigeda,s)
 	R = rigeda
 	settings = s or {}
-	R.gui.addMenu("&Tools","Simulate (&Xyce)",function()
+	R.gui.addMenu(nil,"&Simulate",function()
 		P.start(nil,function(res,problems)
 			problems = res and res.problems or problems
 			for _,p in ipairs(problems) do R.report("warning",p) end

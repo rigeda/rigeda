@@ -15,9 +15,10 @@
 --  * Search, a preview of the selected component (property texts with the default values), its pins and properties
 --    (what its library's code says), Place. Right click a component > Component settings: its description, reference
 --    prefix, placed representation, properties and pins (the component.lua fields rigeda.libkit reads).
---  * Numbering, a convenience (the user normally gives references): Tools > Annotate gives the instances without a
---    number one (R? -> R3), Annotate all again renumbers all, Check references lists the repeated ones. A reference
---    set that another instance of the schematic has (typed, or pasted) is reported (settings.checkReferences).
+--  * Numbering, a convenience (the user normally gives references): Tools > Project manager > Number the references
+--    gives the instances without a number one (R? -> R3), Number all the references again renumbers all, Check the
+--    references lists the repeated ones. A reference set that another instance of the schematic has (typed, or
+--    pasted) is reported (settings.checkReferences).
 --  * New schematic, new component (in the project or a library), a representation added to a component, a symbol
 --    for a schematic (a drawing beside it, placed by default).
 --
@@ -342,7 +343,7 @@ local function checkReference(inst)
 	local others = P.sameReference(inst)
 	if #others > 0 then
 		R.report("warning",inst.ref.." is already used in this schematic"..(#others > 1 and (" ("..#others.." times)") or "")
-			.." (Tools > Annotate gives a free number)")
+			.." (Tools > Project manager > Number the references gives a free number)")
 	end
 end
 
@@ -1378,22 +1379,22 @@ function P.init(rigeda,s)
 		end
 	end,name)
 	if wx then
-		R.gui.addMenu("&Tools","&Project manager",function() P.show() end,"Ctrl+M")
+		R.gui.addMenu(nil,"&Open the project manager",function() P.show() end,"Ctrl+M")
 		R.gui.addTool("Project manager","addcomponent","Project manager (Ctrl+M): projects, libraries, components",function() P.show() end)
 	end
-	R.gui.addMenu("&Tools","&Annotate",function()
+	R.gui.addMenu(nil,"&Number the references",function()
 		local sch = R.schematic()
 		if sch and sch.kind ~= "drawing" then
 			R.report("info",P.annotate(sch).." references set")
 		end
 	end)
-	R.gui.addMenu("&Tools","Annotate &all again",function()
+	R.gui.addMenu(nil,"Number &all the references again",function()
 		local sch = R.schematic()
 		if sch and sch.kind ~= "drawing" then
 			R.report("info",P.annotate(sch,{all = true}).." references set")
 		end
 	end)
-	R.gui.addMenu("&Tools","&Check references",function()
+	R.gui.addMenu(nil,"&Check the references",function()
 		local sch = R.schematic()
 		if sch and sch.kind ~= "drawing" then
 			checkAll(sch)

@@ -1860,7 +1860,7 @@ function Schematic:showPortName(port,on)
 		end)
 	elseif not on and t then
 		if port.obj == t then
-			return nil,"The name of "..port.name.." carries the port: change its graphic first (Edit > Change pin graphic)"
+			return nil,"The name of "..port.name.." carries the port: change its graphic first (Edit > Pin > Change the graphic)"
 		end
 		self.undo:group(function()
 			self.cnvobj:removeObj(t)
@@ -2610,7 +2610,7 @@ end
 -- none). Each item: {label =, action = function(item) end} (label "-": a separator)
 function Schematic:itemMenu(item)
 	local items = {}
-	R.events.emit("itemMenu",item,items)
+	R.gui.collectItems("itemMenu",items,item,items)
 	return items
 end
 
@@ -2638,7 +2638,8 @@ function Schematic:netAt(x,y)
 end
 
 -- The right click menu of an instance: the core's items, then whatever the contextMenu listeners do to the list.
--- Each item: {id=, label=, action=function(inst) end}
+-- Each item: {id=, label=, action=function(inst) end, path=, checked=, radio=} (rigeda.gui.contextItems); an item a
+-- plugin adds is marked with it (owner =, ownerTitle =): it goes in the plugin's submenu unless it gives a path
 function Schematic:contextMenu(inst)
 	local items = {
 		{id = "delete",label = "Delete",action = function(i) i.schematic:remove(i) end},
@@ -2664,8 +2665,7 @@ function Schematic:contextMenu(inst)
 			end
 		end})
 	end
-	R.events.emit("contextMenu",inst,items)
-	return items
+	return R.gui.collectItems("contextMenu",items,inst,items)
 end
 
 return M

@@ -24,7 +24,7 @@
 --   simulate([sch])        runs a simulation and waits for it: the results, or nil and the problems
 --   start([sch][, onDone]) runs a simulation in the background (a rigeda.jobs program job: the window stays live,
 --                          Tools > Stop background jobs kills ngspice): the job, or nil and the problems.
---                          onDone(results) or onDone(nil, problems) when it ends. Tools > Simulate (F9) uses it
+--                          onDone(results) or onDone(nil, problems) when it ends. Tools > ngspice > Simulate (F9) uses it
 --   readRaw(text)          the plots of a raw file's text (ASCII or binary)
 --   program()              the ngspice program used, or nil
 --   last                   the last results
@@ -352,11 +352,11 @@ local function report(res,problems)
 	end
 end
 
--- The plugin's start: rigeda calls it when the plugin loads, with its settings. Adds Tools > Simulate (F9)
+-- The plugin's start: rigeda calls it when the plugin loads, with its settings. Adds Tools > ngspice > Simulate (F9)
 function P.init(rigeda,s)
 	R = rigeda
 	settings = s or {}
-	R.gui.addMenu("&Tools","&Simulate (ngspice)",function()
+	R.gui.addMenu(nil,"&Simulate",function()
 		P.start(nil,function(res,problems)
 			if problems and problems.stopped then return end	-- the status bar says it
 			report(res,res and res.problems or problems)

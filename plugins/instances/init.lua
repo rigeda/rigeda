@@ -1,5 +1,5 @@
--- Instances plugin: the instances of the open schematic (a side page, Tools > List instances, Describe on the right
--- click). It is also an example of the plugin interface:
+-- Instances plugin: the instances of the open schematic (a side page, Tools > Instances > List the instances, and
+-- Instances > Describe on the right click). It is also an example of the plugin interface:
 --  * extends a core class (Instance:describe)
 --  * adds a menu item, a right click menu item and a side panel
 --  * listens to core events
@@ -25,7 +25,7 @@ function P.init(rigeda,settings)
 			(#props > 0 and (" "..table.concat(props," ")) or "")
 	end
 
-	rigeda.gui.addMenu("&Tools","List instances",function()
+	rigeda.gui.addMenu(nil,"&List the instances",function()
 		local sch = rigeda.schematic()
 		if not sch then
 			print("No schematic open")
