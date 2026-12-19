@@ -21,11 +21,19 @@
 --                                   names gets a label on the segment; "" removes the labels. A name that comes from
 --                                   a port of the schematic (rename the port) or from a part (a ground symbol) is not
 --                                   changed here. true or nil,msg
+-- Anything else selected shows its own rows: a pin (in a symbol: its name, number, type, position; the name editable,
+-- and whether it is shown), a text (its text, editable), a shape (its kind, points, look), a group, several items.
+--   item()                          what the panel shows when it is no instance and no net: the selection's first
+--                                   item, the number of items
+--   itemRows(sch, item[, count])    the title and the rows of an editor selection item: {{name=, value=,
+--                                   set = function(v) (editable), shown = <boolean>, setShown = function(on)}, ...}
+--   setText(sch, obj, text)         a text's text (a property text in a drawing: its format). One undo step
 local name = ...
 
 local P = {
 	_VERSION = "0.1",
-	_DESCRIPTION = "Property editor: values of the selected instance and which of them it shows; the selected net",
+	_DESCRIPTION = "Property editor: values of the selected instance and which of them it shows; the selected net, pin, "..
+		"text or shape",
 	requires = {},
 }
 
@@ -303,6 +311,136 @@ function P.selected()
 	end
 end
 
+-- What the panel shows when the selection has no instance and no net: its first item, and how many there are
+function P.item()
+	local editor = require("rigeda.editor")
+	local sel = editor.selection or {}
+	return sel[1],#sel
+end
+
+function P.setText(sch,obj,text)
+	if type(obj) ~= "table" or obj.shape ~= "TEXT" then return nil,"Not a text" end
+	local d = obj.data or {}
+	local cnvobj = sch.cnvobj
+	local id = obj.id
+	local isFormat = d.format ~= nil and sch.kind == "drawing"
+	local old = isFormat and d.format or d.text
+	if old == text then return true end
+	local function set(v)
+		local o = cnvobj:getObjFromID(id)
+		if o then
+			o.data = o.data or {}
+			if isFormat then o.data.format = v end
+			o.data.text = v
+		end
+		sch.dirty = true
+		cnvobj:refresh()
+	end
+	set(text)
+	local back
+	back = function()
+		set(old)
+		return function()
+			set(text)
+			return back
+		end
+	end
+	sch.undo:func(back)
+	R.events.emit("schematicChanged",sch)
+	return true
+end
+
+local SHAPES = {LINE = "Line",RECT = "Rectangle",FILLEDRECT = "Filled rectangle",BLOCKINGRECT = "Blocking rectangle",
+	ELLIPSE = "Ellipse",FILLEDELLIPSE = "Filled ellipse",ARC = "Arc",FILLEDARC = "Sector",TEXT = "Text",IMAGE = "Picture"}
+
+local function points(o)
+	local t = {}
+	for k = 1,#(o.x or {}) do t[#t + 1] = o.x[k]..","..o.y[k] end
+	return table.concat(t,"  ")
+end
+
+-- The look of an object, as words: line color, width, style; fill; text size and font
+local function look(sch,o)
+	local ok,a = pcall(sch.cnvobj.getVisualAttr,sch.cnvobj,o)
+	if not ok or type(a) ~= "table" then return nil end
+	local parts = {}
+	if type(a.color) == "table" then parts[#parts + 1] = "color "..table.concat(a.color,",") end
+	if a.width then parts[#parts + 1] = "width "..a.width end
+	if a.size then parts[#parts + 1] = "size "..a.size end
+	if a.typeface then parts[#parts + 1] = a.typeface end
+	return #parts > 0 and table.concat(parts,", ") or nil
+end
+
+function P.itemRows(sch,item,count)
+	local rows = {}
+	local function row(rname,value,set) rows[#rows + 1] = {name = rname,value = value,set = set} end
+	if not sch or not item then return "Nothing selected",rows end
+	if count and count > 1 then
+		local kinds = {}
+		for _,it in ipairs(require("rigeda.editor").selection or {}) do
+			local k = it.kind == "object" and it.obj and (SHAPES[it.obj.shape] or it.obj.shape) or it.kind
+			kinds[k] = (kinds[k] or 0) + 1
+		end
+		local names = {}
+		for k in pairs(kinds) do names[#names + 1] = k end
+		table.sort(names)
+		for _,k in ipairs(names) do row(k,kinds[k]) end
+		return count.." items selected",rows
+	end
+	local cnvobj = sch.cnvobj
+	if item.kind == "group" then
+		local objs = cnvobj:getNodeObjects(item.node)
+		local kinds,ports = {},0
+		for _,o in ipairs(objs) do
+			local k = SHAPES[o.shape] or o.shape
+			kinds[k] = (kinds[k] or 0) + 1
+			ports = ports + #(o.port or {})
+		end
+		local names = {}
+		for k in pairs(kinds) do names[#names + 1] = k end
+		table.sort(names)
+		for _,k in ipairs(names) do row(k,kinds[k]) end
+		if ports > 0 then row("Pins",ports) end
+		return "Group of "..#objs.." items",rows
+	end
+	local o = item.obj
+	if not o then return "Nothing to show",rows end
+	-- a pin (in a symbol: the object that carries a port, or a port's name text)
+	local ports = sch:portsOf(o)
+	if #ports == 1 then
+		local p = ports[1]
+		row("Name",p.name,function(v) return sch:renamePort(p,v) end)
+		rows[#rows].shown = sch:portText(p) ~= nil
+		rows[#rows].setShown = function(on) return sch:showPortName(p,on) end
+		local comp = sch.kind == "drawing" and sch.component
+		for _,d in ipairs(comp and comp:pins() or {}) do
+			if d.port == p.name or (not d.port and d.name == p.name) then
+				row("Number",d.number)
+				row("Type",d.type)
+			end
+		end
+		row("Position",p.x..","..p.y)
+		return "Pin "..p.name,rows
+	end
+	if o.shape == "TEXT" then
+		local d = o.data or {}
+		if d.format and sch.kind == "drawing" then
+			row("Text",d.format,function(v) return P.setText(sch,o,v) end)
+		else
+			row("Text",d.text,function(v) return P.setText(sch,o,v) end)
+		end
+		row("Position",points(o))
+		local lk = look(sch,o)
+		if lk then row("Look",lk) end
+		return d.format and "Property text" or "Text",rows
+	end
+	row("Shape",SHAPES[o.shape] or o.shape)
+	row("Points",points(o))
+	local lk = look(sch,o)
+	if lk then row("Look",lk) end
+	return SHAPES[o.shape] or o.shape,rows
+end
+
 local function panel(parent)
 	local pnl = wx.wxPanel(parent,wx.wxID_ANY)
 	local sizer = wx.wxBoxSizer(wx.wxVERTICAL)
@@ -339,6 +477,7 @@ local function panel(parent)
 
 	local inst,rows = nil,{}
 	local seg		-- the wire segment whose net is shown (no instance selected)
+	local other		-- the item shown when it is no instance and no net
 	local filling,stale = false,true
 
 	-- Long values do not run over the next columns
@@ -366,7 +505,8 @@ local function panel(parent)
 		stale = false
 		filling = true
 		inst,seg = P.selected()
-		local item,isBus
+		other = nil
+		local item,isBus,otherTitle
 		if inst then
 			rows = P.rows(inst)
 		elseif seg then
@@ -377,6 +517,13 @@ local function panel(parent)
 		else
 			rows = {}
 		end
+		if not inst and not seg then
+			local it,n = P.item()
+			if it then
+				other = it
+				otherTitle,rows = P.itemRows(R.schematic(),it,n)
+			end
+		end
 		if grid:GetNumberRows() > 0 then
 			grid:DeleteRows(0,grid:GetNumberRows())
 		end
@@ -386,14 +533,14 @@ local function panel(parent)
 		for i,r in ipairs(rows) do
 			local value = r.value ~= nil and tostring(r.value) or ""
 			grid:SetRowLabelValue(i-1,r.name)
-			grid:SetCellValue(i-1,0,(seg and not r.edit) and wrap(value,valueWidth) or value)
+			grid:SetCellValue(i-1,0,((seg and not r.edit) or (other and not r.set)) and wrap(value,valueWidth) or value)
 			grid:SetCellValue(i-1,1,r.shown and "1" or "")
 			grid:SetCellValue(i-1,2,r.format or "")
-			-- a net's rows are information, but its name
-			grid:SetReadOnly(i-1,0,seg ~= nil and not r.edit)
-			grid:SetReadOnly(i-1,1,seg ~= nil)
-			grid:SetReadOnly(i-1,2,seg ~= nil)
-			if seg then
+			-- a net's rows are information, but its name; another item's rows those with a set function
+			grid:SetReadOnly(i-1,0,(seg ~= nil and not r.edit) or (other ~= nil and not r.set))
+			grid:SetReadOnly(i-1,1,seg ~= nil or (other ~= nil and not r.setShown))
+			grid:SetReadOnly(i-1,2,seg ~= nil or other ~= nil)
+			if seg or other then
 				grid:AutoSizeRow(i-1,false)
 			end
 		end
@@ -401,8 +548,10 @@ local function panel(parent)
 			title:SetLabel((inst.ref or inst.id).."  ("..inst.lib.."/"..inst.comp.."/"..inst.rep..")")
 		elseif seg then
 			title:SetLabel((isBus and "Bus " or "Net ")..(isBus and item.name or item:name()))
+		elseif other then
+			title:SetLabel(otherTitle)
 		else
-			title:SetLabel("No instance or net selected")
+			title:SetLabel("Nothing selected")
 		end
 		desc:SetLabel("")
 		addB:Enable(inst ~= nil)
@@ -419,12 +568,19 @@ local function panel(parent)
 	end
 
 	grid:Connect(wx.wxEVT_GRID_CELL_CHANGED,function(event)
-		if filling or not (inst or seg) then return end
+		if filling or not (inst or seg or other) then return end
 		local row,col = event:GetRow(),event:GetCol()
 		local r = rows[row+1]
 		if not r then return end
 		local v = grid:GetCellValue(row,col)
-		if seg then
+		if other then
+			guarded(function()
+				local ok,msg
+				if col == 0 and r.set then ok,msg = r.set(v)
+				elseif col == 1 and r.setShown then ok,msg = r.setShown(v == "1") end
+				if ok == nil and msg then R.report("error",msg) end
+			end)
+		elseif seg then
 			if r.edit and col == 0 then
 				guarded(function()
 					local ok,msg = P.setNetName(R.schematic(),seg,v)

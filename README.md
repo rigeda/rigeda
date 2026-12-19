@@ -444,7 +444,7 @@ To write one, start with the [tutorials](#tutorials).
 | Plugin | What it does |
 |---|---|
 | projectmanager | The Project manager window (Ctrl+M): projects, libraries, components, search, preview, placing. Numbering, in Tools > Project manager: Number the references (the `R?` parts), Number all the references again, Check the references. |
-| properties | The Properties page: the selected part's properties, or the selected wire's net (its name, signals, buses and pins; editing the name renames its labels). |
+| properties | The Properties page: the selected part's properties, or the selected wire's net (its name, signals, buses and pins; editing the name renames its labels); anything else selected shows its own: a pin (name, number, type; the name editable, and whether it shows), a text (editable), a shape, a group, several items. |
 | netlister | Tools > Netlister > Write the ngspice netlist writes `<schematic>.cir`; Show the ngspice netlist shows it. Blocks become `.subckt`s. Reports unnumbered or repeated references, unconnected pins, missing values and wrong bus widths. |
 | ngspice | Tools > ngspice > Simulate (F9), in the background. Other plugins get the results with the `simulationDone` event. |
 | waves | The waveform viewer and `rigeda.waves`. |
@@ -622,7 +622,7 @@ The switchcap plugin has its own tests in its repository (`switchcap/rigeda/test
 1. Open a terminal in the `test` folder.
 2. Run `lua run.lua`. It takes about 10 seconds. Each group prints its name (`== netlister: hierarchy`); a check
    that fails prints `FAIL [group] what was checked (got ..., expected ...)` and the line in `run.lua`. The last
-   line is the count: `1392 passed, 0 failed`.
+   line is the count: `1413 passed, 0 failed`.
 3. Run `lua checkglobals.lua`: it should print `0 problem(s)`. (It uses the `luac` next to `lua`; give another as
    its argument.)
 4. Go back to the rigeda folder and run `luacheck src plugins tools test`: it should print `0 warnings / 0 errors`.

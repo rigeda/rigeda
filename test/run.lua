@@ -1627,6 +1627,61 @@ end)
 ------------------------------------------------------------------------------------------------------------------------
 -- Drawing documents and the drawing tools
 
+test("properties plugin: pins, texts, shapes, groups",function()
+	local PP = loadPhase3Plugins()
+	local prj = stdProject()
+	local d = assert(rigeda.openSchematic(prj:library("std"):component("NMOS"):representation("symbol")))
+	editor.detach() editor.attach()
+	local c = d.cnvobj
+	local gate,ref,shape
+	for _,o in ipairs(c.drawn.obj) do
+		if o.port and o.port[1] and o.port[1].name == "G" then gate = o end
+		if o.shape == "TEXT" and o.data and o.data.format == "$(ref)" then ref = o end
+		if not shape and o.shape == "LINE" and not (o.port and o.port[1]) then shape = o end
+	end
+	-- a pin
+	editor.select({{kind = "object",obj = gate}})
+	local it,n = PP.item()
+	local title,rows = PP.itemRows(d,it,n)
+	eq(title,"Pin G","a pin: its title")
+	local byName = {}
+	for _,r in ipairs(rows) do byName[r.name] = r end
+	eq(byName.Name.value.."|"..byName.Number.value.."|"..byName.Type.value,"G|2|passive","its name, number and type")
+	check(byName.Position and byName.Position.value:find(","),"its position")
+	check(byName.Name.set and byName.Name.setShown,"the name editable, and whether it is shown")
+	assert(byName.Name.set("GATE"))
+	eq(gate.port[1].name,"GATE","renamed")
+	d:undoLast()
+	eq(gate.port[1].name,"G","renaming undone")
+	-- a property text: its format
+	editor.select({{kind = "object",obj = ref}})
+	title,rows = PP.itemRows(d,PP.item())
+	eq(title.."|"..rows[1].value,"Property text|$(ref)","a property text: its format")
+	assert(rows[1].set("$(ref)!"))
+	eq(ref.data.format,"$(ref)!","changed")
+	d:undoLast()
+	eq(ref.data.format,"$(ref)","undone")
+	-- a shape
+	editor.select({{kind = "object",obj = shape}})
+	title,rows = PP.itemRows(d,PP.item())
+	eq(title.."|"..rows[1].value,"Line|Line","a shape: its kind")
+	check(rows[2].name == "Points" and rows[2].value:find(","),"its points")
+	check(not rows[1].set,"not editable here")
+	-- the group a first click selects, and several items
+	local gx,gy = gate.x[1],gate.y[1]
+	click((gx + gate.x[2])/2,(gy + gate.y[2])/2)
+	title,rows = PP.itemRows(d,PP.item())
+	check(title:find("^Group of %d+ items"),"a click on the symbol: its group: "..title)
+	local pinsRow
+	for _,r in ipairs(rows) do if r.name == "Pins" then pinsRow = r end end
+	eq(pinsRow and pinsRow.value,4,"the group's pins")
+	editor.select({{kind = "object",obj = shape},{kind = "object",obj = ref}})
+	title = PP.itemRows(d,PP.item())
+	eq(title,"2 items selected","several items")
+	editor.select({})
+	d.dirty = false
+end)
+
 test("drawing a symbol",function()
 	local prj = assert(rigeda.openProject(PRJ))
 	local own = prj:ownLibrary()
