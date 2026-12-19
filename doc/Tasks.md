@@ -27,6 +27,13 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
+* 2026-12-19: annotation slots and annotators (Plan 23, README: Back annotation). Core: slots (texts of a symbol
+  marked `data.slot`, empty until an annotator fills them, markers in the symbol's drawing, written empty),
+  `rigeda.annotators` (one active; switching clears), `Instance:slots`, Draw > Annotation slot..., Update from
+  library takes the symbol's slots. The waves annotator (by the device letter; a pin's voltage and current; nothing
+  saved), ngspice `open` and Tools > Waveforms > Open simulation results...; the connections plugin (connection
+  counts). The basic library: part slots and two per pin. Gone: the `@` texts and Annotate adding texts. The
+  Properties panel shows whatever is selected (pins, texts, shapes, slots, groups).
 * 2026-12-18: the hierarchy. `rigeda.descend(inst)`, `rigeda.ascend()` (asking `rigeda.leaveAsker` when the
   schematic has changes: the right click Descend dropped them before), `rigeda.parentOf(path)`,
   `rigeda.representationOf(file)`; instance paths carry the references (the title shows `(in ringosc > U3)`). The

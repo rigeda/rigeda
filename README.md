@@ -263,7 +263,9 @@ screen's colors.
 4. Put the pins: press P, type the first pin's name (`1`, or `A1`: a number at the end counts up), then click where
    each pin goes. Press R to turn the pin line before clicking; Edit > Pin > Change the graphic changes the pin's look. Esc ends.
 5. To rename a pin later: select it, then Edit > Pin > Rename.
-6. Put texts that show the reference and properties: press T and type `$(ref)` or `$(VALUE)`.
+6. Put texts that show the reference and properties: press T and type `$(ref)` or `$(VALUE)`. Put annotation slots
+   where annotators may show information (simulation results ...): Draw > Annotation slot..., for the part or for a
+   pin (two per pin).
 7. Save (Ctrl+S).
 8. In the project manager, right click the component > **Component settings...**:
    1. Type its description and its reference prefix (`R` gives `R?`, then `R1` ...).
@@ -368,26 +370,38 @@ with a picture) with `data.plot`.
 
 ### Back annotation
 
-Simulation results shown as text on the parts: a MOS's gm, vth or vdsat, the voltage at a pin, the current into it.
+Simulation results shown on the parts: a MOS's vth, gm and vdsat, the voltage at each pin, the current into it.
 
-* **Right click a part > Waveforms > Annotate...** and tick the values: its device values (those the simulation saved, and those
-  its kind usually has) and the voltage and current of each pin. Each becomes a text under the part's texts
-  (`gm=$(@gm)`, `V(D)=$(@v.D)`, `I(D)=$(@i.D)`), moved, edited and deleted like any property text.
+* **Slots:** a symbol has annotation slots, empty places where information can show: slots of the part, and two
+  slots for every pin (by its end). The basic library's symbols have them. In your own symbols, put them with
+  Draw > Annotation slot... (the drawing shows them as `<1>`, `<D.1>`). The part itself knows nothing about what
+  goes in them.
+* **Annotators** fill the slots. One is on at a time: turning one on clears every slot and it fills them, so their
+  information never mixes. The waves plugin's is Tools > Waveforms > Back annotation > Annotate; the connections
+  plugin's (Tools > Connections > Annotate connection counts) shows how many pins of other parts each pin's net
+  reaches.
+* **What the waves annotator shows**, by the kind of device (its letter in the SPICE netlist): M: vth, gm, vdsat;
+  Q: ic, gm; D: id; R, C, L, V: the current. A pin's first slot shows its voltage, the second the current into it.
+  Values beyond the slots a symbol has are left out. The waves plugin's settings `annotateKinds` and
+  `annotatePins` change what goes where.
 * **Where in the results:** by default the operating point (else the end of the last analysis). In Tools > Waveforms >
-  Back annotation: At... takes an analysis and an x (`tran 1m`, `dc 0.9`); Follow the cursor (a check mark) makes
-  cursor 1 of the waveform viewer the point, so dragging it through a transient updates every value; Reset clears
-  the values until the next simulation. A text can fix its own point: `$(@gm@op)`, `$(@gm@tran=1m)`.
+  Back annotation: At the operating point; At... takes an analysis and an x (`tran 1m`, `dc 0.9`); Follow the cursor
+  (a check mark) makes cursor 1 of the waveform viewer the point, so dragging it through a transient updates every
+  value; Reset empties the slots until the next simulation.
 * **What shows:** only what the simulation saved. ngspice saves the node voltages; device values (gm ...) and most
-  currents need a `.save` (`.save all @m1[gm]`). With the waves plugin's setting `saveAnnotated` the simulation
-  saves what the texts show: the open schematic's and those inside its blocks, for every copy of a block. A text
-  whose value is missing is hidden.
-* **Blocks:** a block descended into shows the values of the copy it was reached through (U1 or U2).
-* The values are kept in the schematic file, so it opens annotated.
+  currents need a `.save` (`.save all @m1[gm]`). With the waves plugin's setting `saveAnnotated` (off by default)
+  the simulation saves what the slots would show: the open schematic's and those inside its blocks, for every copy
+  of a block. A slot whose value is missing stays empty.
+* **Blocks:** a block descended into shows the values of the copy it was reached through (U1 or U2); going up and
+  down keeps the point.
+* **Nothing is saved** in the schematic: the results are the source. Tools > Waveforms > Open simulation results...
+  opens an earlier simulation's raw file (the design should be as it was simulated); turn Annotate on to see its
+  values again.
 
-From Lua: `waves.annotate(inst, {"gm", "v.D"})`, `waves.annotateAt{kind = "tran", x = 1e-3}`,
-`waves.followCursor(true)`, `waves.resetAnnotation()`; results from ngspice give
-`results:annotation(path, key, at)`. Texts of other kinds can use the same mechanism: `rigeda.formats.register`
-adds a namespace like `@` to the property texts.
+From Lua: `waves.annotate(true)`, `waves.annotateAt{kind = "tran", x = 1e-3}`, `waves.followCursor(true)`,
+`waves.resetAnnotation()`, `waves.openResults(file)`; results from ngspice give `results:annotation(path, key, at)`.
+An annotator of your own: `rigeda.annotators.register(name, {label =, text = function(inst, slot) ... end})` and
+`rigeda.annotators.activate(name)` (slot = `{n =, pin =}`; return the text, or nil for an empty slot).
 
 ### Switched capacitor circuits
 
@@ -447,8 +461,9 @@ To write one, start with the [tutorials](#tutorials).
 | properties | The Properties page: the selected part's properties, or the selected wire's net (its name, signals, buses and pins; editing the name renames its labels); anything else selected shows its own: a pin (name, number, type; the name editable, and whether it shows), a text (editable), a shape, a group, several items. |
 | netlister | Tools > Netlister > Write the ngspice netlist writes `<schematic>.cir`; Show the ngspice netlist shows it. Blocks become `.subckt`s. Reports unnumbered or repeated references, unconnected pins, missing values and wrong bus widths. |
 | ngspice | Tools > ngspice > Simulate (F9), in the background. Other plugins get the results with the `simulationDone` event. |
-| waves | The waveform viewer and `rigeda.waves`. |
+| waves | The waveform viewer and `rigeda.waves`; plots on the schematic; the back annotation annotator (fills the parts' annotation slots with results). |
 | mcpserver | The MCP server for Claude Code and other AI clients. |
+| connections | An annotator: a pin's annotation slot shows how many pins of other parts its net reaches. |
 | instances | The Instances page: one line per part (reference, component, properties). Also an example of a plugin. |
 
 ### Their menus
@@ -622,7 +637,7 @@ The switchcap plugin has its own tests in its repository (`switchcap/rigeda/test
 1. Open a terminal in the `test` folder.
 2. Run `lua run.lua`. It takes about 10 seconds. Each group prints its name (`== netlister: hierarchy`); a check
    that fails prints `FAIL [group] what was checked (got ..., expected ...)` and the line in `run.lua`. The last
-   line is the count: `1413 passed, 0 failed`.
+   line is the count: `1440 passed, 0 failed`.
 3. Run `lua checkglobals.lua`: it should print `0 problem(s)`. (It uses the `luac` next to `lua`; give another as
    its argument.)
 4. Go back to the rigeda folder and run `luacheck src plugins tools test`: it should print `0 warnings / 0 errors`.
