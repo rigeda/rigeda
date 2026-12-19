@@ -288,14 +288,18 @@ end
 ------------------------------------------------------------------------------------------------------------------------
 -- Panel (wx)
 
--- What the panel shows: the first selected instance (or the instance of a selected property text), else the net of
--- the first selected wire or net label (nil,seg)
+-- What the panel shows: the first instance selected whole, else the net of the first selected wire or net label
+-- (nil,seg). An item inside an instance (a group, a shape, a pin, a property text: the clicks after the first) shows
+-- itself (itemRows)
 function P.selected()
 	local editor = require("rigeda.editor")
 	for _,s in ipairs(editor.selection) do
-		if s.inst and s.inst:alive() then
+		if s.kind == "instance" and s.inst and s.inst:alive() then
 			return s.inst
 		end
+	end
+	for _,s in ipairs(editor.selection) do
+		if s.inst then return end		-- a part of an instance: itemRows
 	end
 	local sch = R.schematic()
 	if not sch or sch.kind == "drawing" then return end
@@ -388,6 +392,7 @@ function P.itemRows(sch,item,count)
 		return count.." items selected",rows
 	end
 	local cnvobj = sch.cnvobj
+	local of = item.inst and ("  (of "..(item.inst.ref or item.inst.id)..")") or ""
 	if item.kind == "group" then
 		local objs = cnvobj:getNodeObjects(item.node)
 		local kinds,ports = {},0
@@ -401,12 +406,29 @@ function P.itemRows(sch,item,count)
 		table.sort(names)
 		for _,k in ipairs(names) do row(k,kinds[k]) end
 		if ports > 0 then row("Pins",ports) end
-		return "Group of "..#objs.." items",rows
+		return "Group of "..#objs.." items"..of,rows
 	end
 	local o = item.obj
 	if not o then return "Nothing to show",rows end
 	-- a pin (in a symbol: the object that carries a port, or a port's name text)
 	local ports = sch:portsOf(o)
+	if #ports == 1 and item.inst then
+		-- a pin of a placed part: as its symbol has it (read only), and the net it is on
+		local p,inst = ports[1],item.inst
+		row("Name",p.name)
+		for _,d in ipairs(inst:pins()) do
+			if d.portName == p.name then
+				row("Number",d.number)
+				row("Type",d.type)
+			end
+		end
+		local ip = inst:port(p.name)
+		local net = ip and ip:net()
+		local alone = not net or (#(net.ports or {}) <= 1 and #(net.segments or {}) == 0)
+		row("Net",alone and "(not connected)" or net:name())
+		row("Position",p.x..","..p.y)
+		return "Pin "..p.name..of,rows
+	end
 	if #ports == 1 then
 		local p = ports[1]
 		row("Name",p.name,function(v) return sch:renamePort(p,v) end)
@@ -429,7 +451,17 @@ function P.itemRows(sch,item,count)
 		row("Shows",sch.kind == "drawing" and "(what the active annotator gives)" or (o.data.text ~= "" and o.data.text or
 			"(nothing now)"))
 		row("Position",points(o))
-		return "Annotation slot",rows
+		return "Annotation slot"..of,rows
+	end
+	if o.shape == "TEXT" and item.inst and type(o.data) == "table" and o.data.format then
+		-- a property text of a placed part: its format (as the Format column), what it shows
+		local inst = item.inst
+		row("Format",o.data.format,function(v) return inst:setTextFormat(o,v) end)
+		row("Shows",o.data.text)
+		row("Position",points(o))
+		local lk = look(sch,o)
+		if lk then row("Look",lk) end
+		return "Property text"..of,rows
 	end
 	if o.shape == "TEXT" then
 		local d = o.data or {}
@@ -447,7 +479,7 @@ function P.itemRows(sch,item,count)
 	row("Points",points(o))
 	local lk = look(sch,o)
 	if lk then row("Look",lk) end
-	return SHAPES[o.shape] or o.shape,rows
+	return (SHAPES[o.shape] or o.shape)..of,rows
 end
 
 local function panel(parent)

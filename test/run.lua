@@ -1681,6 +1681,39 @@ test("properties plugin: pins, texts, shapes, groups",function()
 	eq(title,"2 items selected","several items")
 	editor.select({})
 	d.dirty = false
+	-- a placed part: the whole part shows its properties, the items inside it themselves
+	local sch = freshSchematic("propsub")
+	local m = assert(sch:place("std","NMOS",nil,0,0))
+	m:setRef("M1")
+	local mg,mref,mline
+	for _,o in ipairs(m:shapes()) do
+		if o.port and o.port[1] and o.port[1].name == "G" then mg = o end
+		if o.shape == "TEXT" and o.data and o.data.format == "W=$(W)" then mref = o end
+		if not mline and o.shape == "LINE" and not (o.port and o.port[1]) then mline = o end
+	end
+	editor.select({{kind = "instance",inst = m}})
+	eq(PP.selected(),m,"the whole part: its properties")
+	editor.select({{kind = "part",obj = mg,inst = m}})
+	eq(PP.selected(),nil,"one of its pins: not the part's properties")
+	title,rows = PP.itemRows(sch,PP.item())
+	byName = {}
+	for _,r in ipairs(rows) do byName[r.name] = r end
+	eq(title,"Pin G  (of M1)","a pin of the part")
+	eq(byName.Name.value.."|"..byName.Number.value,"G|2","its name and number, as its symbol has them")
+	check(not byName.Name.set,"read only on a placed part")
+	eq(byName.Net and byName.Net.value,"(not connected)","the net it is on")
+	editor.select({{kind = "text",obj = mref,inst = m}})
+	title,rows = PP.itemRows(sch,PP.item())
+	eq(title.."|"..rows[1].value.."|"..rows[2].value,"Property text  (of M1)|W=$(W)|W=10u","a property text: its format, what it shows")
+	assert(rows[1].set("Width $(W)"))
+	eq(mref.data and m:propertyTexts()[1] and (function()
+		for _,o in ipairs(m:propertyTexts()) do if o.data.format == "Width $(W)" then return o.data.text end end
+	end)(),"Width 10u","the format changed")
+	editor.select({{kind = "part",obj = mline,inst = m}})
+	title = PP.itemRows(sch,PP.item())
+	eq(title,"Line  (of M1)","a shape of the part")
+	editor.select({})
+	sch.dirty = false
 end)
 
 test("annotation slots and annotators",function()
