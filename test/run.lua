@@ -3322,6 +3322,49 @@ test("hierarchy: the tree, going up, opening an instance",function()
 	check(sp and sp.component.name == "hinner" and table.concat(sp.path.refs,">") == "M1>A2","a part: the schematic it is in")
 	eq(ri and ri.ref,"R1","and the part")
 	eq(rigeda.parentOf(nil),nil,"parentOf without a path")
+	-- going down and up: the project manager's goDown (the selected block) and goUp
+	local ed = require("rigeda.editor")
+	top = assert(rigeda.openSchematic(topRep))
+	ed.detach() ed.attach()
+	local none2,why = PMG.goDown()
+	check(not none2 and why:find("Select a block",1,true),"down with nothing selected: "..tostring(why))
+	ed.select({{kind = "instance",inst = top:instance("M1")}})
+	local d1 = assert(PMG.goDown())
+	check(d1.component.name == "hmid" and table.concat(d1.path.refs,">") == "M1","down into the selected block")
+	local d2 = assert(PMG.goDown(d1:instance("A1")))
+	eq(table.concat(d2.path.refs,">"),"M1>A1","down into a block given")
+	local u1,ui = PMG.goUp()
+	check(u1 and u1.component.name == "hmid" and ui and ui.ref == "A1","up: the block selected")
+	check(ed.selection[1] and ed.selection[1].inst == ui,"it is the selection")
+	PMG.goUp()
+	local none3,why3 = PMG.goUp()
+	check(not none3 and why3:find("At the top",1,true),"up at the top: "..tostring(why3))
+	-- the right click Descend goes through rigeda.descend
+	local mid1
+	for _,it in ipairs(rigeda.schematic():contextMenu(rigeda.schematic():instance("M1"))) do
+		if it.id == "descend" then it.action(rigeda.schematic():instance("M1")) mid1 = true end
+	end
+	check(mid1 and rigeda.schematic().component.name == "hmid" and rigeda.schematic().path,"right click Descend: as that copy")
+	-- with changes: the asker is asked; staying keeps the schematic and its changes
+	local asked = 0
+	rigeda.leaveAsker = function() asked = asked + 1 return false end
+	local here = rigeda.schematic()
+	here:instance("A1"):setProperty("NOTE","x")
+	check(here.dirty,"a change")
+	local stay,swhy = rigeda.descend(here:instance("A1"))
+	check(not stay and swhy == "Cancelled" and asked == 1,"down from a schematic with changes: asked, stays")
+	eq(rigeda.schematic(),here,"still the same schematic")
+	stay,swhy = rigeda.ascend()
+	check(not stay and swhy == "Cancelled" and asked == 2 and here.dirty,"up: asked, stays, the change kept")
+	-- the asker saves them: then it goes
+	rigeda.leaveAsker = function(sc) asked = asked + 1 return sc:save() end
+	local upd = assert(rigeda.ascend())
+	check(upd.component.name == "htop" and asked == 3,"saved, then up")
+	rigeda.leaveAsker = nil
+	local back = assert(rigeda.openSchematic(own:component("hmid")))
+	eq(back:instance("A1").properties.NOTE,"x","the change was saved")
+	back:instance("A1"):setProperty("NOTE",nil)
+	assert(back:save())
 end)
 
 test("tutorials: the bom and xyce plugins",function()

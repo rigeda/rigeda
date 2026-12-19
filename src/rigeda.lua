@@ -7,8 +7,10 @@
 --   rigeda.openSchematic(rep[, opts]), rigeda.schematic()   the open document: a schematic, or a drawing (a .dia
 --                                           representation such as a symbol) opened for editing (kind "drawing").
 --                                           opts.path: the instance path it is reached by (descending into a block)
+--   rigeda.descend(inst)                    open a block's inside (its schematic) as that copy (the path through inst)
 --   rigeda.ascend()                         go up from a block descended into: opens the schematic it was reached
---                                           from; returns it and the instance it was reached through
+--                                           from; returns it and the instance it was reached through. Both ask
+--                                           rigeda.leaveAsker(sch) first when the open schematic has changes
 --   rigeda.parentOf(path)                   the schematic one level up of an instance path: its representation,
 --                                           its own path (nil at the top) and the id of the instance; or nil,msg
 --   rigeda.representationOf(file)           the representation of the project (its libraries) with this file
@@ -171,6 +173,9 @@ end
 -- Asks the user whether to run a library's code: function(lib) returns true to trust it (set by the GUI; without it
 -- code that is not trusted does not run)
 trustAsker = nil
+-- Asked before descend and ascend leave a schematic with changes: function(sch) saves them or not, and returns
+-- false to stay (set by the GUI; without it the changes are dropped, as openSchematic does)
+leaveAsker = nil
 local declined = {}	-- folder -> true: the user said no in this session
 
 -- Trust the code of the library in folder from now on (kept in the user configuration file)
@@ -538,12 +543,34 @@ function parentOf(path)
 	return rep,#ids > 0 and {top = path.top,ids = ids,refs = refs} or nil,path.ids[#path.ids]
 end
 
--- Go up from a block: the schematic it was reached from (the open one is closed without saving: check dirty first)
+-- The open schematic may be left: true, or nil and "Cancelled" (leaveAsker says to stay)
+local function mayLeave()
+	local sch = currentSchematic
+	if sch and sch.dirty and leaveAsker and not leaveAsker(sch) then
+		return nil,"Cancelled"
+	end
+	return true
+end
+
+function descend(inst)
+	if not inst or not inst.schematic then return nil,"Not an instance" end
+	local r,msg = inst:descend()
+	if not r then return nil,msg or ((inst.ref or inst.id).." is not a block") end
+	if r:kind() ~= "schematic" then return nil,(inst.ref or inst.id).." is not a block" end
+	local path = inst.schematic:instancePath(inst)
+	local ok,why = mayLeave()
+	if not ok then return nil,why end
+	return openSchematic(r,{path = path})
+end
+
+-- Go up from a block: the schematic it was reached from
 function ascend()
 	local sch = currentSchematic
 	if not sch then return nil,"No schematic is open" end
 	local rep,parentPath,id = parentOf(sch.path)
 	if not rep then return nil,parentPath end
+	local ok,why = mayLeave()
+	if not ok then return nil,why end
 	local s,msg = openSchematic(rep,parentPath and {path = parentPath} or nil)
 	if not s then return nil,msg end
 	return s,s:instance(id)

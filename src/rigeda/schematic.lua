@@ -2663,11 +2663,10 @@ function Schematic:contextMenu(inst)
 	}
 	if inst:descend() then
 		table.insert(items,1,{id = "descend",label = "Descend",action = function(i)
-			local r = i:descend()
-			if r then
-				-- the block is reached through this instance: its values (back annotation) are this copy's
-				R.openSchematic(r,{path = i.schematic:instancePath(i)})
-			end
+			-- the block is reached through this instance: its values (back annotation) are this copy's. A schematic
+			-- with changes asks first (rigeda.leaveAsker)
+			local s,msg = R.descend(i)
+			if not s and msg ~= "Cancelled" then R.report("error",tostring(msg)) end
 		end})
 	end
 	return R.gui.collectItems("contextMenu",items,inst,items)

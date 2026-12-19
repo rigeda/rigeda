@@ -57,6 +57,12 @@
 --                                    inside itself, or past depth, default 20)
 --   openInstance(entry)              opens a block of the tree inside (as that copy: its path), or for a part the
 --                                    schematic it is in with the part selected; returns the schematic, the instance
+--   goUp()                           up a level, out of the block descended into: the schematic above, the block
+--                                    selected (rigeda.ascend). Returns the schematic and the block, or nil,msg
+--   goDown([inst])                   down into a block (default: the one selected): its inside as that copy
+--                                    (rigeda.descend). Both ask first when the schematic has changes (save, drop, stay).
+--                                    On the plugin bar (up and down arrows), in Tools > Project manager (Alt+Up,
+--                                    Alt+Down) and on the project manager's own bar
 --   show()                           the window (wx)
 local name = ...
 
@@ -493,6 +499,59 @@ function P.hierarchy(rep,depth)
 		return list
 	end
 	return walk(rep,{},{},{[R.files.norm(top):lower()] = true},1)
+end
+
+-- The schematic and the instance selected in it (one instance), or nil
+local function selectedInstance()
+	local sch = R.schematic()
+	if not sch or sch.kind == "drawing" then return nil end
+	local sel = require("rigeda.editor").selection or {}
+	local inst
+	for _,it in ipairs(sel) do
+		if it.kind == "instance" and it.inst then
+			if inst and inst ~= it.inst then return nil end
+			inst = it.inst
+		end
+	end
+	return inst
+end
+
+local function selectInstance(sch,inst)
+	if inst then
+		require("rigeda.editor").select({{kind = "instance",inst = inst}})
+		if sch.cnvobj then sch.cnvobj:refresh() end
+	end
+end
+
+function P.goUp()
+	local sch = R.schematic()
+	if not (sch and sch.path and sch.path.ids and #sch.path.ids > 0) then
+		local msg = "At the top: this schematic was not reached by descending into a block"
+		R.gui.message(msg)
+		return nil,msg
+	end
+	local s,inst = R.ascend()
+	if not s then
+		if inst ~= "Cancelled" then R.report("error",tostring(inst)) end
+		return nil,inst
+	end
+	selectInstance(s,inst)
+	return s,inst
+end
+
+function P.goDown(inst)
+	inst = inst or selectedInstance()
+	if not inst then
+		local msg = "Select a block to go down into"
+		R.gui.message(msg)
+		return nil,msg
+	end
+	local s,msg = R.descend(inst)
+	if not s then
+		if msg ~= "Cancelled" then R.gui.message(tostring(msg)) end
+		return nil,msg
+	end
+	return s
 end
 
 function P.openInstance(e)
@@ -1005,6 +1064,44 @@ local function buildWindow()
 			end
 		end
 	end
+	-- Where the open schematic is: its top opened out down the path, the item of the schematic selected and bold
+	local current
+	local function markCurrent()
+		if current and current:IsOk() then pcall(htree.SetItemBold,htree,current,false) end
+		current = nil
+		local sch = R.schematic()
+		if not sch or sch.kind == "drawing" then return end
+		local top = sch.path and sch.path.top or sch.representation.file
+		local key = R.files.norm(top):lower()
+		local data = itemData[htree]
+		local function childWhere(item,test)
+			local c,cookie = htree:GetFirstChild(item)
+			while c:IsOk() do
+				if test(data[c:GetValue()]) then return c end
+				c,cookie = htree:GetNextChild(item,cookie)
+			end
+		end
+		local item = childWhere(htree:GetRootItem(),function(d)
+			return d and d.hierTop and R.files.norm(d.rep.file):lower() == key
+		end)
+		if not item then return end
+		for _,id in ipairs(sch.path and sch.path.ids or {}) do
+			htree:Expand(item)		-- reads its parts (the expanding event)
+			local nxt = childWhere(item,function(d) return d and d.hier and d.hier.id == id end)
+			if not nxt then break end
+			item = nxt
+		end
+		current = item
+		htree:SetItemBold(item,true)
+		htree:EnsureVisible(item)
+		htree:SelectItem(item)
+	end
+	R.events.subscribe("schematicOpened",function()
+		if frame then
+			local ok,err = pcall(markCurrent)
+			if not ok then R.report("error",err) end
+		end
+	end,name)
 	htree:Connect(wx.wxEVT_COMMAND_TREE_ITEM_EXPANDING,function(event)
 		local item = event:GetItem()
 		local d = itemData[htree][item:GetValue()]
@@ -1062,6 +1159,7 @@ local function buildWindow()
 		end
 		book:SetPageText(0,prj and ("Project "..prj.name) or "Project")
 		hierFill(prj)
+		pcall(markCurrent)
 	end
 
 	show = function(d)
@@ -1404,6 +1502,9 @@ local function buildWindow()
 	tool("addcomponent","New component in the project (draw its symbol)",function() newComponent() end)
 	bar:Add(wx.wxStaticLine(panel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxLI_VERTICAL),0,wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT,3)
 	tool("wxART_REDO","Read the libraries again",function() fill() show(nil) end)
+	bar:Add(wx.wxStaticLine(panel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxLI_VERTICAL),0,wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT,3)
+	tool("wxART_GO_UP","Go up a level, out of the block descended into (Alt+Up)",function() P.goUp() end)
+	tool("wxART_GO_DOWN","Go down into the selected block (Alt+Down)",function() P.goDown() end)
 	local searchIcon = wx.wxStaticBitmap(panel,wx.wxID_ANY,image("filter"))
 	sizer:Add(bar,0,wx.wxALL,2)
 	local srow = wx.wxBoxSizer(wx.wxHORIZONTAL)
@@ -1581,7 +1682,12 @@ function P.init(rigeda,s)
 			checkAll(sch)
 		end
 	end)
+	-- up and down the hierarchy
+	R.gui.addMenu(nil,"Go &up a level (out of the block)",function() P.goUp() end,"Alt+Up")
+	R.gui.addMenu(nil,"Go &down into the selected block",function() P.goDown() end,"Alt+Down")
 	if wx then
+		R.gui.addTool("Go up","wxART_GO_UP","Go up a level, out of the block descended into (Alt+Up)",function() P.goUp() end)
+		R.gui.addTool("Go down","wxART_GO_DOWN","Go down into the selected block (Alt+Down)",function() P.goDown() end)
 		if settings.openAtStart ~= false then
 			local okG,G = pcall(require,"rigeda.wxgui")
 			if okG and G.frame and G.frame:IsShown() then

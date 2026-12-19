@@ -284,12 +284,15 @@ For the netlist, add a `netlist.ngspice.lua` (see the netlister plugin).
 3. Save.
 4. In the project manager, right click the schematic > **Make a symbol for the schematic**. You get a box with a pin
    for each port. Change it as you like and save.
-5. Place the block like any part. Right click it > Descend to open its inside (the title shows where you are, as
-   `inverter / schematic (in ringosc > U3)`). View > Go up a level (Alt+Up, or the up arrow on the top bar) goes back
-   to the schematic above, with the block selected.
+5. Place the block like any part. To go into it: select it and click the down arrow on the right bar (Alt+Down), or
+   right click it > Descend. The title shows where you are, as `inverter / schematic (in ringosc > U3)`. The up
+   arrow (Alt+Up) goes back to the schematic above, with the block selected. Both arrows are also on the project
+   manager's bar and in Tools > Project manager. If the schematic has unsaved changes, you are asked first: save
+   them, drop them, or stay.
 6. The project manager's Hierarchy tab shows the whole design: each schematic of the project with its parts, and a
-   block's parts below it. Double click a block to open its inside as that copy (back annotation shows that copy's
-   values), or a part to open the schematic it is in with the part selected.
+   block's parts below it. The schematic open now is selected and bold there (ringosc > U3). Double click a block to
+   open its inside as that copy (back annotation shows that copy's values), or a part to open the schematic it is in
+   with the part selected.
 
 A port `D[7:0]` is one pin on the symbol and the signals D7 ... D0 inside.
 
@@ -619,7 +622,7 @@ The switchcap plugin has its own tests in its repository (`switchcap/rigeda/test
 1. Open a terminal in the `test` folder.
 2. Run `lua run.lua`. It takes about 10 seconds. Each group prints its name (`== netlister: hierarchy`); a check
    that fails prints `FAIL [group] what was checked (got ..., expected ...)` and the line in `run.lua`. The last
-   line is the count: `1379 passed, 0 failed`.
+   line is the count: `1392 passed, 0 failed`.
 3. Run `lua checkglobals.lua`: it should print `0 problem(s)`. (It uses the `luac` next to `lua`; give another as
    its argument.)
 4. Go back to the rigeda folder and run `luacheck src plugins tools test`: it should print `0 warnings / 0 errors`.
