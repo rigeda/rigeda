@@ -120,8 +120,8 @@ local PREFIX = {[-5] = "f",[-4] = "p",[-3] = "n",[-2] = "u",[-1] = "m",[0] = "",
 -- An engineering number: 245.5u, 1.2k
 function eng(v)
 	if type(v) ~= "number" then return tostring(v) end
-	if v == 0 then return "0" end
 	if v ~= v or v == math.huge or v == -math.huge then return tostring(v) end
+	if math.abs(v) < 5e-19 then return "0" end		-- (below a thousandth of a femto: numerical noise)
 	local e = math.floor(math.log(math.abs(v),10)/3)
 	e = math.max(-5,math.min(4,e))
 	local m = v/10^(3*e)

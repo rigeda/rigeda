@@ -110,18 +110,22 @@ local function partSlots(x,y,n)
 	return out
 end
 
--- Two annotation slots for every pin, beside its end: right of a vertical pin, above a horizontal one (y down here)
+-- Two annotation slots for every pin, at its end and out of the symbol (y down here): past the end of a vertical pin,
+-- right of it; above a pin to the left; past the end of a pin to the right, over and under its line
 local function pinSlots(pins)
 	local out = {}
 	for _,p in ipairs(pins or {}) do
 		local x1,y1,x2,y2 = p[1],p[2],p[3],p[4]
 		if x1 == x2 then
-			local dy = y2 < y1 and 1 or -1		-- from the end towards the body
-			out[#out + 1] = {x2 + 4,y2 + dy*4,1,p.name}
-			out[#out + 1] = {x2 + 4,y2 + dy*16,2,p.name}
-		else
+			local away = y2 < y1 and -1 or 1		-- from the body out
+			out[#out + 1] = {x2 + 4,y2 + away*10,1,p.name}
+			out[#out + 1] = {x2 + 4,y2 + away*22,2,p.name}
+		elseif x2 < x1 then
 			out[#out + 1] = {x2,y2 - 18,1,p.name}
 			out[#out + 1] = {x2,y2 - 6,2,p.name}
+		else
+			out[#out + 1] = {x2 + 4,y2 - 8,1,p.name}
+			out[#out + 1] = {x2 + 4,y2 + 8,2,p.name}
 		end
 	end
 	return out
@@ -325,7 +329,7 @@ local comps = {
 			{name = "W",default = "10u",visible = true,format = "W=$(W)",description = "Channel width"},
 			{name = "L",default = "1u",visible = true,format = "L=$(L)",description = "Channel length"},
 		},
-		symbol = join(mos(false,true),{texts = mosTexts(44),slots = partSlots(44,44,3)}),
+		symbol = join(mos(false,true),{texts = mosTexts(84),slots = partSlots(84,44,3)}),
 		ngspice = spice("$(ref) %(1) %(2) %(3) %(4) $(MODEL)?( W=$(W))?( L=$(L))","NMOS",".model NMOS NMOS level=1"),
 	},
 	PMOS = {
@@ -337,7 +341,7 @@ local comps = {
 			{name = "W",default = "20u",visible = true,format = "W=$(W)",description = "Channel width"},
 			{name = "L",default = "1u",visible = true,format = "L=$(L)",description = "Channel length"},
 		},
-		symbol = join(mos(true,true),{texts = mosTexts(44),slots = partSlots(44,44,3)}),
+		symbol = join(mos(true,true),{texts = mosTexts(84),slots = partSlots(84,44,3)}),
 		ngspice = spice("$(ref) %(1) %(2) %(3) %(4) $(MODEL)?( W=$(W))?( L=$(L))","PMOS",".model PMOS PMOS level=1"),
 	},
 	NMOS3 = {
