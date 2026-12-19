@@ -3931,6 +3931,39 @@ test("waveforms: plot object and API",function()
 	q:setPart("mag")
 	eq(st.y[5],y5,"real values have no parts")
 	check(not q:isXlog(),"a transient after an AC plot: a linear axis again")
+	-- curves of one's own: fixed data, and worked out from the results (again for new results)
+	local o = Plot.new()
+	local line = o:add("line",{data = {x = {0,1,2},y = {0,2,4}}})
+	check(line and line.x and #line.y == 3,"a curve of fixed data, without results")
+	near(o:valueAt("line",1.5),3,1e-12,"its value between its points")
+	near(o:measure("line","max"),4,1e-12,"measured like a signal")
+	o:setData(results)
+	local dbl,derr = o:add("double",{plot = "tran",compute = function(get)
+		local v,t = get("s")
+		local y = {}
+		for k = 1,#v do y[k] = 2*v[k] end
+		return t,y
+	end})
+	check(dbl and dbl.y and #dbl.y == 401,"a curve worked out from the results: "..tostring(derr))
+	near(o:measure("double","max"),3,2e-3,"twice the signal: its max")
+	local gain = o:add("gain",{plot = "ac",compute = function(get) local v,fr = get("s") return fr,v end})
+	near(gain.y[2],-20,1e-9,"complex values, in dB")
+	check(gain.complex and gain.kind == "ac","a complex curve of the AC plot")
+	local tranOnly = {kind = "tran",get = function(_,name) if name == "s" then return {1,1},{0,1} end end}
+	o:setData({plots = {tranOnly},plot = function(_,kind) if not kind or kind == "tran" then return tranOnly end end})
+	eq(dbl.y and dbl.y[1],2,"worked out again from new results")
+	check(gain.error and gain.error:find("no ac plot",1,true),"a curve whose plot is gone waits: "..tostring(gain.error))
+	local bad,why = o:add("bad",{compute = function(get) return get("nosuch") end})
+	check(not bad and tostring(why):find("nosuch",1,true),"a curve that fails is not added: "..tostring(why))
+	local bad2,why2 = o:add("bad2",{data = {x = {1,2},y = {1}}})
+	check(not bad2 and tostring(why2):find("same length",1,true),"x and y of different lengths are refused")
+	local color = line.color
+	local line2 = o:add("line",{data = {x = {0,1},y = {5,5}}})
+	local count = 0
+	for _,t in ipairs(o:traces()) do if t.signal == "line" then count = count + 1 end end
+	check(count == 1 and line2.y[1] == 5 and line2.color == color,"the same name replaces the curve, keeping its color")
+	o:remove("line")
+	for _,t in ipairs(o:traces()) do check(t.signal ~= "line","removed by its name") end
 	-- the plugin's API, without a window
 	local W = loadfile("../plugins/waves/init.lua")("waves","../plugins/waves")
 	W.headless = true
@@ -4521,5 +4554,16 @@ test("clicks walk down the group tree",function()
 	sch.dirty = false
 end)
 
+-- The API section of each plugin's README is made from the source (tools/pluginreadme.lua): a changed comment needs
+-- the READMEs made again
+test("the plugins' READMEs: their API sections are as the source says",function()
+	local windows = package.config:sub(1,1) == "\\"
+	local lua = arg[-1] or "lua"
+	if lua:find("[/\\]") then lua = files.abs(lua) end
+	local p = io.popen((windows and "cd ..\\src && " or "cd ../src && ")..'"'..lua..'" ../tools/pluginreadme.lua check 2>&1')
+	local out = p:read("a")
+	local ok = p:close()
+	check(ok and out:find("up to date",1,true),"the READMEs (from src: lua ../tools/pluginreadme.lua): "..out)
+end)
 print(string.format("\n%d passed, %d failed",passed,failed))
 os.exit(failed == 0 and 0 or 1)

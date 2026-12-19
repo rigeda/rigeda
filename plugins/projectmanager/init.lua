@@ -133,6 +133,7 @@ function P.addAppLibrary(lname,path)
 	return true
 end
 
+-- Take a library out of the application's libraries (the settings, saved); its folder stays. true, or nil and why
 function P.removeAppLibrary(lname)
 	for i,spec in ipairs(settings.libraries or {}) do
 		if spec.name == lname then
@@ -168,6 +169,7 @@ local function offered(lname)
 	end
 end
 
+-- The components of a library (the project's or an offered one), {} when there is none of that name
 function P.components(lname)
 	local l = offered(lname)
 	if not l then
@@ -379,6 +381,7 @@ local function checkAll(sch)
 	return refs
 end
 
+-- A component of a library (as components gives them), or nil and why
 function P.component(lname,cname)
 	for _,c in ipairs(P.components(lname)) do
 		if c.name == cname then
@@ -423,6 +426,7 @@ function P.place(lname,cname,rep)
 	return require("rigeda.editor").place(lname,cname,rep)
 end
 
+-- A new schematic in the project's own library (a component with a schematic). The component, or nil and why
 function P.newSchematic(sname)
 	local prj = R.project()
 	if not prj then
@@ -435,6 +439,8 @@ function P.newSchematic(sname)
 	return c,msg
 end
 
+-- A new component in a library of the project (Library:newComponent, spec as it takes). The component, or nil and
+-- why
 function P.newComponent(lname,cname,spec)
 	local prj = R.project()
 	if not prj then

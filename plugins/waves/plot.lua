@@ -6,7 +6,11 @@
 --   plot:setData(results)         the results of a simulation (the ngspice plugin's): the traces find their signals
 --   plot:add(signal[, opts])      a trace: opts.plot (tran, ac, dc ...; default the last plot), opts.part for complex
 --                                 values (db, mag, phase, real, imag; default the plot's part), opts.color
---                                 ({r,g,b}), opts.label
+--                                 ({r,g,b}), opts.label. A curve of one's own, signal its name:
+--                                 opts.data = {x = {...}, y = {...}} (fixed), or opts.compute = function(get,
+--                                 results) return x, y end, made again from every new results (get(name) gives a
+--                                 signal's values and the x axis, of opts.plot's plot). y values may be complex
+--                                 ({re, im}); adding a name shown already replaces it
 --   plot:setPart(part)            what every trace of complex values shows, and the default of the ones added later
 --                                 (db at the start); plot:partShown()   the part they all show, or nil
 --   plot:remove(signal), plot:clear(), plot:traces()
@@ -62,7 +66,49 @@ local function partOf(v,part)
 end
 
 -- Find a trace's values in the data: x and y arrays (numbers), or nil,msg
+-- A curve of one's own (opts.data or opts.compute): its x and y, or nil and why
+local function own(self,t)
+	local res = self.data
+	local x,y
+	if t.data then
+		x,y = t.data.x,t.data.y
+	else
+		if not res then return nil,"No results" end
+		-- the plot named (no other), else the last one
+		local pl = res.plot and res:plot(t.plot)
+		if not pl and not t.plot then pl = res.plots and res.plots[#res.plots] end
+		local function get(name)
+			if not pl then error("no "..tostring(t.plot or "").." plot in the results",0) end
+			local vy,vx = pl:get(name)
+			if not vy then error("no signal "..tostring(name).." in the "..tostring(pl.kind).." plot",0) end
+			return vy,vx
+		end
+		local ok,a,b = pcall(t.compute,get,res)
+		if not ok then return nil,t.signal..": "..tostring(a) end
+		if a == nil then return nil,t.signal..": "..tostring(b or "no values") end
+		x,y = a,b
+		t.kind = pl and pl.kind
+	end
+	if type(x) ~= "table" or type(y) ~= "table" or #x == 0 or #x ~= #y then
+		return nil,t.signal..": x and y should be arrays of the same length"
+	end
+	if type(x[1]) == "table" then
+		local xs = {}
+		for k = 1,#x do xs[k] = type(x[k]) == "table" and x[k][1] or x[k] end
+		x = xs
+	end
+	t.complex = type(y[1]) == "table"
+	if t.complex then
+		local ys,part = {},t.part or self.part
+		for k = 1,#y do ys[k] = partOf(y[k],part) end
+		y = ys
+	end
+	t.kind = t.kind or t.plot
+	return x,y
+end
+
 local function resolve(self,t)
+	if t.data or t.compute then return own(self,t) end
 	local res = self.data
 	if not res then return nil,"No results" end
 	local pl = res.plot and res:plot(t.plot) or (res.plots and res.plots[#res.plots])
@@ -85,6 +131,8 @@ local function resolve(self,t)
 	return xs,ys
 end
 
+-- Give the plot results (the ngspice plugin's, or any table with plots and plot(kind):get(name)): every trace
+-- finds its signal in them again (a curve of one's own is worked out again)
 function Plot:setData(results)
 	self.data = results
 	for _,t in ipairs(self.list) do
@@ -95,13 +143,26 @@ function Plot:setData(results)
 	return self
 end
 
+-- A trace: a signal of the results, or a curve of one's own. opts: plot = "tran", "ac" ... (default the last
+-- plot), part = "db", "phase", "mag", "real" or "imag", color = {r, g, b}, label =; data = {x = {...}, y = {...}}
+-- or compute = function(get, results) return x, y end (get(name): a signal's values and the x axis of opts.plot's
+-- plot) for a curve of one's own, signal its name. Returns the trace, or nil and why
 function Plot:add(signal,opts)
 	opts = opts or {}
-	for _,t in ipairs(self.list) do
-		if t.signal == signal and t.plot == opts.plot and t.part == opts.part then return t end
+	local mine = opts.data ~= nil or opts.compute ~= nil
+	local color = opts.color
+	for i,t in ipairs(self.list) do
+		if t.signal == signal and (mine or t.data or t.compute) then
+			-- a curve of one's own replaces the trace of its name (keeping its color)
+			color = color or t.color
+			table.remove(self.list,i)
+			break
+		elseif t.signal == signal and t.plot == opts.plot and t.part == opts.part then
+			return t
+		end
 	end
-	local t = {signal = signal,plot = opts.plot,part = opts.part,label = opts.label,
-		color = opts.color or PALETTE[(#self.list % #PALETTE) + 1]}
+	local t = {signal = signal,plot = opts.plot,part = opts.part,label = opts.label,data = opts.data,
+		compute = opts.compute,color = color or PALETTE[(#self.list % #PALETTE) + 1]}
 	local x,y = resolve(self,t)
 	if x then
 		t.x,t.y = x,y
@@ -151,16 +212,19 @@ function Plot:partShown()
 	return shown or self.part or "db"
 end
 
+-- Take out the traces of a signal (or a curve's name)
 function Plot:remove(signal)
 	for i = #self.list,1,-1 do
 		if self.list[i].signal == signal then table.remove(self.list,i) end
 	end
 end
 
+-- Take out every trace and measurement
 function Plot:clear()
 	self.list,self.measures = {},{}
 end
 
+-- The traces: {{signal =, plot =, kind =, x =, y =, color =, label =, complex =, error =}, ...}
 function Plot:traces()
 	return self.list
 end
@@ -179,7 +243,7 @@ end
 local function infoOf(t)
 	local xs,ys = t.x,t.y
 	local i = t._info
-	if i and i.n == #xs and i.x == xs then return i end
+	if i and i.n == #xs and i.x == xs and i.y == ys then return i end
 	local xa,xb,ya,yb = math.huge,-math.huge,math.huge,-math.huge
 	local mono,prev = true,-math.huge
 	for k = 1,#xs do
@@ -193,7 +257,7 @@ local function infoOf(t)
 			if y > yb then yb = y end
 		end
 	end
-	i = {n = #xs,x = xs,xa = xa,xb = xb,ya = ya <= yb and ya or nil,yb = ya <= yb and yb or nil,mono = mono}
+	i = {n = #xs,x = xs,y = ys,xa = xa,xb = xb,ya = ya <= yb and ya or nil,yb = ya <= yb and yb or nil,mono = mono}
 	t._info = i
 	return i
 end
@@ -250,6 +314,7 @@ local function extents(self,x1,x2)
 	return xa,xb,ya,yb
 end
 
+-- Show x from x1 to x2, and y from y1 to y2 if given (else y fits what is shown)
 function Plot:zoom(x1,x2,y1,y2)
 	if x1 and x2 and x1 > x2 then x1,x2 = x2,x1 end
 	if y1 and y2 and y1 > y2 then y1,y2 = y2,y1 end
@@ -257,6 +322,7 @@ function Plot:zoom(x1,x2,y1,y2)
 	self.yr = y1 and {y1,y2} or nil
 end
 
+-- Show everything: the zoom taken away
 function Plot:autoscale()
 	self.xr,self.yr = nil,nil
 end
@@ -293,6 +359,7 @@ local function unaxis(f,a,b,log)
 	return a + f*(b - a)
 end
 
+-- The pixel of a data point in a w x h drawing
 function Plot:toPixel(x,y,w,h)
 	local x1,x2,y1,y2 = self:ranges()
 	local px = w*MARGIN.left + axis(x,x1,x2,self:isXlog())*w*(MARGIN.right - MARGIN.left)
@@ -300,6 +367,7 @@ function Plot:toPixel(x,y,w,h)
 	return px,py
 end
 
+-- The data point of a pixel in a w x h drawing
 function Plot:fromPixel(px,py,w,h)
 	local x1,x2,y1,y2 = self:ranges()
 	local fx = (px - w*MARGIN.left)/(w*(MARGIN.right - MARGIN.left))
@@ -336,11 +404,13 @@ local function interp(t,x)
 	return ys[lo] + f*(ys[hi] - ys[lo])
 end
 
+-- A trace's value at x (linear between its points), or nil
 function Plot:valueAt(signal,x)
 	local t = findTrace(self,signal)
 	return t and interp(t,x)
 end
 
+-- Put cursor n (1 or 2) at x; nil takes it away
 function Plot:setCursor(n,x)
 	self.cursors[n] = x
 end
@@ -385,6 +455,9 @@ local function crossings(t,v,dir)
 	return out
 end
 
+-- A trace's measurement, or nil and why. kind: max, min, pp (peak to peak), avg, rms (over the x range shown, or
+-- a..b), at (the value at x = a), cross (the first x where it crosses a; b = "rise" or "fall"), period and freq (from
+-- its crossings of level, default the average of the second half of the range, where a ringing signal has settled)
 function Plot:measure(signal,kind,a,b,level)
 	local t = findTrace(self,signal)
 	if not t or not t.x then return nil,"No trace "..tostring(signal) end
@@ -437,6 +510,7 @@ function Plot:measure(signal,kind,a,b,level)
 	return nil,"Unknown measurement "..tostring(kind)
 end
 
+-- A measurement the hosts show (the viewer's readout), as measure
 function Plot:addMeasure(signal,kind,a,b,level)
 	self.measures[#self.measures + 1] = {signal = signal,kind = kind,a = a,b = b,level = level}
 end
@@ -713,8 +787,11 @@ local gnuplot
 -- come in the middle of it; gnuplot must not be started again then (it is one gnuplot, and each such paint would
 -- start the next one: the window repaints forever)
 local running = false
+-- true while gnuplot is drawing (a paint that came in the middle of it)
 function M.busy() return running end
 
+-- gnuplot's drawing commands of the plot at w x h, to keep and draw again with drawCommands; nil while gnuplot
+-- is busy
 function Plot:commands(w,h,theme)
 	if running then return nil end
 	gnuplot = gnuplot or require("gnuplot")
@@ -732,6 +809,8 @@ function Plot:commands(w,h,theme)
 	return res
 end
 
+-- Draw commands (from plot:commands) with the background and the cursors on a wx DC: at x,y (default 0,0), only
+-- inside clip = {x, y, w, h} if given
 function Plot:drawCommands(dc,commands,w,h,theme,x,y,clip)
 	theme = theme or {}
 	x,y = x or 0,y or 0
@@ -759,7 +838,8 @@ function Plot:drawCommands(dc,commands,w,h,theme,x,y,clip)
 	if clip then dc:DestroyClippingRegion() end
 end
 
--- (on a wxGCDC over the DC for smooth lines, when the DC is one wxGCDC takes)
+-- Draw the plot on a wx DC at w x h: theme = {background =, text =, grid =, cursor =} ({r,g,b} each). false (nothing
+-- drawn) while gnuplot is busy. (On a wxGCDC over the DC for smooth lines, when the DC is one wxGCDC takes)
 function Plot:draw(dc,w,h,theme)
 	if running then return false end
 	theme = theme or {}
@@ -775,4 +855,5 @@ function Plot:draw(dc,w,h,theme)
 end
 
 M.MARGIN = MARGIN
+M.Object = Plot		-- the plot object's methods (plot:add ...), for help()
 return M

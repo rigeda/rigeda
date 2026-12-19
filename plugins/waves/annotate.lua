@@ -61,6 +61,7 @@ local function liveResults()
 	if res and type(res.annotation) == "function" and res.top then return res end
 end
 
+-- Whether the waves annotator is the active one (filling the slots)
 function A.active() return R.annotators.active() == A.NAME end
 
 -- The point in use: the chosen one, or auto from the results. nil when reset or nothing to annotate at

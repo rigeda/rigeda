@@ -22,4 +22,18 @@ c.count(inst:port("1"))      -- how many pins of other parts the net of a pin re
 
 An annotator of your own is a few lines like this plugin's (`init.lua`, about 100 lines):
 `rigeda.annotators.register(name, {label =, text = function(inst, slot) ... end})`. See
-[Back annotation](https://rigeda.org/docs/Simulation.html) and [the plugins' API](https://rigeda.org/docs/API_plugins.html).
+[Back annotation](https://rigeda.org/docs/Simulation.html) and the [API](#api) below.
+
+<!-- API -->
+
+## API
+
+Made from the comments in the source (the same text `help("connections")` shows in the Lua terminal) by rigeda's `tools/pluginreadme.lua`.
+
+```lua
+local connections = rigeda.plugins.get("connections")
+```
+
+* `connections.annotate(on)`: this annotator on or off
+* `connections.annotating()`: whether it is the active annotator
+* `connections.count(port)`: how many pins of other parts the net of a port (Instance:port) reaches

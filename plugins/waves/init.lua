@@ -401,10 +401,13 @@ end
 
 local headless		-- without wx: a viewer that is only its plot (tests and scripts)
 
+-- The last simulation's results (the ngspice plugin's: results:plot(kind):get(signal)), or nil
 function P.results()
 	return lastResults
 end
 
+-- The waveform viewer, opened when needed: {plot = <its plot object>, frame =, refresh(), reload(), close()}.
+-- Without a window (headless) a viewer that is only its plot
 function P.viewer()
 	if wx and not P.headless then return openViewer() end
 	if not headless then
@@ -417,6 +420,13 @@ end
 
 local function viewer() return P.viewer() end
 
+-- Show a trace in the viewer: a signal of the results ("out" is v(out), "i(v1)") or a curve of one's own. opts:
+--   plot = "tran", "ac", "dc" ... (default the last plot of the results), part = "db", "phase", "mag", "real" or
+--   "imag" (complex values), color = {r, g, b}, label = <the name shown>,
+--   data = {x = {...}, y = {...}}: a fixed curve, signal its name,
+--   compute = function(get, results) return x, y end: a curve worked out from the results, again after every
+--     simulation; get(name) gives a signal's values and the x axis (of opts.plot's plot). y may be complex {re, im}.
+-- A curve of one's own replaces the trace of its name. Returns the trace, or nil and why
 function P.add(signal,opts)
 	local v = viewer()
 	local t,err = v.plot:add(signal,opts)
@@ -424,7 +434,9 @@ function P.add(signal,opts)
 	return t,err
 end
 
+-- Take a trace (by its signal or name) out of the viewer
 function P.remove(signal) local v = viewer() v.plot:remove(signal) v.reload() end
+-- Take every trace and measurement out of the viewer
 function P.clear() local v = viewer() v.plot:clear() v.reload() end
 -- What the AC traces show: "db", "phase", "mag", "real" or "imag". Returns true, or nil and why
 function P.part(part)
@@ -433,8 +445,11 @@ function P.part(part)
 	v.refresh()
 	return ok,err
 end
+-- Show x from x1 to x2 (and y from y1 to y2 if given) in the viewer
 function P.zoom(...) local v = viewer() v.plot:zoom(...) v.refresh() end
+-- Show everything in the viewer (the traces' whole range)
 function P.autoscale() local v = viewer() v.plot:autoscale() v.refresh() end
+-- Put cursor n (1 or 2) at x; returns each trace's value there ({{signal =, value =}, ...}) and x
 function P.cursor(n,x)
 	local v = viewer()
 	v.plot:setCursor(n,x)
@@ -443,6 +458,9 @@ function P.cursor(n,x)
 	return v.plot:cursorValues(n)
 end
 
+-- A measurement shown in the viewer's readout, and its value now (or nil and why). kind: max, min, pp, avg, rms
+-- (over the x range shown, or a..b), at (the value at x = a), cross (the first x where it crosses a; b = "rise" or
+-- "fall"), period, freq (from its crossings of level, default the average of the second half)
 function P.measure(signal,kind,a,b,level)
 	local v = viewer()
 	v.plot:addMeasure(signal,kind,a,b,level)
@@ -450,10 +468,14 @@ function P.measure(signal,kind,a,b,level)
 	return v.plot:measure(signal,kind,a,b,level)
 end
 
+-- A measurement's value (as measure) without adding it to the viewer
 function P.value(signal,kind,a,b,level)
 	return viewer().plot:measure(signal,kind,a,b,level)
 end
 
+-- A plot object of one's own, with the last results: opts = {title =, xlog =, ylog =}. It has the viewer's
+-- methods (plot:add, plot:zoom, plot:measure ...: help("waves.Plot.Object")) and draws on any wx DC: plot:draw(dc,
+-- w, h, theme)
 function P.new(opts)
 	local p = Plot.new(opts)
 	if lastResults then p:setData(lastResults) end
@@ -496,7 +518,10 @@ function P.init(rigeda,s)
 		results = function() return lastResults end,settings = function() return settings end}
 	P.annotate,P.annotating,P.annotationText = Annot.annotate,Annot.active,Annot.text
 	P.annotateAt,P.followCursor,P.resetAnnotation = Annot.setPoint,Annot.follow,Annot.reset
+	-- The annotation point in use ({kind = "op"} or {kind =, x =}), or nil (reset, or nothing to annotate at)
 	function P.annotationPoint() return Annot.point() end
+	-- Open the results of an earlier simulation (its raw file; the ngspice plugin's open): they become the last
+	-- results (simulationDone). The design should be as it was simulated
 	function P.openResults(file)
 		local NG = R.plugins.get("ngspice")
 		if not NG or not NG.open then return nil,"Opening results needs the ngspice plugin" end

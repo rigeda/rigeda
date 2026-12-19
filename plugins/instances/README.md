@@ -20,3 +20,14 @@ Its `init.lua` (about 60 lines) shows the plugin interface:
 
 To write a plugin, start with the [tutorials](https://rigeda.org/docs/Tutorials.html) and
 [Writing plugins](https://rigeda.org/docs/Writing_plugins.html).
+
+<!-- API -->
+
+## API
+
+Made from the comments in the source (the same text `help("instances")` shows in the Lua terminal) by rigeda's `tools/pluginreadme.lua`.
+
+```lua
+local instances = rigeda.plugins.get("instances")
+```
+

@@ -110,6 +110,8 @@ local function defaultFormat(inst,pname)
 	return "$("..pname..")"
 end
 
+-- Show a property on the schematic (on: a text with format, default the component's format or "$(NAME)", if it
+-- has none yet) or hide it (its texts removed, one undo step). Returns the text shown
 function P.setShown(inst,pname,on,format)
 	local texts = textsOf(inst,pname)
 	if on then
@@ -137,6 +139,7 @@ function P.setFormat(inst,pname,format)
 	return inst:setTextFormat(t,format)
 end
 
+-- A new property of an instance (a name of letters, digits and _; value default ""). true, or nil and why
 function P.addProperty(inst,pname,value)
 	if type(pname) ~= "string" or not pname:match("^[%w_]+$") or pname == "ref" then
 		return nil,"A property name has letters, digits and _"
@@ -145,6 +148,7 @@ function P.addProperty(inst,pname,value)
 	return true
 end
 
+-- Remove a property of an instance and the texts that show it (one undo step)
 function P.removeProperty(inst,pname)
 	return inst.schematic.undo:group(function()
 		for _,o in ipairs(textsOf(inst,pname)) do

@@ -263,7 +263,20 @@ function catalog()
 		end
 		table.sort(subs)
 		for _,k in ipairs(subs) do
-			group(n.."."..k,"plugin "..n..": rigeda.plugins.get(\""..n.."\")."..k,"plugin",p[k],".","auto")
+			local sub = p[k]
+			group(n.."."..k,"plugin "..n..": rigeda.plugins.get(\""..n.."\")."..k,"plugin",sub,".","auto")
+			-- and the tables of methods it gives (waves.Plot.Object: the plot object's methods)
+			local objs = {}
+			for k2,v in pairs(sub) do
+				if type(k2) == "string" and k2:match("^%u") and type(v) == "table" and sourceOf(v) then
+					objs[#objs + 1] = k2
+				end
+			end
+			table.sort(objs)
+			for _,k2 in ipairs(objs) do
+				group(n.."."..k.."."..k2,"plugin "..n..": the methods of rigeda.plugins.get(\""..n.."\")."..k.."."..k2,
+					"plugin",sub[k2],".","auto")
+			end
 		end
 	end
 	-- the canvas (lua-gl)

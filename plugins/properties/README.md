@@ -27,4 +27,30 @@ pp.addProperty(inst, "TOL", "1%")
 ```
 
 The panel's rows are also there without a window: `rows(inst)`, `netRows(sch, seg)`, `itemRows(sch, item)`. Every
-function: [the plugins' API](https://rigeda.org/docs/API_plugins.html).
+function: the [API](#api) below.
+
+<!-- API -->
+
+## API
+
+Made from the comments in the source (the same text `help("properties")` shows in the Lua terminal) by rigeda's `tools/pluginreadme.lua`.
+
+```lua
+local properties = rigeda.plugins.get("properties")
+```
+
+* `properties.addProperty(inst, pname, value)`: A new property of an instance (a name of letters, digits and _; value default ""). true, or nil and why
+* `properties.item()`: What the panel shows when the selection has no instance and no net: its first item, and how many there are
+* `properties.itemRows(sch, item[, count])`: the title and the rows of an editor selection item: {{name=, value=, set = function(v) (editable), shown = <boolean>, setShown = function(on)}, ...}
+* `properties.netAt(sch, seg)`: the net or bus a wire segment is on, and true for a bus
+* `properties.netRows(sch, seg)`: {{name=, value=, edit=<true for the name>}, ...}, and the net or bus
+* `properties.removeProperty(inst, pname)`: Remove a property of an instance and the texts that show it (one undo step)
+* `properties.rows(inst)`: {{name=, value=, shown=<boolean>, format=, text=<TEXT object>, def=}, ...}
+* `properties.segmentAt(sch, x, y)`: a wire segment through x,y (a label's anchor), or nil
+* `properties.selected()`: What the panel shows: the first instance selected whole, else the net of the first selected wire or net label (nil,seg). An item inside an instance (a group, a shape, a pin, a property text: the clicks after the first) shows itself (itemRows)
+* `properties.setFormat(inst, name, format)`: changes the text that shows the property (or adds one)
+* `properties.setNetName(sch, seg, name)`: renames the labels that carry the net's name (one undo step); a net no label names gets a label on the segment; "" removes the labels. A name that comes from a port of the schematic (rename the port) or from a part (a ground symbol) is not changed here. true or nil,msg
+* `properties.setPinField(sch, port, field, value)`: in a symbol: a pin's "number" or "type" (one of the library's pin types, "" for none) in its component's component.lua; pins that followed the symbol are listed from then on. One undo step. true or nil,msg
+* `properties.setShown(inst, pname, on, format)`: Show a property on the schematic (on: a text with format, default the component's format or "$(NAME)", if it has none yet) or hide it (its texts removed, one undo step). Returns the text shown
+* `properties.setText(sch, obj, text)`: a text's text (a property text in a drawing: its format). One undo step
+* `properties.setValue(inst, name, value)`: "" removes the property ("ref": the reference)

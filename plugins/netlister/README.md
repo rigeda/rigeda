@@ -51,5 +51,20 @@ nl.write()                                        -- to <name>.cir
 
 `names` tells what each instance was written as, so that a simulator plugin can find it in its results. A new mode:
 `nl.modes[name] = {ext =, header =, footer =, comment =, netName =, subcktBegin =, subcktEnd =, block =}`. Every
-function: [the plugins' API](https://rigeda.org/docs/API_plugins.html). Adding a simulator, step by step:
+function: the [API](#api) below. Adding a simulator, step by step:
 [Add a simulator](https://rigeda.org/docs/Add_a_simulator.html).
+
+<!-- API -->
+
+## API
+
+Made from the comments in the source (the same text `help("netlister")` shows in the Lua terminal) by rigeda's `tools/pluginreadme.lua`.
+
+```lua
+local netlister = rigeda.plugins.get("netlister")
+```
+
+* `netlister.expand(template, value, net)`: the template language: value(name) and net(pin) give strings or nil; returns the text and the array of the missing $() and %()
+* `netlister.netlist([target[, mode]])`: the text, the problems (an array of strings) and the names: what each instance was written as, for simulators to find it in their results. names[<schematic file>][<instance id>] = {name = <its first word: M1, X3>, nets = {[pin number] = <net written>}, pins = {[pin name] = number}, terms = {<pin numbers in the order the template writes their nets>}} (pin numbers are strings, as Instance:pins gives them) or, for a block, {name =, sub = <the block's schematic file>, nets = {<nets of the call, in order>}, ports = {<the subcircuit's pins, in order>}}; names.top = the file of the top schematic. (An array of instances: its first copy.) target: a schematic, a schematic representation or component (default: the open schematic)
+* `netlister.resolve(inst, modeName, warn)`: What an instance resolves to for a mode: {guide = <guidance>, file = } or {sub = <schematic representation>, file = }, or nil and the problem. warn(text) reports a warning
+* `netlister.write([target[, mode[, file]]])`: writes the netlist (default file: <component folder>/<name>.<ext>); returns the file and the problems

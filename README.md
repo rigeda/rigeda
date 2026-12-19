@@ -356,6 +356,10 @@ waves.zoom(0, 2e-3)
 waves.part("phase")          -- AC: db, phase, mag, real or imag
 ```
 
+Curves of your own go in the viewer too: fixed values (`waves.add("ref", {data = {x = {...}, y = {...}}})`) or worked
+out from the results after every simulation (`waves.add("gain", {plot = "ac", compute = function(get) ... end})`).
+The [waves plugin's README](plugins/waves/README.md) has examples.
+
 ### Plots on the schematic
 
 * **A plot:** Tools > Waveforms > Plot on the schematic, type the signals (`out, in`), then click two corners for its box.
@@ -457,8 +461,9 @@ To write one, start with the [tutorials](#tutorials).
 
 ### The plugins
 
-Each plugin's folder has a README: what it does, its menus, settings and functions. The website has them all, with
-the plugins we recommend beside rigeda's: [All plugins](https://rigeda.org/docs/All_plugins.html).
+Each plugin's folder has a README: what it does, its menus and settings, and its API (that section is made from the
+comments in the source by `tools/pluginreadme.lua`, run from `src`; the tests check it is up to date). The website has
+them all, with the plugins we recommend beside rigeda's: [All plugins](https://rigeda.org/docs/All_plugins.html).
 
 | Plugin | What it does |
 |---|---|
@@ -610,7 +615,8 @@ it does and its file and line; `help("jobs")` or `help(rigeda.jobs)` a module an
 events; `find("net")` every function whose name or description has "net". The text is the comment above each
 function in the source (`rigeda.help`), so it is the running code's own, plugins included. The same text is on the
 website as the [API reference](https://rigeda.org/docs/API_reference.html) (made by `tools/apidoc.lua`). A function you
-add is in help when it has a comment above it; the tests check that every function has one.
+add is in help when it has a comment above it; the tests check that every function has one. A plugin's functions
+are also in the API section of its README (`tools/pluginreadme.lua` writes it; run it after changing their comments).
 
 ```lua
 prj = rigeda.openProject("C:/work/amp")
@@ -648,7 +654,7 @@ The switchcap plugin has its own tests in its repository (`switchcap/rigeda/test
 1. Open a terminal in the `test` folder.
 2. Run `lua run.lua`. It takes about 10 seconds. Each group prints its name (`== netlister: hierarchy`); a check
    that fails prints `FAIL [group] what was checked (got ..., expected ...)` and the line in `run.lua`. The last
-   line is the count: `1473 passed, 0 failed`.
+   line is the count: `1488 passed, 0 failed`.
 3. Run `lua checkglobals.lua`: it should print `0 problem(s)`. (It uses the `luac` next to `lua`; give another as
    its argument.)
 4. Go back to the rigeda folder and run `luacheck src plugins tools test`: it should print `0 warnings / 0 errors`.
@@ -792,7 +798,8 @@ plugins/<name>/init.lua  plugins
 libs/basic, libs/sheets  the libraries
 src/rigeda/images/       toolbar icons; appicon*.png and .ico, the app icon
 tools/                   makebasic.lua, makesheets.lua, symbols.lua (drawings from a short description), appicon.lua,
-                         apidoc.lua (the website's API reference pages)
+                         apidoc.lua (the website's API reference pages), pluginreadme.lua (the API section of
+                         each plugin's README)
 test/                    tests, the test library, test projects (test/projects/analog)
 doc/Plan.md              the plan
 doc/Tasks.md             the task stack (what is next)

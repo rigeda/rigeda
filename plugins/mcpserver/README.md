@@ -51,5 +51,27 @@ mcp.command()                         -- the claude mcp add command
 mcp.call("get_schematic", {})         -- a tool, without a client
 ```
 
-Every function: [the plugins' API](https://rigeda.org/docs/API_plugins.html). More:
+Every function: the [API](#api) below. More:
 [Connecting an AI](https://rigeda.org/docs/Connecting_an_AI.html).
+
+<!-- API -->
+
+## API
+
+Made from the comments in the source (the same text `help("mcpserver")` shows in the Lua terminal) by rigeda's `tools/pluginreadme.lua`.
+
+```lua
+local mcpserver = rigeda.plugins.get("mcpserver")
+```
+
+* `mcpserver.call(name, args[, admin])`: runs a tool: its MCP result {content = {...}, isError = }, or nil for no such tool. A tool that answers later gives a later object: later:wait() waits for its result
+* `mcpserver.command([admin])`: the claude mcp add command
+* `mcpserver.handle(body[, admin])`: a request body (JSON-RPC text) to the response body (nil for notifications only); admin: the request came with the admin token
+* `mcpserver.later(start)`: what a tool's run returns to answer later: start(reply) begins the work; reply(content) or reply(nil, error text) answers, once
+* `mcpserver.picture(s, whole, width, height)`: A PNG of the schematic (wx): the whole drawing or the canvas's view, width x height pixels. Returns the bytes
+* `mcpserver.poll()`: Look at the socket: take new connections, read them and serve the requests that are complete (the timer calls it). Not again while a request is served: a dialog the request opens (asking whether to trust a library's code, say) runs the event loop, whose timer would serve the same request again, and again, a dialog each time. The other requests wait until it is served
+* `mcpserver.running()`: Whether the server is running
+* `mcpserver.start(port)`: Start the server on 127.0.0.1 at port (default the setting, 8765). true, or nil and why (a port in use)
+* `mcpserver.stop()`: Stop the server: its connections are closed and the requests waiting are dropped
+* `mcpserver.turn(inst, how)`: Turn an instance as the editor does (the wires follow, its texts stay readable)
+* `mcpserver.url()`: The server's address: http://127.0.0.1:<port>/mcp

@@ -44,5 +44,22 @@ local v, t = results:plot("tran"):get("out")
 ngspice.open("sim/top.raw")                 -- the results of an earlier simulation
 ```
 
-Every function: [the plugins' API](https://rigeda.org/docs/API_plugins.html). How simulation fits together:
+Every function: the [API](#api) below. How simulation fits together:
 [Simulation](https://rigeda.org/docs/Simulation.html).
+
+<!-- API -->
+
+## API
+
+Made from the comments in the source (the same text `help("ngspice")` shows in the Lua terminal) by rigeda's `tools/pluginreadme.lua`.
+
+```lua
+local ngspice = rigeda.plugins.get("ngspice")
+```
+
+* `ngspice.commonValues(letter)`: the values a device of a kind usually has (by the first letter of its name: m, q, d, r ...)
+* `ngspice.open(raw[, sch])`: the results of an earlier simulation: its raw file, with the names of the design's netlist made again (the design should be as it was simulated); sends simulationDone like a simulation. sch: the open schematic by default (a block descended into: its top's design)
+* `ngspice.program()`: the ngspice program used, or nil
+* `ngspice.readRaw(text)`: the plots of a raw file's text (ASCII or binary)
+* `ngspice.simulate([sch])`: runs a simulation and waits for it: the results, or nil and the problems
+* `ngspice.start([sch][, onDone])`: runs a simulation in the background (a rigeda.jobs program job: the window stays live, Tools > Stop background jobs kills ngspice): the job, or nil and the problems. onDone(results) or onDone(nil, problems) when it ends. Tools > ngspice > Simulate (F9) uses it

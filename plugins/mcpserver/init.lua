@@ -764,6 +764,7 @@ function P.poll()
 	if not ok then error(err,0) end
 end
 
+-- Whether the server is running
 function P.running()
 	return server ~= nil
 end
@@ -778,6 +779,7 @@ function P.command(admin)
 		tostring(admin and settings.adminToken or settings.token).."\""
 end
 
+-- Start the server on 127.0.0.1 at port (default the setting, 8765). true, or nil and why (a port in use)
 function P.start(port)
 	if server then return true end
 	socket = socket or require("socket")
@@ -808,6 +810,7 @@ function P.start(port)
 	return true
 end
 
+-- Stop the server: its connections are closed and the requests waiting are dropped
 function P.stop()
 	if timer then
 		timer:Stop()
