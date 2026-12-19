@@ -97,6 +97,13 @@ local function transistorPins(names,types)
 	return out
 end
 
+-- The texts of a MOS symbol at x: reference, model, W, L, then the annotation placeholders (hidden until there is a
+-- value: back annotation)
+local function mosTexts(x)
+	return {{x,-20,"$(ref)"},{x,-4,"$(MODEL)"},{x,12,"W=$(W)"},{x,28,"L=$(L)"},{x,44,"id=$(@id)"},{x,60,"gm=$(@gm)"},
+		{x,76,"vth=$(@vth)"}}
+end
+
 local comps = {
 	R = {
 		description = "Resistor",
@@ -290,7 +297,7 @@ local comps = {
 			{name = "W",default = "10u",visible = true,format = "W=$(W)",description = "Channel width"},
 			{name = "L",default = "1u",visible = true,format = "L=$(L)",description = "Channel length"},
 		},
-		symbol = join(mos(false,true),{texts = {{44,-20,"$(ref)"},{44,-4,"$(MODEL)"},{44,12,"W=$(W)"},{44,28,"L=$(L)"},{44,44,"id=$(@id)"},{44,60,"gm=$(@gm)"},{44,76,"vth=$(@vth)"}}}),
+		symbol = join(mos(false,true),{texts = mosTexts(44)}),
 		ngspice = spice("$(ref) %(1) %(2) %(3) %(4) $(MODEL)?( W=$(W))?( L=$(L))","NMOS",".model NMOS NMOS level=1"),
 	},
 	PMOS = {
@@ -302,7 +309,7 @@ local comps = {
 			{name = "W",default = "20u",visible = true,format = "W=$(W)",description = "Channel width"},
 			{name = "L",default = "1u",visible = true,format = "L=$(L)",description = "Channel length"},
 		},
-		symbol = join(mos(true,true),{texts = {{44,-20,"$(ref)"},{44,-4,"$(MODEL)"},{44,12,"W=$(W)"},{44,28,"L=$(L)"},{44,44,"id=$(@id)"},{44,60,"gm=$(@gm)"},{44,76,"vth=$(@vth)"}}}),
+		symbol = join(mos(true,true),{texts = mosTexts(44)}),
 		ngspice = spice("$(ref) %(1) %(2) %(3) %(4) $(MODEL)?( W=$(W))?( L=$(L))","PMOS",".model PMOS PMOS level=1"),
 	},
 	NMOS3 = {
@@ -314,7 +321,7 @@ local comps = {
 			{name = "W",default = "10u",visible = true,format = "W=$(W)",description = "Channel width"},
 			{name = "L",default = "1u",visible = true,format = "L=$(L)",description = "Channel length"},
 		},
-		symbol = join(mos(false,false),{texts = {{26,-20,"$(ref)"},{26,-4,"$(MODEL)"},{26,12,"W=$(W)"},{26,28,"L=$(L)"},{26,44,"id=$(@id)"},{26,60,"gm=$(@gm)"},{26,76,"vth=$(@vth)"}}}),
+		symbol = join(mos(false,false),{texts = mosTexts(26)}),
 		ngspice = spice("$(ref) %(1) %(2) %(3) %(3) $(MODEL)?( W=$(W))?( L=$(L))","NMOS",".model NMOS NMOS level=1"),
 	},
 	PMOS3 = {
@@ -326,7 +333,7 @@ local comps = {
 			{name = "W",default = "20u",visible = true,format = "W=$(W)",description = "Channel width"},
 			{name = "L",default = "1u",visible = true,format = "L=$(L)",description = "Channel length"},
 		},
-		symbol = join(mos(true,false),{texts = {{26,-20,"$(ref)"},{26,-4,"$(MODEL)"},{26,12,"W=$(W)"},{26,28,"L=$(L)"},{26,44,"id=$(@id)"},{26,60,"gm=$(@gm)"},{26,76,"vth=$(@vth)"}}}),
+		symbol = join(mos(true,false),{texts = mosTexts(26)}),
 		ngspice = spice("$(ref) %(1) %(2) %(3) %(3) $(MODEL)?( W=$(W))?( L=$(L))","PMOS",".model PMOS PMOS level=1"),
 	},
 	SPICE = {
