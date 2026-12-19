@@ -457,16 +457,25 @@ To write one, start with the [tutorials](#tutorials).
 
 ### The plugins
 
+Each plugin's folder has a README: what it does, its menus, settings and functions. The website has them all, with
+the plugins we recommend beside rigeda's: [All plugins](https://rigeda.org/docs/All_plugins.html).
+
 | Plugin | What it does |
 |---|---|
-| projectmanager | The Project manager window (Ctrl+M): projects, libraries, components, search, preview, placing. Numbering, in Tools > Project manager: Number the references (the `R?` parts), Number all the references again, Check the references. |
-| properties | The Properties page: the selected part's properties, or the selected wire's net (its name, signals, buses and pins; editing the name renames its labels); anything else selected shows its own, also an item inside a part (the clicks after the first): a pin (in a symbol its name, number and type editable, the type one of the library's, written to component.lua; on a placed part read only, with its net), a text (editable; a property text its format), a shape, a slot, a group, several items. |
-| netlister | Tools > Netlister > Write the ngspice netlist writes `<schematic>.cir`; Show the ngspice netlist shows it. Blocks become `.subckt`s. Reports unnumbered or repeated references, unconnected pins, missing values and wrong bus widths. |
-| ngspice | Tools > ngspice > Simulate (F9), in the background. Other plugins get the results with the `simulationDone` event. |
-| waves | The waveform viewer and `rigeda.waves`; plots on the schematic; the back annotation annotator (fills the parts' annotation slots with results). |
-| mcpserver | The MCP server for Claude Code and other AI clients. |
-| connections | An annotator: a pin's annotation slot shows how many pins of other parts its net reaches. |
-| instances | The Instances page: one line per part (reference, component, properties). Also an example of a plugin. |
+| [projectmanager](plugins/projectmanager/README.md) | The Project manager window (Ctrl+M): projects, libraries, components, search, preview, placing; the hierarchy and going up and down it; numbering the references. |
+| [properties](plugins/properties/README.md) | The Properties page: the properties of whatever is selected (a part, a net, a pin, a text, a shape ...), editable. |
+| [netlister](plugins/netlister/README.md) | Netlists (ngspice) from the libraries' netlist guidance; blocks become `.subckt`s; reports what is wrong. |
+| [ngspice](plugins/ngspice/README.md) | Tools > ngspice > Simulate (F9), in the background. Other plugins get the results with the `simulationDone` event. |
+| [waves](plugins/waves/README.md) | The waveform viewer and `rigeda.waves`; plots on the schematic; the back annotation annotator (fills the parts' annotation slots with results). |
+| [mcpserver](plugins/mcpserver/README.md) | The MCP server for Claude Code and other AI clients. |
+| [connections](plugins/connections/README.md) | An annotator: a pin's annotation slot shows how many pins of other parts its net reaches. |
+| [instances](plugins/instances/README.md) | The Instances page: one line per part (reference, component, properties). Also an example of a plugin. |
+
+Recommended plugins live in their own repositories:
+
+| Plugin | What it does |
+|---|---|
+| [switchcap](https://github.com/rigeda/switchcap) | Switched capacitor circuits analysed from their charges, AC and transient, with its own library. Add `switchcap/rigeda/plugin` in the Plugin manager. |
 
 ### Their menus
 
@@ -639,7 +648,7 @@ The switchcap plugin has its own tests in its repository (`switchcap/rigeda/test
 1. Open a terminal in the `test` folder.
 2. Run `lua run.lua`. It takes about 10 seconds. Each group prints its name (`== netlister: hierarchy`); a check
    that fails prints `FAIL [group] what was checked (got ..., expected ...)` and the line in `run.lua`. The last
-   line is the count: `1440 passed, 0 failed`.
+   line is the count: `1473 passed, 0 failed`.
 3. Run `lua checkglobals.lua`: it should print `0 problem(s)`. (It uses the `luac` next to `lua`; give another as
    its argument.)
 4. Go back to the rigeda folder and run `luacheck src plugins tools test`: it should print `0 warnings / 0 errors`.
