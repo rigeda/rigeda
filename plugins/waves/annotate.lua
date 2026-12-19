@@ -285,15 +285,19 @@ function A.choices(inst)
 	if res and path and res.deviceValues then
 		for _,v in ipairs(res:deviceValues(path)) do add(v,v.." (saved)") end
 	end
+	-- a block (it has a schematic inside): the voltages of its pins only (a subcircuit's pin has no current, and
+	-- the values are the devices' inside it)
+	local sub = inst.descend and inst:descend()
+	local block = sub and sub.kind and sub:kind() == "schematic"
 	local NG = R.plugins and R.plugins.get and R.plugins.get("ngspice")
 	local letter = (dev or inst.ref or ""):sub(1,1)
-	if NG and NG.commonValues and letter ~= "" then
+	if NG and NG.commonValues and letter ~= "" and not block then
 		for _,v in ipairs(NG.commonValues(letter)) do add(v,v) end
 	end
 	for _,p in ipairs(inst:pins()) do
 		local k = pinKey(inst,p)
 		add("v."..k,"Voltage at pin "..k)
-		add("i."..k,"Current into pin "..k)
+		if not block then add("i."..k,"Current into pin "..k) end
 	end
 	return out
 end

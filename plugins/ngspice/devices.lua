@@ -77,8 +77,17 @@ function D.node(res,path,pin)
 	local recs = walk(res,path)
 	if not recs then return nil end
 	local last = recs[#recs]
-	local n = pinNumber(last,pin)
-	local net = n and last.nets and last.nets[n]
+	local net
+	if last.sub then
+		-- a block: its pins are its subcircuit's ports, its nets those of the call in their order
+		local s = tostring(pin)
+		for k,pname in ipairs(last.ports or {}) do
+			if pname == s or pname:lower() == s:lower() then net = last.nets[k] break end
+		end
+	else
+		local n = pinNumber(last,pin)
+		net = n and last.nets and last.nets[n]
+	end
 	if not net or net:find(" ") then return nil end		-- (a bus pin: several nets)
 	-- going up: a net that is a pin of its subcircuit is the caller's net there
 	local level = #recs - 1

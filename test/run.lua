@@ -3080,6 +3080,17 @@ test("back annotation: device and pin values from ngspice",function()
 	eq(res:node(pM1,"D"),"d1","a pin's node")
 	eq(res:node(pInner,"D"),"o2","a pin on a port of the block: the net outside")
 	eq(res:node(pInner,"S"),"0","the ground")
+	-- a block's own pins: the nets of its call (its ports' order)
+	local pU2 = top:instancePath(u2)
+	eq(res:node(pU2,"IN"),"o1","a block's pin: the net outside")
+	eq(res:node(pU2,"OUT"),"o2","another pin of it")
+	local choiceKeys = {}
+	for _,c in ipairs(rigeda.plugins.get("waves") and rigeda.plugins.get("waves").annotationChoices(u2) or {}) do
+		choiceKeys[#choiceKeys + 1] = c.key
+	end
+	if #choiceKeys > 0 then
+		check(not table.concat(choiceKeys,","):find("i%."),"a block: no pin currents offered: "..table.concat(choiceKeys,","))
+	end
 	local op = res:plot("op")
 	local gm,u = res:annotation(pM1,"gm")
 	check(gm and gm > 0 and u == "S","gm at the operating point: "..tostring(gm)..tostring(u))
@@ -3204,6 +3215,13 @@ test("back annotation: texts on the schematic",function()
 	m1 = top:instance("M1")
 	res = sim(top)
 	check(textOf(m1,"V(D)=$(@v.D)"):match("^V%(D%)=.+V$"),"the next simulation annotates again")
+	-- a block at the top: the voltages of its pins (no currents offered: a subcircuit's pin has none)
+	local bkeys = {}
+	local bu2 = top:instance("U2")
+	for _,c in ipairs(W.annotationChoices(bu2)) do bkeys[#bkeys + 1] = c.key end
+	eq(table.concat(bkeys,","),"v.IN,v.OUT,v.VDD","a block's choices: its pins' voltages")
+	assert(W.annotate(bu2,{"v.IN"}))
+	eq(textOf(bu2,"V(IN)=$(@v.IN)"),"V(IN)="..rigeda.formats.eng(res:plot("op"):get("o1")[1]).."V","a block's pin voltage")
 	eq(textOf(m1,"gm=$(@gm)"),"","gm was not saved this time: hidden")
 	assert(top:save())		-- (the values are kept in the file)
 	local function inner(u)
