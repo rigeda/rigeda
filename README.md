@@ -163,8 +163,8 @@ list of libraries it uses.
    Then choose whether its path is kept relative or absolute, and whether its components are linked (read from the
    library) or embedded (copied into the project).
 
-The application's libraries (basic and sheets, and the ones you add to them) are listed in the Libraries tab, with or
-without a project. Placing a part from one adds the library to the project.
+The application's libraries (basic and sheets, and the ones you add to them) are listed under Libraries in the project
+manager's tree, with or without a project. Placing a part from one adds the library to the project.
 
 **Add a library for every project:**
 
@@ -183,7 +183,7 @@ materials) and [Add a simulator](https://rigeda.org/docs/Add_a_simulator.html) (
 
 ### Place a part
 
-1. In the project manager, find the part: the Libraries tab, or Search.
+1. In the project manager, find the part: under Libraries (opened in the tree), or Search.
 2. Double click it (or select it and click **Place**). It follows the mouse.
 3. Press R to rotate it, H or V to flip it.
 4. Click to put it down.
