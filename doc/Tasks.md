@@ -6,8 +6,7 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 ## Stack
 
 1. **Back annotation, what is left**: stale values drawn dimmed after the schematic changes (lua-gl's display
-   styles cover connectors only: objects need them too); annotation texts inside blocks asking for their saves
-   (saveAnnotated covers the open schematic).
+   styles cover connectors only: objects need them too).
 2. **Simulation setup plugin**: the results folder, the analyses, measurements.
 3. **Corner simulations**, scripted in Lua.
 4. **Calculator plugin**: post-processing of waveforms on the plot object (`plugins/waves/plot.lua`).
@@ -33,7 +32,8 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
   when descending; new texts go under the instance's texts, in their column. Netlister: the names each instance was
   written as. ngspice (`devices.lua`): `results:annotation(path, key, at)`, device values, pin voltages and
   currents through the hierarchy, `simulationPrepare` saves. waves (`annotate.lua`): the @ namespace, the
-  annotation point (auto, at, following cursor 1), Reset, Annotate..., saveAnnotated, the values kept in the file.
+  annotation point (auto, at, following cursor 1), Reset, Annotate..., saveAnnotated (the open schematic and the texts inside
+  its blocks, for every copy), the values kept in the file.
 * 2026-12-18: resizing shapes by their handles. lua-gl: `getHandles`, `resizeObj` (to a point, or following the
   mouse; one undo step; a shape of no size is refused), `cnvobj.handles` shows them (`viewOptions.handleMarker`),
   `getHandleFromXY` (test/testResize.lua). rigeda: a single selected shape of no instance shows its handles in the

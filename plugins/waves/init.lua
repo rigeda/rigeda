@@ -35,8 +35,8 @@
 -- GUI: Tools > Plot on the schematic (the signals, then drag its box); right click a wire > Probe; right click a plot
 -- > Signals, Analysis, Title, Open in the waveform viewer. Right click an instance > Annotate...; Tools > Annotate at
 -- the operating point, Annotate at..., Annotation follows the cursor, Reset the annotation.
--- Settings: autoOpen (true), followSelection (true), saveAnnotated (false: the simulation saves what the open
--- schematic's annotation texts show).
+-- Settings: autoOpen (true), followSelection (true), saveAnnotated (false: the simulation saves what the
+-- annotation texts show, the open schematic's and those inside its blocks).
 local pluginName,folder = ...
 
 local P = {

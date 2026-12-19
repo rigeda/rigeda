@@ -370,7 +370,8 @@ Simulation results shown as text on the parts: a MOS's gm, vth or vdsat, the vol
   `$(@gm@op)`, `$(@gm@tran=1m)`. Tools > Reset the annotation clears the values until the next simulation.
 * **What shows:** only what the simulation saved. ngspice saves the node voltages; device values (gm ...) and most
   currents need a `.save` (`.save all @m1[gm]`). With the waves plugin's setting `saveAnnotated` the simulation
-  saves what the open schematic's texts show. A text whose value is missing is hidden.
+  saves what the texts show: the open schematic's and those inside its blocks, for every copy of a block. A text
+  whose value is missing is hidden.
 * **Blocks:** a block descended into shows the values of the copy it was reached through (U1 or U2).
 * The values are kept in the schematic file, so it opens annotated.
 
@@ -590,7 +591,7 @@ The switchcap plugin has its own tests in its repository (`switchcap/rigeda/test
 1. Open a terminal in the `test` folder.
 2. Run `lua run.lua`. It takes about 10 seconds. Each group prints its name (`== netlister: hierarchy`); a check
    that fails prints `FAIL [group] what was checked (got ..., expected ...)` and the line in `run.lua`. The last
-   line is the count: `1322 passed, 0 failed`.
+   line is the count: `1325 passed, 0 failed`.
 3. Run `lua checkglobals.lua`: it should print `0 problem(s)`. (It uses the `luac` next to `lua`; give another as
    its argument.)
 4. Go back to the rigeda folder and run `luacheck src plugins tools test`: it should print `0 warnings / 0 errors`.

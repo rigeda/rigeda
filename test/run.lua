@@ -3172,6 +3172,16 @@ test("back annotation: texts on the schematic",function()
 	res = sim(top)
 	local deck = files.readFile(res.deck)
 	check(deck:find("@m1[gm]",1,true) and deck:find("@m1[id]",1,true),"saveAnnotated: the deck saves gm and id")
+	local d = deck:lower()
+	check(d:find("@m.xu1.m1[gm]",1,true) and d:find("@m.xu2.m1[gm]",1,true),
+		"saveAnnotated: gm of the M1 inside the block, for both copies")
+	local _,bm1b = inner(u1)
+	check(textOf(bm1b,"gm=$(@gm)"):match("^gm=.+S$"),"inside the block through U1: gm saved, shown: "..textOf(bm1b,"gm=$(@gm)"))
+	local s2b,bm2b = inner(u2)
+	check(textOf(bm2b,"gm=$(@gm)"):match("^gm=.+S$"),"through U2 too")
+	s2b.dirty = false
+	top = assert(rigeda.openSchematic(own:component("batop")))
+	m1 = top:instance("M1")
 	check(top:contextMenu(m1)[1] and (function()
 		for _,it in ipairs(top:contextMenu(m1)) do if it.id == "annotate" then return true end end
 	end)(),"right click an instance: Annotate...")

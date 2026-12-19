@@ -8,7 +8,8 @@
 -- cursor 1 of the waveform viewer. Reset clears the values (the texts hide) until the next simulation.
 -- The values are kept in the schematic's data (schematic.data.annotation, saved with it), by instance path: a
 -- schematic opens annotated, and a block shows the values of the copy it was descended through.
--- With the setting saveAnnotated the simulation saves what the texts of the open schematic show (simulationPrepare).
+-- With the setting saveAnnotated the simulation saves what the texts show, the open schematic's and those inside
+-- its blocks for every copy (simulationPrepare).
 --
 -- Made by init.lua with env = {R =, results = function() <the last results> end, settings = function() end};
 -- returns the module (functions below).
@@ -220,13 +221,39 @@ function A.simulationDone()
 	A.update(sch)
 end
 
--- Before a simulation: ask to save what the open schematic's texts show (setting saveAnnotated)
+-- Before a simulation: ask to save what the texts show (setting saveAnnotated), the open schematic's and those
+-- inside its blocks, for every copy of a block (its instance path). A block's schematic is read once for each copy
+-- (readSchematic keeps one schematic at a time: each is done before the next is read)
+A.MAXDEPTH = 20
 function A.prepare(sch,request)
 	if not env.settings().saveAnnotated or not sch or sch.kind == "drawing" then return end
-	eachKey(sch,function(inst,key)
-		local base = A.parseKey(key)
-		request:save(sch:instancePath(inst),base)
-	end)
+	local top = sch.path and sch.path.top or (sch.representation and sch.representation.file)
+	local queue = {{sch = sch,ids = {}}}
+	local first = true
+	while #queue > 0 do
+		local item = table.remove(queue,1)
+		local s = item.sch
+		if not first then s = R.readSchematic(item.rep) end
+		if s then
+			local function path(inst)
+				if first then return sch:instancePath(inst) end
+				local ids = {}
+				for i,id in ipairs(item.ids) do ids[i] = id end
+				ids[#ids + 1] = inst.id
+				return {top = top,ids = ids}
+			end
+			eachKey(s,function(inst,key)
+				request:save(path(inst),(A.parseKey(key)))
+			end)
+			if #item.ids < A.MAXDEPTH then
+				for _,inst in ipairs(s:instances()) do
+					local r = type(inst.descend) == "function" and inst:descend()
+					if r then queue[#queue + 1] = {rep = r,ids = path(inst).ids} end
+				end
+			end
+		end
+		first = false
+	end
 end
 
 -- The pin's name in keys: its name when no other pin has it, else its number
