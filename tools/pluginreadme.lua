@@ -67,13 +67,13 @@ local function section(name,groups)
 				-- a table of methods: obj:method()
 				prefix = key:match("^([%w_]+)"):lower()..":"
 				t[#t + 1] = ""
-				t[#t + 1] = "### The methods of `"..var.."."..key.."`"
+				t[#t + 1] = "### The methods of "..var.."."..key
 				t[#t + 1] = ""
 				t[#t + 1] = "The objects it makes (`"..var.."."..key:match("^([%w_]+)")..".new()`) have these methods."
 			else
 				prefix = var.."."..key.."."
 				t[#t + 1] = ""
-				t[#t + 1] = "### `"..var.."."..key.."`"
+				t[#t + 1] = "### "..var.."."..key
 			end
 		end
 		for _,e in ipairs(g.entries) do

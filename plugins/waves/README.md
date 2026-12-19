@@ -160,14 +160,14 @@ local waves = rigeda.plugins.get("waves")
 * `waves.viewer()`: The waveform viewer, opened when needed: {plot = <its plot object>, frame =, refresh(), reload(), close()}. Without a window (headless) a viewer that is only its plot
 * `waves.zoom(...)`: Show x from x1 to x2 (and y from y1 to y2 if given) in the viewer
 
-### `waves.Plot`
+### waves.Plot
 
 * `waves.Plot.busy()`: true while gnuplot is drawing (a paint that came in the middle of it)
 * `waves.Plot.eng(v)`: An engineering number: 1.5m, 500u, 2.2k
 * `waves.Plot.new(opts)`: A new plot: opts = {title =, xlog =, ylog =} (all optional)
 * `waves.Plot.thin(xs, ys, x1, x2, cols, logx, i1, i2)`: The points of a trace gnuplot needs to draw it cols pixels wide over x1..x2: of each run of points in one pixel column, the first, the lowest, the highest and the last, in their order (the line looks the same, its peaks kept), and the points outside the range (one column each side). Returns the array of indices (all of them when there are not many). NaN values are left out. i1, i2: only the points from i1 to i2 (default all)
 
-### The methods of `waves.Plot.Object`
+### The methods of waves.Plot.Object
 
 The objects it makes (`waves.Plot.new()`) have these methods.
 
