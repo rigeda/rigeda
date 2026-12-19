@@ -717,3 +717,27 @@ plots on the schematic (20) are the other form of back annotation.
   the cursor link, Annotate, Reset, keeping the values).
 * Not decided: default annotation sets (texts a device shows without being annotated, from its library symbol or
   from settings per device type); left out until the Annotate command is in use.
+
+## 23. Annotation slots (Dec 2026, decided with the user; replaces the texts of 22)
+
+A symbol says where annotation shows; an annotator (a plugin) says what. The texts of 22 (`gm=$(@gm)` in a symbol or
+added to a part by Annotate) named their content, so a different value meant editing the symbol, and nothing but
+results could be shown.
+
+* **Slots** (core): texts of a symbol marked `data.slot = {n = 1}` (a slot of the part) or `{n = 1, pin = "D"}` (a slot
+  of a pin: two per pin, for a voltage and a current). They are empty, so hidden, until an annotator fills them; in
+  the symbol's own drawing they show a marker (`<1>`, `<D.1>`) so the symbol's author sees them. The part knows
+  nothing about what goes in them. Update from library takes the symbol's slots (they are no texts of the part's own).
+* **Annotators** (core registry, `rigeda.annotators`): a plugin registers one with a function giving the text of a
+  slot of an instance (or nil). One annotator is active at a time, or none: turning one on clears every slot and the
+  new one fills them, so information never mixes. Each annotator's plugin puts its on/off item in its own menu.
+  Values beyond the slots a symbol has are dropped.
+* **Nothing is saved**: no values and no annotation state in the schematic file. The results are the source: the
+  waves plugin opens a previous simulation's results (its raw file, with the netlist's names made again from the
+  design) and annotation is turned on again.
+* **The waves annotator**: settings by the kind of device, the SPICE netlist's device letter (M: vth, gm, vdsat; Q: ic,
+  gm; D: id; R, C, L: the current), pins: the voltage in the first slot, the current in the second. The annotation
+  point, following cursor 1, At... and Reset stay (22). A Spectre netlist would take the kind from its device type.
+* **A connection annotator** (a plugin): a pin's first slot shows how many other pins its net reaches.
+* Gone: the `@` namespace texts, Annotate adding texts to a part, the values kept in the file. The core's format
+  namespaces (`rigeda.formats`) stay for other uses.
