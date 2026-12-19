@@ -343,7 +343,8 @@ The netlist, results and log go to `sim/` in the schematic's folder. ngspice's e
 5. **Measure...** adds a measurement: max, min, peak-to-peak, average, rms, period, frequency, the value at a time, a
    crossing.
 
-AC results are in dB on a log frequency axis. Everything also works from the Lua terminal (Ctrl+T) through
+AC results are in dB on a log frequency axis; **AC values** (left) shows their phase, magnitude, real or imaginary part
+instead. Everything also works from the Lua terminal (Ctrl+T) through
 `rigeda.waves`:
 
 ```lua
@@ -352,6 +353,7 @@ waves.cursor(1, 1e-3)
 waves.measure("out", "rms")
 waves.value("in", "freq")
 waves.zoom(0, 2e-3)
+waves.part("phase")          -- AC: db, phase, mag, real or imag
 ```
 
 ### Plots on the schematic

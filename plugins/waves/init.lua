@@ -4,14 +4,15 @@
 -- open viewers show the new results, and the first simulation opens one (setting autoOpen). Selecting a wire or a
 -- net label adds its net's signal to the viewer (setting followSelection).
 --
--- The viewer: the signals of the results on the left (tick to show; the plot kind to choose), the plot, and the
--- readout of the cursors and the measurements. Mouse: click puts cursor 1, Shift+click cursor 2, drag zooms into an x
+-- The viewer: the signals of the results on the left (tick to show; the plot kind to choose; for AC what to show: dB,
+-- phase, magnitude, real or imaginary part), the plot, and the readout of the cursors and the measurements. Mouse: click puts cursor 1, Shift+click cursor 2, drag zooms into an x
 -- range, the wheel zooms x around the mouse, double click shows everything.
 --
 -- The API, rigeda.waves (also rigeda.plugins.get("waves")):
 --   waves.results()                 the last simulation's results
 --   waves.viewer()                  the viewer (opened when needed): {plot=, frame=, refresh(), close()}
 --   waves.add(signal[, opts]), waves.remove(signal), waves.clear()   the viewer's traces (opts as plot:add)
+--   waves.part(part)                what the AC traces show: db, phase, mag, real or imag (plot:setPart)
 --   waves.zoom(x1, x2[, y1, y2]), waves.autoscale(), waves.cursor(n, x)
 --   waves.measure(signal, kind[, a, b[, level]])   a measurement shown in the viewer; returns its value now
 --   waves.value(signal, kind[, a, b[, level]])     a value without adding it (kinds: plot.lua's measure)
@@ -106,6 +107,10 @@ local function selectedNet()
 	end
 end
 
+-- What the viewer offers for complex values (an AC plot)
+local PARTS = {{part = "db",label = "dB"},{part = "phase",label = "Phase (degrees)"},{part = "mag",label = "Magnitude"},
+	{part = "real",label = "Real part"},{part = "imag",label = "Imaginary part"}}
+
 local function openViewer()
 	if viewerObj then
 		viewerObj.frame:Raise()
@@ -125,6 +130,11 @@ local function openViewer()
 	local list = wx.wxCheckListBox(left,wx.wxID_ANY)
 	ls:Add(wx.wxStaticText(left,wx.wxID_ANY,"Plot"),0,wx.wxLEFT + wx.wxTOP,4)
 	ls:Add(kind,0,wx.wxEXPAND + wx.wxALL,4)
+	local part = wx.wxChoice(left,wx.wxID_ANY)
+	for _,p in ipairs(PARTS) do part:Append(p.label) end
+	part:SetToolTip("What the traces of an AC plot show")
+	ls:Add(wx.wxStaticText(left,wx.wxID_ANY,"AC values"),0,wx.wxLEFT,4)
+	ls:Add(part,0,wx.wxEXPAND + wx.wxALL,4)
 	ls:Add(wx.wxStaticText(left,wx.wxID_ANY,"Signals"),0,wx.wxLEFT,4)
 	ls:Add(list,1,wx.wxEXPAND + wx.wxALL,4)
 	left:SetSizer(ls)
@@ -215,8 +225,21 @@ local function openViewer()
 		readout:SetValue(table.concat(lines,"\n"))
 	end
 
+	-- the AC values choice: what the traces show, live when the chosen plot or a trace has complex values
+	local function showPart()
+		local shown,sel = v.plot:partShown(),wx.wxNOT_FOUND
+		for i,p in ipairs(PARTS) do if p.part == shown then sel = i - 1 end end
+		part:SetSelection(sel)
+		local res = v.plot.data
+		local pl = res and res.plot and res:plot(plotKind())
+		local complex = pl and pl.complex
+		for _,t in ipairs(v.plot:traces()) do complex = complex or t.complex end
+		part:Enable(complex and true or false)
+	end
+
 	function v.refresh()
 		fresh = false
+		showPart()
 		canvas:Refresh(false)
 		showReadout()
 	end
@@ -305,7 +328,11 @@ local function openViewer()
 		v.refresh()
 	end)
 
-	kind:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,function() fillSignals() end)
+	kind:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,function() fillSignals() showPart() end)
+	part:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,function()
+		local p = PARTS[part:GetSelection() + 1]
+		if p then v.plot:setPart(p.part) v.refresh() end
+	end)
 	list:Connect(wx.wxEVT_COMMAND_CHECKLISTBOX_TOGGLED,function(e)
 		if filling then return end
 		local i = e:GetInt()
@@ -399,6 +426,13 @@ end
 
 function P.remove(signal) local v = viewer() v.plot:remove(signal) v.reload() end
 function P.clear() local v = viewer() v.plot:clear() v.reload() end
+-- What the AC traces show: "db", "phase", "mag", "real" or "imag". Returns true, or nil and why
+function P.part(part)
+	local v = viewer()
+	local ok,err = v.plot:setPart(part)
+	v.refresh()
+	return ok,err
+end
 function P.zoom(...) local v = viewer() v.plot:zoom(...) v.refresh() end
 function P.autoscale() local v = viewer() v.plot:autoscale() v.refresh() end
 function P.cursor(n,x)

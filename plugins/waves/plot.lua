@@ -5,7 +5,10 @@
 --   local plot = Plot.new{title=, xlog=, ylog=}
 --   plot:setData(results)         the results of a simulation (the ngspice plugin's): the traces find their signals
 --   plot:add(signal[, opts])      a trace: opts.plot (tran, ac, dc ...; default the last plot), opts.part for complex
---                                 values (db (default), mag, phase, real, imag), opts.color ({r,g,b}), opts.label
+--                                 values (db, mag, phase, real, imag; default the plot's part), opts.color
+--                                 ({r,g,b}), opts.label
+--   plot:setPart(part)            what every trace of complex values shows, and the default of the ones added later
+--                                 (db at the start); plot:partShown()   the part they all show, or nil
 --   plot:remove(signal), plot:clear(), plot:traces()
 --   plot:zoom(x1, x2[, y1, y2]), plot:autoscale(), plot:ranges()   (x1, x2, y1, y2 in use)
 --   plot:setCursor(n, x), plot:cursorValues(n)   the cursors (1 and 2) and each trace's value there
@@ -45,6 +48,8 @@ end
 ------------------------------------------------------------------------------------------------------------------------
 -- Data and traces
 
+local PARTS = {db = true,mag = true,phase = true,real = true,imag = true}
+
 local function partOf(v,part)
 	if type(v) ~= "table" then return v end
 	local re,im = v[1],v[2]
@@ -72,7 +77,8 @@ local function resolve(self,t)
 	end
 	if type(y[1]) == "table" then
 		ys = {}
-		for k = 1,#y do ys[k] = partOf(y[k],t.part) end
+		local part = t.part or self.part
+		for k = 1,#y do ys[k] = partOf(y[k],part) end
 	end
 	t.complex = type(y[1]) == "table"
 	t.kind = pl.kind
@@ -85,10 +91,6 @@ function Plot:setData(results)
 		t.x,t.y,t.error = nil,nil,nil
 		local x,y = resolve(self,t)
 		if x then t.x,t.y = x,y else t.error = y end
-	end
-	-- an AC plot is shown on a log frequency axis unless told otherwise
-	if self.xlog == nil and self.list[1] and self.list[1].kind == "ac" then
-		self.autoXlog = true
 	end
 	return self
 end
@@ -108,9 +110,45 @@ function Plot:add(signal,opts)
 	else
 		t.error = y
 	end
-	if t.kind == "ac" and self.xlog == nil then self.autoXlog = true end
 	self.list[#self.list + 1] = t
 	return t
+end
+
+-- What the traces of complex values (AC) show: db, mag, phase, real or imag. All of them, as they share the y axis;
+-- also the default of the traces added later. Returns true, or nil and why
+function Plot:setPart(part)
+	if not PARTS[part] then return nil,"Not a part of a complex value (db, mag, phase, real, imag): "..tostring(part) end
+	self.part = part
+	local list,seen,changed = {},{},false
+	for _,t in ipairs(self.list) do
+		local keep = true
+		if t.complex then
+			changed = true
+			-- a signal shown twice, by two of its parts, would now be the same trace twice
+			local key = tostring(t.plot or t.kind).."|"..t.signal
+			keep = not seen[key]
+			seen[key] = true
+			t.part,t._info,t._yr = nil,nil,nil
+			t.x,t.y = resolve(self,t)
+		end
+		if keep then list[#list + 1] = t end
+	end
+	self.list = list
+	if changed then self.yr = nil end		-- a y zoom in dB means nothing in degrees
+	return true
+end
+
+-- The part the traces of complex values show (without any: the default); nil when they show different ones
+function Plot:partShown()
+	local shown
+	for _,t in ipairs(self.list) do
+		if t.complex then
+			local part = t.part or self.part or "db"
+			if shown and shown ~= part then return nil end
+			shown = part
+		end
+	end
+	return shown or self.part or "db"
 end
 
 function Plot:remove(signal)
@@ -127,9 +165,11 @@ function Plot:traces()
 	return self.list
 end
 
+-- A log x axis: as told (xlog), else for an AC plot, from the traces shown now (a transient shown after an AC plot is
+-- linear again)
 function Plot:isXlog()
 	if self.xlog ~= nil then return self.xlog end
-	return self.autoXlog or false
+	return self.list[1] ~= nil and self.list[1].kind == "ac"
 end
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -550,7 +590,7 @@ function Plot:script(w,h,theme)
 			local name = "$T"..i
 			blocks[name] = table.concat(rows,"\n")
 			parts[#parts + 1] = name.." with lines lw 2 lc rgb "..quote(hex(t.color)).." title "..
-				quote(t.label or (t.signal..(t.complex and (" ("..(t.part or "db")..")") or "")))
+				quote(t.label or (t.signal..(t.complex and (" ("..(t.part or self.part or "db")..")") or "")))
 		end
 	end
 	if #parts == 0 then
