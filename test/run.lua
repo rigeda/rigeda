@@ -1682,6 +1682,97 @@ test("properties plugin: pins, texts, shapes, groups",function()
 	d.dirty = false
 end)
 
+test("annotation slots and annotators",function()
+	local _,PMG = loadPhase3Plugins()
+	local prj = stdProject()
+	local own = prj:ownLibrary()
+	if own:component("slotpart") then files.removeTree(files.join(own.folder,"slotpart")) own:refresh() end
+	local comp = assert(PMG.newComponent(own.name,"slotpart",{prefix = "X"}))
+	local function writeSymbol(pinY)
+		symbols.write(comp:representation("symbol").file,{
+			rects = {{-20,-20,20,20}},
+			pins = {{name = "A",-20,pinY,-40,pinY},{name = "B",20,0,40,0}},
+			texts = {{24,24,"$(ref)"}},
+			slots = {{24,8,1},{24,-8,2},{-44,pinY + 6,1,"A"},{-44,pinY + 18,2,"A"},{44,6,1,"B"}},
+		})
+		own:refresh()
+		comp = own:component("slotpart")
+	end
+	writeSymbol(0)
+	-- in the symbol's drawing: the markers
+	local d = assert(rigeda.openSchematic(comp:representation("symbol")))
+	local marks = {}
+	for _,o in ipairs(d.cnvobj.drawn.obj) do
+		if o.shape == "TEXT" and o.data and o.data.slot then marks[#marks + 1] = o.data.text end
+	end
+	table.sort(marks)
+	eq(table.concat(marks," "),"<1> <2> <A.1> <A.2> <B.1>","the symbol shows its slots' markers")
+	d.dirty = false
+	-- placed: the slots are empty
+	local sch = freshSchematic("slots1")
+	local x = assert(sch:place(own.name,"slotpart",nil,0,0))
+	x:setRef("X1")
+	local sl = x:slots()
+	eq(#sl,5,"the part's slots")
+	local function shown()
+		local t = {}
+		for _,e in ipairs(x:slots()) do t[#t + 1] = (e.pin or "part").."."..e.n.."="..e.obj.data.text end
+		table.sort(t)
+		return table.concat(t," ")
+	end
+	eq(shown(),"A.1= A.2= B.1= part.1= part.2=","no annotator: empty")
+	-- an annotator fills them
+	local A = rigeda.annotators
+	assert(A.register("ta",{label = "Test A",text = function(inst,slot)
+		return (inst.ref or "?")..":"..(slot.pin or "part").."#"..slot.n
+	end}))
+	assert(A.register("tb",{label = "Test B",text = function(_,slot) if slot.pin then return "b" end end}))
+	assert(A.activate("ta"))
+	eq(A.active(),"ta","the active annotator")
+	eq(shown(),"A.1=X1:A#1 A.2=X1:A#2 B.1=X1:B#1 part.1=X1:part#1 part.2=X1:part#2","it fills every slot")
+	assert(A.activate("tb"))
+	eq(shown(),"A.1=b A.2=b B.1=b part.1= part.2=","another: the slots cleared, then its texts only")
+	A.deactivate("ta")
+	eq(A.active(),"tb","deactivating another one changes nothing")
+	A.deactivate()
+	eq(shown(),"A.1= A.2= B.1= part.1= part.2=","none: empty again")
+	-- an error in an annotator: reported, the slot empty
+	assert(A.register("bad",{text = function() error("boom") end}))
+	A.activate("bad")
+	eq(shown(),"A.1= A.2= B.1= part.1= part.2=","an annotator that fails: empty")
+	A.unregister("bad")
+	eq(A.active(),nil,"unregistering the active one turns it off")
+	-- the property texts' column leaves the slots out
+	local t = assert(x:addText("$(VALUE)"))
+	eq(t.x[1],24,"a new property text: in the column of $(ref), not by a slot")
+	-- update from the library: the symbol's slots (pin A moved down 20)
+	A.activate("ta")
+	writeSymbol(-20)
+	assert(sch:update(x))
+	local aY
+	for _,e in ipairs(x:slots()) do if e.pin == "A" and e.n == 1 then aY = e.obj.y[1] end end
+	eq(#x:slots(),5,"after the update: the symbol's slots, not twice")
+	eq(aY,-14,"where the symbol has them now")
+	eq(shown(),"A.1=X1:A#1 A.2=X1:A#2 B.1=X1:B#1 part.1=X1:part#1 part.2=X1:part#2","filled again")
+	check(#x:propertyTexts() == 7,"the part's own texts kept: $(ref), $(VALUE) and the 5 slots")
+	A.deactivate()
+	A.unregister("ta") A.unregister("tb")
+	-- the slot tool in a drawing: the next free number
+	d = assert(rigeda.openSchematic(comp:representation("symbol")))
+	editor.detach() editor.attach()
+	assert(editor.startSlot("A"))
+	click(-60,40)
+	local made
+	for _,o in ipairs(d.cnvobj.drawn.obj) do
+		if o.shape == "TEXT" and o.data and o.data.slot and o.data.slot.pin == "A" and o.data.slot.n == 3 then made = o end
+	end
+	check(made and made.data.text == "<A.3>","the slot tool: pin A's next slot, its marker")
+	check(editor.startSlot(),"a slot of the part")
+	editor.key("escape")
+	d.dirty = false
+	sch.dirty = false
+end)
+
 test("drawing a symbol",function()
 	local prj = assert(rigeda.openProject(PRJ))
 	local own = prj:ownLibrary()

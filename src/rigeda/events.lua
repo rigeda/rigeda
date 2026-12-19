@@ -33,6 +33,7 @@
 --   simulationDone(schematic, results)   a simulation ended (ngspice, switchcap): results.plots, results.problems
 --   simulationPrepare(schematic, request)   before a simulation's deck is written (ngspice): request:save(path, key)
 --                                        asks to save what a back annotation key needs (an instance path, gm, v.D)
+--   annotatorChanged(name)               another annotator fills the slots (nil: none) (rigeda.annotators)
 --   annotationsChanged(schematic)        the back annotation values changed (the waves plugin): new results, another
 --                                        annotation point, reset
 --   libraryAdded(project, library)       the project manager added a library to the project

@@ -16,6 +16,8 @@
 --                                   opts.data: the data of each object drawn (a table copied for each, or a function
 --                                   giving it); opts.onDrawn(obj): called for each when it is drawn (in its undo step)
 --   editor.startText(text)          the next click puts a text (in a drawing, a text with $(...) is a property text)
+--   editor.startSlot([pin])         drawings: the next click puts an annotation slot of the part, or of the pin named
+--                                   pin (the next free number: rigeda.annotators fills them)
 --   editor.startPin(name)           pin mode (drawings only): each click puts a port named name with the pin graphic
 --                                   of the settings (config.pin: a pin line, a square, ... or none: on the shape
 --                                   clicked); a name ending in a number counts up. R turns the pin line
@@ -803,7 +805,10 @@ local TURN = {rotate = 90,rotateBack = 270,flipH = "h",flipV = "v"}
 local function makeText(s,x,y)
 	local text = labelSpec.name
 	local d = {text = text}
-	if s.kind == "drawing" and text:find("%$%(") then
+	if labelSpec.slot then
+		-- an annotation slot: empty on a part, its marker here
+		d = {text = text,format = "",slot = {n = labelSpec.slot.n,pin = labelSpec.slot.pin}}
+	elseif s.kind == "drawing" and text:find("%$%(") then
 		d.format = text
 	end
 	local o = s.cnvobj:drawObj("TEXT",{{x = x,y = y}},d)
@@ -885,6 +890,25 @@ function startText(text)
 	end
 	setMode("text")
 	labelSpec = {name = text}
+	followMouse()
+	return true
+end
+
+-- An annotation slot (drawings): of the part (pin nil) or of a pin; its number the next free one
+function startSlot(pin)
+	local s = sch()
+	if not s or s.kind ~= "drawing" then
+		return nil,"Annotation slots are put in a symbol (open its drawing)"
+	end
+	if pin == "" then pin = nil end
+	local n = 0
+	for _,o in ipairs(s.cnvobj.drawn.obj) do
+		local sl = o.shape == "TEXT" and type(o.data) == "table" and o.data.slot
+		if type(sl) == "table" and sl.pin == pin and (tonumber(sl.n) or 0) > n then n = tonumber(sl.n) end
+	end
+	local slot = {n = n + 1,pin = pin}
+	setMode("text")
+	labelSpec = {name = require("rigeda.schematic").slotMarker(slot),slot = slot}
 	followMouse()
 	return true
 end

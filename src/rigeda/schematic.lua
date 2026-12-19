@@ -19,6 +19,10 @@
 -- notation with the unit the resolver gives: 245.5uS). A text with a namespace value that is missing is empty
 -- (hidden) until the value comes; Schematic:updateTexts recomputes the texts when the values change.
 --
+-- Annotation slots (doc/Plan.md 23): a property text with data.slot = {n =} (a slot of the part) or {n =, pin =} (a
+-- slot of a pin) shows what the active annotator gives for it (rigeda.annotators), else nothing. In the symbol's own
+-- drawing it shows a marker (<1>, <D.1>). Instance:slots() lists them.
+--
 -- Instance paths: a schematic opened by descending into a block knows the path it was reached by (schematic.path =
 -- {top = <the file of the top schematic>, ids = {<instance ids from the top down to the block>}});
 -- Schematic:instancePath(inst) is the path of one of its instances, by which results name it.
@@ -370,11 +374,33 @@ function Instance:propertyTexts()
 	return out
 end
 
--- Recompute the property texts
+-- The marker a slot shows in its symbol's drawing: <1>, <D.1>
+function slotMarker(slot)
+	return "<"..(slot.pin and (tostring(slot.pin)..".") or "")..tostring(slot.n or 1)..">"
+end
+
+-- Recompute the property texts (a slot: what the active annotator gives it)
 function Instance:updateTexts()
+	local ann
 	for _,o in ipairs(self:propertyTexts()) do
-		o.data.text = (expand(o.data.format,self))
+		if type(o.data.slot) == "table" then
+			ann = ann or require("rigeda.annotators")
+			o.data.text = ann.text(self,{n = o.data.slot.n,pin = o.data.slot.pin})
+		else
+			o.data.text = (expand(o.data.format,self))
+		end
 	end
+end
+
+-- The annotation slots of the instance: {{obj =, n =, pin = <nil: the part's>}, ...}
+function Instance:slots()
+	local out = {}
+	for _,o in ipairs(self:propertyTexts()) do
+		if type(o.data.slot) == "table" then
+			out[#out + 1] = {obj = o,n = o.data.slot.n,pin = o.data.slot.pin}
+		end
+	end
+	return out
 end
 
 -- Where a new property text goes: under the instance's texts, or right of its shapes
@@ -386,7 +412,10 @@ local function newTextPlace(inst)
 	local x2,y1
 	for _,o in ipairs(inst:shapes()) do
 		if o.shape == "TEXT" then
-			texts[#texts + 1] = {x = o.x[1],y = o.y[1]}
+			-- (a slot is where its symbol put it: no part of the column)
+			if not (type(o.data) == "table" and o.data.slot) then
+				texts[#texts + 1] = {x = o.x[1],y = o.y[1]}
+			end
 		else
 			for k = 1,#o.x do
 				x2 = math.max(x2 or o.x[k],o.x[k])
@@ -1251,14 +1280,19 @@ function Schematic:update(inst)
 		return nil,str
 	end
 	local fit = filePoints(parsed)
-	-- The instance's property texts stay; the library's texts with the same formats are left out
-	local kept,keptFormats = inst:propertyTexts(),{}
-	for _,o in ipairs(kept) do
-		keptFormats[o.data.format] = true
+	-- The instance's property texts stay; the library's texts with the same formats are left out. The slots are the
+	-- symbol's (no texts of the instance's own): the library's come in, the instance's go
+	local kept,keptFormats = {},{}
+	for _,o in ipairs(inst:propertyTexts()) do
+		if type(o.data.slot) ~= "table" then
+			kept[#kept + 1] = o
+			keptFormats[o.data.format] = true
+		end
 	end
 	local drop = {}
 	for _,o in ipairs(parsed.obj or {}) do
-		if o.shape == "TEXT" and type(o.data) == "table" and o.data.format and keptFormats[o.data.format] then
+		if o.shape == "TEXT" and type(o.data) == "table" and o.data.format and not o.data.slot and
+				keptFormats[o.data.format] then
 			drop[o] = true
 		end
 	end

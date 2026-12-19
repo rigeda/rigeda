@@ -13,6 +13,7 @@
 --   blocking = {{x1,y1,x2,y2}, ...},         blocking rectangles (the routers keep wires out; they may end on an edge)
 --   texts = {{x,y,format}, ...},             property texts (data.format)
 --   labels = {{x,y,text}, ...},              fixed texts
+--   slots = {{x,y,n[,pin]}, ...},            annotation slots: of the part, or of the pin named pin (doc/Plan.md 23)
 -- }
 -- The graphics (all but the property texts) are grouped, and that group with the property texts.
 
@@ -60,6 +61,11 @@ function M.canvas(spec)
 	for _,t in ipairs(spec.texts or {}) do
 		local o = add(c:drawObj("TEXT",{{x = t[1],y = t[2]}},{text = t[3],format = t[3]}))
 		assert(o.data.format == t[3],"lua-gl dropped the format field of the text data")
+	end
+	for _,sl in ipairs(spec.slots or {}) do
+		local slot = {n = sl[3],pin = sl[4]}
+		add(c:drawObj("TEXT",{{x = sl[1],y = sl[2]}},{text = "<"..(sl[4] and (sl[4]..".") or "")..sl[3]..">",format = "",
+			slot = slot}))
 	end
 	for _,t in ipairs(spec.labels or {}) do
 		add(c:drawObj("TEXT",{{x = t[1],y = t[2]}},{text = t[3]}))

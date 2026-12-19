@@ -45,6 +45,7 @@ local function runInit(p,name,rigeda,settings)
 	if not ok then
 		rigeda.events.unsubscribeOwner(name)
 		gui.removeOwner(name)
+		require("rigeda.annotators").removeOwner(name)
 	end
 	return ok,err
 end
@@ -220,6 +221,7 @@ function unload(name)
 	end
 	rigeda.events.unsubscribeOwner(name)
 	gui.removeOwner(name)
+	require("rigeda.annotators").removeOwner(name)
 	loaded[name] = nil
 	for i = #order,1,-1 do
 		if order[i] == name then table.remove(order,i) end

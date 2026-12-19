@@ -422,6 +422,15 @@ function P.itemRows(sch,item,count)
 		row("Position",p.x..","..p.y)
 		return "Pin "..p.name,rows
 	end
+	if o.shape == "TEXT" and type(o.data) == "table" and type(o.data.slot) == "table" then
+		local sl = o.data.slot
+		row("Slot",sl.n)
+		row("Of",sl.pin and ("pin "..sl.pin) or "the part")
+		row("Shows",sch.kind == "drawing" and "(what the active annotator gives)" or (o.data.text ~= "" and o.data.text or
+			"(nothing now)"))
+		row("Position",points(o))
+		return "Annotation slot",rows
+	end
 	if o.shape == "TEXT" then
 		local d = o.data or {}
 		if d.format and sch.kind == "drawing" then

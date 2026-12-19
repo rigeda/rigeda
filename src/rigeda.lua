@@ -14,6 +14,8 @@
 --   rigeda.parentOf(path)                   the schematic one level up of an instance path: its representation,
 --                                           its own path (nil at the top) and the id of the instance; or nil,msg
 --   rigeda.representationOf(file)           the representation of the project (its libraries) with this file
+--   rigeda.annotators                       what fills the parts' annotation slots: one annotator active at a time
+--                                           (register, activate, deactivate, active, refresh; rigeda/annotators.lua)
 --   rigeda.formats.register(prefix, resolver), .unregister(prefix), .prefixes()   namespaces of the property texts:
 --                                           $(<prefix><key>) is resolver(inst, key) (value[, unit]), not a property
 --                                           (schematic.lua: Property texts); rigeda.formats.eng(v) 1.5m, 2.2k
@@ -72,6 +74,7 @@ netnames = require("rigeda.netnames")
 events = require("rigeda.events")
 plugins = require("rigeda.plugins")
 gui = require("rigeda.gui")
+annotators = require("rigeda.annotators")
 jobs = require("rigeda.jobs")
 log = require("rigeda.log")
 help = require("rigeda.help")
