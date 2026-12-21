@@ -423,6 +423,7 @@ local function viewer() return P.viewer() end
 -- Show a trace in the viewer: a signal of the results ("out" is v(out), "i(v1)") or a curve of one's own. opts:
 --   plot = "tran", "ac", "dc" ... (default the last plot of the results), part = "db", "phase", "mag", "real" or
 --   "imag" (complex values), color = {r, g, b}, label = <the name shown>,
+--   style = "lines" (default), "points" (a dot on each point, no line) or "linespoints",
 --   data = {x = {...}, y = {...}}: a fixed curve, signal its name,
 --   compute = function(get, results) return x, y end: a curve worked out from the results, again after every
 --     simulation; get(name) gives a signal's values and the x axis (of opts.plot's plot). y may be complex {re, im}.

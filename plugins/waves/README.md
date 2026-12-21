@@ -132,7 +132,7 @@ Made from the comments in the source (the same text `help("waves")` shows in the
 local waves = rigeda.plugins.get("waves")
 ```
 
-* `waves.add(signal, opts)`: Show a trace in the viewer: a signal of the results ("out" is v(out), "i(v1)") or a curve of one's own. opts: plot = "tran", "ac", "dc" ... (default the last plot of the results), part = "db", "phase", "mag", "real" or "imag" (complex values), color = {r, g, b}, label = <the name shown>, data = {x = {...}, y = {...}}: a fixed curve, signal its name, compute = function(get, results) return x, y end: a curve worked out from the results, again after every simulation; get(name) gives a signal's values and the x axis (of opts.plot's plot). y may be complex {re, im}. A curve of one's own replaces the trace of its name. Returns the trace, or nil and why
+* `waves.add(signal, opts)`: Show a trace in the viewer: a signal of the results ("out" is v(out), "i(v1)") or a curve of one's own. opts: plot = "tran", "ac", "dc" ... (default the last plot of the results), part = "db", "phase", "mag", "real" or "imag" (complex values), color = {r, g, b}, label = <the name shown>, style = "lines" (default), "points" (a dot on each point, no line) or "linespoints", data = {x = {...}, y = {...}}: a fixed curve, signal its name, compute = function(get, results) return x, y end: a curve worked out from the results, again after every simulation; get(name) gives a signal's values and the x axis (of opts.plot's plot). y may be complex {re, im}. A curve of one's own replaces the trace of its name. Returns the trace, or nil and why
 * `waves.annotate(on)`: Annotate (on) or not: the waves annotator fills the slots, or they empty
 * `waves.annotateAt(pt)`: Annotate at this point ({kind = "op"} or {kind =, x =}; nil: auto)
 * `waves.annotating()`: Whether the waves annotator is the active one (filling the slots)
@@ -171,7 +171,7 @@ local waves = rigeda.plugins.get("waves")
 
 The objects it makes (`waves.Plot.new()`) have these methods.
 
-* `plot:add(signal, opts)`: A trace: a signal of the results, or a curve of one's own. opts: plot = "tran", "ac" ... (default the last plot), part = "db", "phase", "mag", "real" or "imag", color = {r, g, b}, label =; data = {x = {...}, y = {...}} or compute = function(get, results) return x, y end (get(name): a signal's values and the x axis of opts.plot's plot) for a curve of one's own, signal its name. Returns the trace, or nil and why
+* `plot:add(signal, opts)`: A trace: a signal of the results, or a curve of one's own. opts: plot = "tran", "ac" ... (default the last plot), part = "db", "phase", "mag", "real" or "imag", color = {r, g, b}, label =, style = "lines", "points" or "linespoints"; data = {x = {...}, y = {...}} or compute = function(get, results) return x, y end (get(name): a signal's values and the x axis of opts.plot's plot) for a curve of one's own, signal its name. Returns the trace, or nil and why
 * `plot:addMeasure(signal, kind, a, b, level)`: A measurement the hosts show (the viewer's readout), as measure
 * `plot:autoscale()`: Show everything: the zoom taken away
 * `plot:clear()`: Take out every trace and measurement

@@ -358,6 +358,7 @@ waves.part("phase")          -- AC: db, phase, mag, real or imag
 
 Curves of your own go in the viewer too: fixed values (`waves.add("ref", {data = {x = {...}, y = {...}}})`) or worked
 out from the results after every simulation (`waves.add("gain", {plot = "ac", compute = function(get) ... end})`).
+`style = "points"` draws a dot on each point and no line, for samples; `"linespoints"` draws both.
 The [waves plugin's README](plugins/waves/README.md) has examples.
 
 ### Plots on the schematic

@@ -3864,6 +3864,13 @@ test("waveforms: plot object and API",function()
 	check(all:find("set terminal luacmd size 800,500",1,true) and all:find("set xrange",1,true) and blocks["$T1"],
 		"the gnuplot script and its data")
 	check(not all:find("logscale",1,true),"a transient plot is linear")
+	check(all:find("with lines lw 2",1,true),"a trace is a line by default")
+	local dots = Plot.new()
+	dots:add("d",{data = {x = {0,1,2},y = {1,0,1}},style = "points"})
+	dots:add("e",{data = {x = {0,1,2},y = {0,1,0}},style = "linespoints"})
+	local ds = table.concat(dots:script(800,500),"\n")
+	check(ds:find("$T1 with points pt 7",1,true) and ds:find("$T2 with linespoints lw 2 pt 7",1,true),
+		"style: points and linespoints")
 	-- many points: gnuplot gets a few per pixel column, the peaks kept
 	local manyx,manyy = {},{}
 	for k = 1,400000 do

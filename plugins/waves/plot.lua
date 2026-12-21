@@ -6,7 +6,8 @@
 --   plot:setData(results)         the results of a simulation (the ngspice plugin's): the traces find their signals
 --   plot:add(signal[, opts])      a trace: opts.plot (tran, ac, dc ...; default the last plot), opts.part for complex
 --                                 values (db, mag, phase, real, imag; default the plot's part), opts.color
---                                 ({r,g,b}), opts.label. A curve of one's own, signal its name:
+--                                 ({r,g,b}), opts.label, opts.style ("lines", the default, "points" or
+--                                 "linespoints": a dot on each point). A curve of one's own, signal its name:
 --                                 opts.data = {x = {...}, y = {...}} (fixed), or opts.compute = function(get,
 --                                 results) return x, y end, made again from every new results (get(name) gives a
 --                                 signal's values and the x axis, of opts.plot's plot). y values may be complex
@@ -144,9 +145,10 @@ function Plot:setData(results)
 end
 
 -- A trace: a signal of the results, or a curve of one's own. opts: plot = "tran", "ac" ... (default the last
--- plot), part = "db", "phase", "mag", "real" or "imag", color = {r, g, b}, label =; data = {x = {...}, y = {...}}
--- or compute = function(get, results) return x, y end (get(name): a signal's values and the x axis of opts.plot's
--- plot) for a curve of one's own, signal its name. Returns the trace, or nil and why
+-- plot), part = "db", "phase", "mag", "real" or "imag", color = {r, g, b}, label =, style = "lines",
+-- "points" or "linespoints"; data = {x = {...}, y = {...}} or compute = function(get, results) return x, y end
+-- (get(name): a signal's values and the x axis of opts.plot's plot) for a curve of one's own, signal its name.
+-- Returns the trace, or nil and why
 function Plot:add(signal,opts)
 	opts = opts or {}
 	local mine = opts.data ~= nil or opts.compute ~= nil
@@ -161,8 +163,8 @@ function Plot:add(signal,opts)
 			return t
 		end
 	end
-	local t = {signal = signal,plot = opts.plot,part = opts.part,label = opts.label,data = opts.data,
-		compute = opts.compute,color = color or PALETTE[(#self.list % #PALETTE) + 1]}
+	local t = {signal = signal,plot = opts.plot,part = opts.part,label = opts.label,style = opts.style,
+		data = opts.data,compute = opts.compute,color = color or PALETTE[(#self.list % #PALETTE) + 1]}
 	local x,y = resolve(self,t)
 	if x then
 		t.x,t.y = x,y
@@ -620,6 +622,9 @@ function M.thin(xs,ys,x1,x2,cols,logx,i1,i2)
 	return out
 end
 
+-- How a trace is drawn (opts.style): gnuplot's with clause
+local STYLES = {lines = "lines lw 2",points = "points pt 7",linespoints = "linespoints lw 2 pt 7"}
+
 -- The gnuplot commands of the plot (a list) and its data blocks ({name = text})
 function Plot:script(w,h,theme)
 	theme = theme or {}
@@ -663,7 +668,8 @@ function Plot:script(w,h,theme)
 			end
 			local name = "$T"..i
 			blocks[name] = table.concat(rows,"\n")
-			parts[#parts + 1] = name.." with lines lw 2 lc rgb "..quote(hex(t.color)).." title "..
+			local with = STYLES[t.style] or STYLES.lines
+			parts[#parts + 1] = name.." with "..with.." lc rgb "..quote(hex(t.color)).." title "..
 				quote(t.label or (t.signal..(t.complex and (" ("..(t.part or self.part or "db")..")") or "")))
 		end
 	end
@@ -766,7 +772,7 @@ local function render(dc,commands,ox,oy,clip)
 			elseif t == CMD.POINT then
 				dc:SetPen(wx.wxPen(colour,1,wx.wxPENSTYLE_SOLID))
 				dc:SetBrush(wx.wxBrush(colour,wx.wxBRUSHSTYLE_SOLID))
-				dc:DrawEllipse(X(c.x - 2),Y(c.y - 2),4,4)
+				dc:DrawEllipse(X(c.x - 4),Y(c.y - 4),8,8)
 			elseif t == CMD.FILLBOX then
 				local fill = c.color and colourOf(c.color) or colour
 				dc:SetPen(wx.wxPen(fill,1,wx.wxPENSTYLE_SOLID))
