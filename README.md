@@ -339,9 +339,15 @@ The netlist, results and log go to `sim/` in the schematic's folder. ngspice's e
 1. Tools > Waveforms > Waveform viewer opens the viewer (it opens by itself after a simulation).
 2. Tick the signals to show and choose the plot (transient, AC ...). Clicking a wire in the schematic adds its net.
 3. Click to put cursor 1, Shift+click for cursor 2: the readout shows each signal's values and the difference.
-4. Drag to zoom into a range; the wheel zooms around the mouse; double click shows all.
-5. **Measure...** adds a measurement: max, min, peak-to-peak, average, rms, period, frequency, the value at a time, a
-   crossing.
+4. Drag to zoom into a range. The wheel zooms x around the mouse, Ctrl+wheel zooms y, and a double click shows
+   everything.
+5. **Measure...** (Ctrl+M) adds a measurement: max, min, peak-to-peak, average, rms, period, frequency, the value at a
+   time, a crossing.
+
+The side panel on the left hides with Ctrl+L. Strips > Add a strip puts more plots one above the other; strips of
+the same kind of plot share the x axis. File > Open results adds earlier simulations beside the last one, to compare
+them. View > Axes sets the ranges and log scales. Select a signal and the panel shows the Lua that reads it in the
+terminal. The [waves plugin's README](plugins/waves/README.md) describes the window.
 
 AC results are in dB on a log frequency axis; **AC values** (left) shows their phase, magnitude, real or imaginary part
 instead. Everything also works from the Lua terminal (Ctrl+T) through

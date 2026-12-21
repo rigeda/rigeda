@@ -4,16 +4,22 @@
 -- open viewers show the new results, and the first simulation opens one (setting autoOpen). Selecting a wire or a
 -- net label adds its net's signal to the viewer (setting followSelection).
 --
--- The viewer: the signals of the results on the left (tick to show; the plot kind to choose; for AC what to show: dB,
--- phase, magnitude, real or imaginary part), the plot, and the readout of the cursors and the measurements. Mouse: click puts cursor 1, Shift+click cursor 2, drag zooms into an x
--- range, the wheel zooms x around the mouse, double click shows everything.
+-- The viewer (viewer.lua): a menu bar, a tool bar, a side panel that hides (Ctrl+L) and strips of plots one above the
+-- other. The side panel: the results open (each simulation's and those opened), the plot of the results and what AC
+-- traces show, the signals (tick to show in the strip in use), the Lua of the signal selected, the readout of the
+-- cursors and the measurements. Mouse: click puts cursor 1, Shift+click cursor 2, drag zooms into an x range, the
+-- wheel zooms x around the mouse, Ctrl+wheel zooms y, double click shows everything. View > Axes: the ranges, log axes.
 --
 -- The API, rigeda.waves (also rigeda.plugins.get("waves")):
 --   waves.results()                 the last simulation's results
---   waves.viewer()                  the viewer (opened when needed): {plot=, frame=, refresh(), close()}
---   waves.add(signal[, opts]), waves.remove(signal), waves.clear()   the viewer's traces (opts as plot:add)
+--   waves.viewer()                  the viewer (opened when needed): {plot = <the strip in use>, strips =, frame =,
+--                                   refresh(), close(), command(name)}
+--   waves.add(signal[, opts]), waves.remove(signal), waves.clear()   the traces of the strip in use (opts as
+--                                   plot:add, and source = <the name of results open>)
+--   waves.addStrip(), waves.removeStrip([n]), waves.strip([n]), waves.strips()   the strips
+--   waves.sources(), waves.source(name), waves.load(file), waves.closeSource(name)   the results open in the viewer
 --   waves.part(part)                what the AC traces show: db, phase, mag, real or imag (plot:setPart)
---   waves.zoom(x1, x2[, y1, y2]), waves.autoscale(), waves.cursor(n, x)
+--   waves.zoom(x1, x2[, y1, y2]), waves.autoscale(), waves.scale{xlog =, ylog =}, waves.cursor(n, x)
 --   waves.measure(signal, kind[, a, b[, level]])   a measurement shown in the viewer; returns its value now
 --   waves.value(signal, kind[, a, b[, level]])     a value without adding it (kinds: plot.lua's measure)
 --   waves.new([opts])               a plot object of one's own (waves.Plot is plot.lua)
@@ -111,309 +117,156 @@ end
 local PARTS = {{part = "db",label = "dB"},{part = "phase",label = "Phase (degrees)"},{part = "mag",label = "Magnitude"},
 	{part = "real",label = "Real part"},{part = "imag",label = "Imaginary part"}}
 
+------------------------------------------------------------------------------------------------------------------------
+-- The results open: each simulation's (a simulation writing the same raw file again replaces its results: the same
+-- schematic simulated again) and those opened (waves.load). {key = <the raw file>, name =, results =}, in the order
+-- they came
+local sources = {}
+
+local function sourceByKey(key)
+	for i,s in ipairs(sources) do
+		if s.key == key then return s,i end
+	end
+end
+
+-- a source by its name, raw file (key) or results
+local function findSource(which)
+	for i,s in ipairs(sources) do
+		if s.key == which or s.name == which or s.results == which then return s,i end
+	end
+end
+
+local function addSource(res)
+	local key = res.raw or tostring(res)
+	local s = sourceByKey(key)
+	if s then
+		s.results = res
+		return s
+	end
+	local base = res.raw and tostring(res.raw):match("([^/\\]+)$"):gsub("%.[Rr][Aa][Ww]$","") or "results"
+	local nm,n = base,1
+	while findSource(nm) do
+		n = n + 1
+		nm = base.." ("..n..")"
+	end
+	s = {key = key,name = nm,results = res}
+	sources[#sources + 1] = s
+	return s
+end
+
+-- The strips of a viewer: plot objects one above the other; v.plot is the one in use (v.active)
+local function newStrip()
+	local p = Plot.new()
+	if lastResults then p:setData(lastResults) end
+	for _,s in ipairs(sources) do p:setSource(s.key,s.results,s.name) end
+	return p
+end
+
+local function initStrips(v)
+	v.strips = {newStrip()}
+	v.active = 1
+	v.plot = v.strips[1]
+end
+
+local function setActive(v,n)
+	n = math.max(1,math.min(#v.strips,math.floor(tonumber(n) or v.active)))
+	v.active = n
+	v.plot = v.strips[n]
+end
+
+local function addStrip(v)
+	local p = newStrip()
+	table.insert(v.strips,v.active + 1,p)
+	setActive(v,v.active + 1)
+	return p
+end
+
+local function removeStrip(v,n)
+	n = n or v.active
+	if not v.strips[n] then return end
+	if #v.strips == 1 then
+		v.strips[1]:clear()
+		return
+	end
+	table.remove(v.strips,n)
+	setActive(v,n < v.active and v.active - 1 or v.active)
+end
+
+-- The kind of plot a strip shows (its first trace's), or nil
+local function stripKind(p)
+	local t = p.list[1]
+	return t and (t.kind or t.plot)
+end
+
+-- The strips that share p's x axis: those of the same kind of plot (and the empty ones)
+local function group(v,p)
+	local k,out = stripKind(p),{}
+	for _,q in ipairs(v.strips) do
+		local kq = stripKind(q)
+		if q == p or k == nil or kq == nil or kq == k then out[#out + 1] = q end
+	end
+	return out
+end
+
+local function zoomX(v,p,x1,x2)
+	for _,q in ipairs(group(v,p)) do q:zoomX(x1,x2) end
+end
+
+local function cursorAll(v,p,n,x)
+	for _,q in ipairs(group(v,p)) do q:setCursor(n,x) end
+	cursorMoved(v,n,x)
+end
+
+-- log axes: x for p's group, y for p
+local function scale(v,p,opts)
+	if opts.xlog ~= nil or opts.xauto then
+		for _,q in ipairs(group(v,p)) do q:setScale{xlog = opts.xlog,xauto = opts.xauto} end
+	end
+	if opts.ylog ~= nil then p:setScale{ylog = opts.ylog} end
+end
+
+local headless		-- without wx: a viewer that is only its strips (tests and scripts)
+
+local function eachViewer(f)
+	if viewerObj then f(viewerObj) end
+	if headless then f(headless) end
+end
+
+local Viewer		-- the window (viewer.lua), made when first opened
+
 local function openViewer()
 	if viewerObj then
 		viewerObj.frame:Raise()
 		return viewerObj
 	end
-	local v = {plot = Plot.new()}
-	if lastResults then v.plot:setData(lastResults) end
-	local okG,G = pcall(require,"rigeda.wxgui")
-	local frame = wx.wxFrame(okG and G.frame or wx.NULL,wx.wxID_ANY,"Waveforms",wx.wxDefaultPosition,
-		wx.wxSize(980,620))
-	if okG and G.setAppIcon then G.setAppIcon(frame) end
-	v.frame = frame
-	local split = wx.wxSplitterWindow(frame,wx.wxID_ANY)
-	local left = wx.wxPanel(split,wx.wxID_ANY)
-	local ls = wx.wxBoxSizer(wx.wxVERTICAL)
-	local kind = wx.wxChoice(left,wx.wxID_ANY)
-	local list = wx.wxCheckListBox(left,wx.wxID_ANY)
-	ls:Add(wx.wxStaticText(left,wx.wxID_ANY,"Plot"),0,wx.wxLEFT + wx.wxTOP,4)
-	ls:Add(kind,0,wx.wxEXPAND + wx.wxALL,4)
-	local part = wx.wxChoice(left,wx.wxID_ANY)
-	for _,p in ipairs(PARTS) do part:Append(p.label) end
-	part:SetToolTip("What the traces of an AC plot show")
-	ls:Add(wx.wxStaticText(left,wx.wxID_ANY,"AC values"),0,wx.wxLEFT,4)
-	ls:Add(part,0,wx.wxEXPAND + wx.wxALL,4)
-	ls:Add(wx.wxStaticText(left,wx.wxID_ANY,"Signals"),0,wx.wxLEFT,4)
-	ls:Add(list,1,wx.wxEXPAND + wx.wxALL,4)
-	left:SetSizer(ls)
-	local right = wx.wxPanel(split,wx.wxID_ANY)
-	local rs = wx.wxBoxSizer(wx.wxVERTICAL)
-	local bar = wx.wxBoxSizer(wx.wxHORIZONTAL)
-	local function button(label,tip,f)
-		local b = wx.wxButton(right,wx.wxID_ANY,label,wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxBU_EXACTFIT)
-		b:SetToolTip(tip)
-		b:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
-			local ok,err = pcall(f)
-			if not ok then R.report("error",err) end
-		end)
-		bar:Add(b,0,wx.wxRIGHT,4)
-	end
-	local canvas = wx.wxPanel(right,wx.wxID_ANY)
-	canvas:SetBackgroundStyle(wx.wxBG_STYLE_PAINT)
-	local readout = wx.wxTextCtrl(right,wx.wxID_ANY,"",wx.wxDefaultPosition,wx.wxSize(-1,110),
-		wx.wxTE_MULTILINE + wx.wxTE_READONLY + wx.wxTE_DONTWRAP)
-	readout:SetFont(wx.wxFont(9,wx.wxFONTFAMILY_TELETYPE,wx.wxFONTSTYLE_NORMAL,wx.wxFONTWEIGHT_NORMAL))
-	rs:Add(bar,0,wx.wxALL,4)
-	rs:Add(canvas,1,wx.wxEXPAND)
-	rs:Add(readout,0,wx.wxEXPAND + wx.wxTOP,4)
-	right:SetSizer(rs)
-	split:SplitVertically(left,right,200)
-	split:SetMinimumPaneSize(120)
-
-	local cache,cw,ch			-- the plot drawn (gnuplot is asked again only when the plot changed)
-	local fresh = false			-- the picture is of the plot as it is (else it is drawn again, kept till then)
-	local drag					-- {x0, x} while dragging a zoom
-	local filling = false
-
-	-- the plot kinds of the results and the signals of the chosen one
-	local function plotKind()
-		local i = kind:GetSelection()
-		return i >= 0 and v.kinds and v.kinds[i+1] or nil
-	end
-	local function fillSignals()
-		filling = true
-		list:Clear()
-		local res = v.plot.data
-		local pl = res and res.plot and res:plot(plotKind())
-		v.signals = {}
-		for _,name in ipairs(pl and pl:names() or {}) do
-			if name ~= pl.vars[1].name then
-				v.signals[#v.signals + 1] = name
-				list:Append(name)
-				for _,t in ipairs(v.plot:traces()) do
-					local tn = t.signal:lower()
-					if (tn == name:lower() or "v("..tn..")" == name:lower()) and (t.plot == nil or t.plot == pl.kind) then
-						list:Check(#v.signals - 1,true)
-					end
-				end
-			end
-		end
-		filling = false
-	end
-	local function fillKinds()
-		kind:Clear()
-		v.kinds = {}
-		local res = v.plot.data
-		for _,pl in ipairs(res and res.plots or {}) do
-			v.kinds[#v.kinds + 1] = pl.kind
-			kind:Append(pl.name or pl.kind)
-		end
-		if #v.kinds > 0 then kind:SetSelection(#v.kinds - 1) end
-		fillSignals()
-	end
-
-	local function showReadout()
-		local lines = {}
-		for n = 1,2 do
-			local vals,x = v.plot:cursorValues(n)
-			if vals then
-				local parts = {}
-				for _,e in ipairs(vals) do parts[#parts + 1] = e.signal.." = "..P.eng(e.value) end
-				lines[#lines + 1] = "Cursor "..n..": x = "..P.eng(x).."   "..table.concat(parts,"   ")
-			end
-		end
-		local a,b = v.plot.cursors[1],v.plot.cursors[2]
-		if a and b then
-			lines[#lines + 1] = "Delta: dx = "..P.eng(b - a)..(b ~= a and ("   1/dx = "..P.eng(1/math.abs(b - a))) or "")
-		end
-		for _,m in ipairs(v.plot:measurements()) do
-			lines[#lines + 1] = m.kind.."("..m.signal..(m.a and (", "..P.eng(m.a)) or "")..") = "..
-				(m.value and P.eng(m.value) or ("? "..tostring(m.error)))
-		end
-		readout:SetValue(table.concat(lines,"\n"))
-	end
-
-	-- the AC values choice: what the traces show, live when the chosen plot or a trace has complex values
-	local function showPart()
-		local shown,sel = v.plot:partShown(),wx.wxNOT_FOUND
-		for i,p in ipairs(PARTS) do if p.part == shown then sel = i - 1 end end
-		part:SetSelection(sel)
-		local res = v.plot.data
-		local pl = res and res.plot and res:plot(plotKind())
-		local complex = pl and pl.complex
-		for _,t in ipairs(v.plot:traces()) do complex = complex or t.complex end
-		part:Enable(complex and true or false)
-	end
-
-	function v.refresh()
-		fresh = false
-		showPart()
-		canvas:Refresh(false)
-		showReadout()
-	end
-
-	function v.reload()		-- new results: the lists again, then the plot
-		fillKinds()
-		v.refresh()
-	end
-
-	local later = wx.wxTimer(canvas)
-	canvas:Connect(wx.wxEVT_TIMER,function() canvas:Refresh(false) end)
-	canvas:Connect(wx.wxEVT_PAINT,function()
-		local dc = wx.wxPaintDC(canvas)
-		local w,h = canvas:GetClientSizeWH()
-		if w > 40 and h > 40 then
-			if not fresh or cw ~= w or ch ~= h then
-				local bmp = wx.wxBitmap(w,h,24)
-				local mdc = wx.wxMemoryDC()
-				mdc:SelectObject(bmp)
-				local ok,err = pcall(v.plot.draw,v.plot,mdc,w,h,theme())
-				mdc:SelectObject(wx.wxNullBitmap)
-				mdc:delete()
-				if not ok then R.report("error","Waveforms: "..tostring(err)) end
-				if ok and err == false then
-					-- a paint in the middle of gnuplot (busy with a plot on the schematic): the last picture
-					-- stays, and the plot is drawn again a bit later
-					later:StartOnce(100)
-				else
-					cache,cw,ch,fresh = bmp,w,h,true
-				end
-			end
-			if cache then dc:DrawBitmap(cache,0,0,false) end
-			if drag then
-				dc:SetPen(wx.wxPen(wx.wxColour(120,120,120),1,wx.wxPENSTYLE_DOT))
-				dc:SetBrush(wx.wxTRANSPARENT_BRUSH)
-				local x1,x2 = math.min(drag.x0,drag.x),math.max(drag.x0,drag.x)
-				dc:DrawRectangle(x1,math.floor(h*(1 - Plot.MARGIN.top)),x2 - x1,
-					math.floor(h*(Plot.MARGIN.top - Plot.MARGIN.bottom)))
-			end
-		end
-		dc:delete()
-	end)
-	canvas:Connect(wx.wxEVT_SIZE,function(e) canvas:Refresh(false) e:Skip() end)
-	canvas:Connect(wx.wxEVT_LEFT_DOWN,function(e)
-		drag = {x0 = e:GetX(),x = e:GetX(),shift = e:ShiftDown()}
-		canvas:CaptureMouse()
-	end)
-	canvas:Connect(wx.wxEVT_MOTION,function(e)
-		if drag and e:LeftIsDown() then
-			drag.x = e:GetX()
-			canvas:Refresh(false)
-		end
-	end)
-	canvas:Connect(wx.wxEVT_LEFT_UP,function(e)
-		if canvas:HasCapture() then canvas:ReleaseMouse() end
-		if not drag then return end
-		local d = drag
-		drag = nil
-		local w,h = canvas:GetClientSizeWH()
-		if math.abs(d.x - d.x0) > 5 then
-			local xa = v.plot:fromPixel(d.x0,0,w,h)
-			local xb = v.plot:fromPixel(d.x,0,w,h)
-			v.plot:zoom(xa,xb)
-		else
-			local x = v.plot:fromPixel(e:GetX(),e:GetY(),w,h)
-			v.plot:setCursor(d.shift and 2 or 1,x)
-			cursorMoved(v,d.shift and 2 or 1,x)
-		end
-		v.refresh()
-	end)
-	canvas:Connect(wx.wxEVT_LEFT_DCLICK,function()
-		v.plot:autoscale()
-		v.refresh()
-	end)
-	canvas:Connect(wx.wxEVT_MOUSEWHEEL,function(e)
-		local w,h = canvas:GetClientSizeWH()
-		local x1,x2 = v.plot:ranges()
-		local xm = v.plot:fromPixel(e:GetX(),0,w,h)
-		local f = e:GetWheelRotation() > 0 and 0.8 or 1.25
-		if v.plot:isXlog() then
-			local l1,l2,lm = math.log(x1,10),math.log(x2,10),math.log(xm,10)
-			v.plot:zoom(10^(lm - (lm - l1)*f),10^(lm + (l2 - lm)*f))
-		else
-			v.plot:zoom(xm - (xm - x1)*f,xm + (x2 - xm)*f)
-		end
-		v.refresh()
-	end)
-
-	kind:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,function() fillSignals() showPart() end)
-	part:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,function()
-		local p = PARTS[part:GetSelection() + 1]
-		if p then v.plot:setPart(p.part) v.refresh() end
-	end)
-	list:Connect(wx.wxEVT_COMMAND_CHECKLISTBOX_TOGGLED,function(e)
-		if filling then return end
-		local i = e:GetInt()
-		local name = v.signals[i+1]
-		if not name then return end
-		if list:IsChecked(i) then
-			v.plot:add(name,{plot = plotKind()})
-		else
-			v.plot:remove(name)
-		end
-		v.refresh()
-	end)
-
-	button("Measure...","Add a measurement of a trace",function()
-		local traces = v.plot:traces()
-		if #traces == 0 then return R.report("warning","Show a signal first") end
-		local names = {}
-		for _,t in ipairs(traces) do names[#names + 1] = t.signal end
-		local si = wx.wxGetSingleChoiceIndex("Signal","Measure",names,frame)
-		if si < 0 then return end
-		local kinds = {"max","min","pp","avg","rms","period","freq","at","cross"}
-		local ki = wx.wxGetSingleChoiceIndex("Measurement (over the x range shown; at and cross ask a value)","Measure",
-			kinds,frame)
-		if ki < 0 then return end
-		local k,a,b = kinds[ki+1]
-		if k == "at" or k == "cross" then
-			a = tonumber(wx.wxGetTextFromUser(k == "at" and "x" or "Level","Measure","",frame))
-			if not a then return end
-			b = k == "cross" and "rise" or nil
-		end
-		v.plot:addMeasure(names[si+1],k,a,b)
-		showReadout()
-	end)
-	button("Fit","Show everything (double click)",function() v.plot:autoscale() v.refresh() end)
-	button("Clear cursors","",function() v.plot.cursors = {} v.refresh() end)
-	button("Add the selected net","The net of the selected wire or label",function()
-		local n = selectedNet()
-		if not n then return R.report("warning","Select a wire or a net label in the schematic") end
-		v.plot:add(n,{plot = plotKind()})
-		fillSignals()
-		v.refresh()
-	end)
-
-	function v.close()
-		if v.frame then
-			local f = v.frame
-			v.frame = nil
-			f:Destroy()
-		end
-		if viewerObj == v then viewerObj = nil end
-	end
-	frame:Connect(wx.wxEVT_CLOSE_WINDOW,function(e)
-		v.frame = nil
-		if viewerObj == v then viewerObj = nil end
-		e:Skip()
-	end)
-	viewerObj = v
-	fillKinds()
-	frame:Show(true)
-	v.refresh()
-	return v
+	Viewer = Viewer or dofile((folder or "plugins/waves").."/viewer.lua"){R = R,Plot = Plot,W = P,
+		Icons = dofile((folder or "plugins/waves").."/icons.lua"),core = {
+		PARTS = PARTS,theme = theme,selectedNet = selectedNet,
+		sources = function() return sources end,last = function() return lastResults end,
+		initStrips = initStrips,setActive = setActive,addStrip = addStrip,removeStrip = removeStrip,group = group,
+		zoomX = zoomX,cursor = cursorAll,scale = scale,
+		opened = function(v) viewerObj = v end,
+		closed = function(v) if viewerObj == v then viewerObj = nil end end,
+	}}
+	return Viewer.open()
 end
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The API
-
-local headless		-- without wx: a viewer that is only its plot (tests and scripts)
 
 -- The last simulation's results (the ngspice plugin's: results:plot(kind):get(signal)), or nil
 function P.results()
 	return lastResults
 end
 
--- The waveform viewer, opened when needed: {plot = <its plot object>, frame =, refresh(), reload(), close()}.
--- Without a window (headless) a viewer that is only its plot
+-- The waveform viewer, opened when needed: {plot = <the strip in use>, strips = {<plot objects>}, active = <n>,
+-- frame =, refresh(), reload(), close(), command(name), picture()}. Without a window (headless) a viewer that is
+-- only its strips
 function P.viewer()
 	if wx and not P.headless then return openViewer() end
 	if not headless then
-		headless = {plot = Plot.new(),refresh = function() end,reload = function() end,
-			close = function() headless = nil end}
-		if lastResults then headless.plot:setData(lastResults) end
+		headless = {refresh = function() end,reload = function() end,close = function() headless = nil end}
+		initStrips(headless)
 	end
 	return headless
 end
@@ -426,18 +279,29 @@ local function viewer() return P.viewer() end
 --   style = "lines" (default), "points" (a dot on each point, no line) or "linespoints",
 --   data = {x = {...}, y = {...}}: a fixed curve, signal its name,
 --   compute = function(get, results) return x, y end: a curve worked out from the results, again after every
---     simulation; get(name) gives a signal's values and the x axis (of opts.plot's plot). y may be complex {re, im}.
--- A curve of one's own replaces the trace of its name. Returns the trace, or nil and why
+--     simulation; get(name) gives a signal's values and the x axis (of opts.plot's plot). y may be complex {re, im},
+--   source = <the name of results open in the viewer (waves.sources())>: the signal of those results (default the
+--     last results).
+-- The trace goes in the strip in use. A curve of one's own replaces the trace of its name. Returns the trace, or nil
+-- and why
 function P.add(signal,opts)
 	local v = viewer()
+	if opts and opts.source ~= nil then
+		local s = findSource(opts.source)
+		if not s then return nil,"No results "..tostring(opts.source).." are open (waves.sources())" end
+		local o = {}
+		for k,val in pairs(opts) do o[k] = val end
+		o.source = s.key
+		opts = o
+	end
 	local t,err = v.plot:add(signal,opts)
 	v.reload()
 	return t,err
 end
 
--- Take a trace (by its signal or name) out of the viewer
+-- Take a trace (by its signal or name) out of the strip in use
 function P.remove(signal) local v = viewer() v.plot:remove(signal) v.reload() end
--- Take every trace and measurement out of the viewer
+-- Take every trace and measurement out of the strip in use
 function P.clear() local v = viewer() v.plot:clear() v.reload() end
 -- What the AC traces show: "db", "phase", "mag", "real" or "imag". Returns true, or nil and why
 function P.part(part)
@@ -446,17 +310,104 @@ function P.part(part)
 	v.refresh()
 	return ok,err
 end
--- Show x from x1 to x2 (and y from y1 to y2 if given) in the viewer
-function P.zoom(...) local v = viewer() v.plot:zoom(...) v.refresh() end
--- Show everything in the viewer (the traces' whole range)
-function P.autoscale() local v = viewer() v.plot:autoscale() v.refresh() end
--- Put cursor n (1 or 2) at x; returns each trace's value there ({{signal =, value =}, ...}) and x
+-- Show x from x1 to x2 (in the strips sharing the x axis of the one in use) and y from y1 to y2 (the strip in use;
+-- not given: y fits what is shown)
+function P.zoom(x1,x2,y1,y2)
+	local v = viewer()
+	zoomX(v,v.plot,x1,x2)
+	v.plot:zoomY(y1,y2)
+	v.refresh()
+end
+-- Show everything in the viewer (the traces' whole range, every strip)
+function P.autoscale()
+	local v = viewer()
+	for _,p in ipairs(v.strips) do p:autoscale() end
+	v.refresh()
+end
+-- Log axes of the strip in use: opts = {xlog = true/false, ylog = true/false} (the keys given; xlog for the strips
+-- sharing its x axis too; xauto = true: log x for an AC plot, linear otherwise)
+function P.scale(opts)
+	local v = viewer()
+	scale(v,v.plot,opts or {})
+	v.refresh()
+end
+-- Put cursor n (1 or 2) at x (in the strips sharing the x axis of the one in use); returns each trace's value
+-- there in the strip in use ({{signal =, value =}, ...}) and x
 function P.cursor(n,x)
 	local v = viewer()
-	v.plot:setCursor(n,x)
+	cursorAll(v,v.plot,n,x)
 	v.refresh()
-	cursorMoved(v,n,x)
 	return v.plot:cursorValues(n)
+end
+
+-- A new strip under the one in use, and it is in use (the traces added go there): its plot object
+function P.addStrip()
+	local v = viewer()
+	local p = addStrip(v)
+	v.reload()
+	return p
+end
+-- Take strip n (default the one in use) away; the last one is only emptied
+function P.removeStrip(n)
+	local v = viewer()
+	removeStrip(v,n)
+	v.reload()
+end
+-- Use strip n (the traces added go there; default the one in use): its plot object
+function P.strip(n)
+	local v = viewer()
+	if n then setActive(v,n) v.reload() end
+	return v.plot
+end
+-- The strips of the viewer: {<plot object>, ...} (top to bottom), and the number of the one in use
+function P.strips()
+	local v = viewer()
+	return v.strips,v.active
+end
+
+-- The results open in the viewer: {{name =, raw =, results =}, ...} (each simulation's, a simulation of the same
+-- raw file replacing its results, and those opened with waves.load)
+function P.sources()
+	local out = {}
+	for _,s in ipairs(sources) do out[#out + 1] = {name = s.name,raw = s.results.raw,results = s.results} end
+	return out
+end
+-- Results open in the viewer, by their name (as the viewer lists them) or raw file: results, or nil
+function P.source(which)
+	local s = findSource(which)
+	return s and s.results
+end
+-- Open the results in a raw file beside the others (the ngspice plugin's load: not the last results, no back
+-- annotation from them; signals by ngspice's names). Returns the name the viewer gives them, or nil and why
+function P.load(file)
+	local NG = R.plugins.get("ngspice")
+	if not NG or not NG.load then return nil,"Opening results needs the ngspice plugin" end
+	local res,err = NG.load(file)
+	if not res then return nil,err end
+	local old = sourceByKey(res.raw)
+	if old and old.results then res.names,res.top = old.results.names,old.results.top end
+	local s = addSource(res)
+	eachViewer(function(v)
+		for _,p in ipairs(v.strips) do p:setSource(s.key,s.results,s.name) end
+		v.reload(s)
+	end)
+	return s.name
+end
+-- Take results out of the viewer (by name or raw file), and the traces of them
+function P.closeSource(which)
+	local s,i = findSource(which)
+	if not s then return nil,"No results "..tostring(which).." are open" end
+	table.remove(sources,i)
+	eachViewer(function(v)
+		for _,p in ipairs(v.strips) do
+			p:setSource(s.key,nil)
+			for k = #p.list,1,-1 do
+				if p.list[k].source == s.key then table.remove(p.list,k) end
+			end
+		end
+		v.reload()
+	end)
+	return true
 end
 
 -- A measurement shown in the viewer's readout, and its value now (or nil and why). kind: max, min, pp, avg, rms
@@ -493,6 +444,7 @@ function P.unload()
 	if Sheet then Sheet.stopSettling() end
 	if R and R.annotators and Annot then R.annotators.unregister(Annot.NAME) end
 	headless = nil
+	sources = {}
 	if R and R.waves == P then R.waves = nil end
 end
 
@@ -535,16 +487,19 @@ function P.init(rigeda,s)
 	R.events.subscribe("itemMenu",Sheet.itemMenu,pluginName)
 	R.events.subscribe("simulationDone",function(_,res)
 		lastResults = res
+		local src = addSource(res)
 		Sheet.updatePictures(R.schematic())
 		Annot.simulationDone()
-		local v = viewerObj or headless
-		if not v and wx and not P.headless and settings.autoOpen ~= false then
-			v = openViewer()
+		if not viewerObj and not headless and wx and not P.headless and settings.autoOpen ~= false then
+			openViewer()
 		end
-		if v then
-			v.plot:setData(res)
-			v.reload()
-		end
+		eachViewer(function(v)
+			for _,p in ipairs(v.strips) do
+				p:setSource(src.key,res,src.name)
+				p:setData(res)
+			end
+			v.reload(src)
+		end)
 	end,pluginName)
 	R.events.subscribe("selectionChanged",function()
 		if settings.followSelection == false or not viewerObj then return end

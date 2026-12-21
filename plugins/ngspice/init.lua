@@ -29,6 +29,8 @@
 --   open(raw[, sch])       the results of an earlier simulation: its raw file, with the names of the design's netlist
 --                          made again (the design should be as it was simulated); sends simulationDone like a
 --                          simulation. sch: the open schematic by default (a block descended into: its top's design)
+--   load(raw)              the results in a raw file, only read: no schematic needed (so no net names of the
+--                          design: signals by ngspice's names, v(out)), and no simulationDone
 --   program()              the ngspice program used, or nil
 --   last                   the last results
 --   commonValues(letter)   the values a device of a kind usually has (by the first letter of its name: m, q, d, r ...)
@@ -280,6 +282,15 @@ local function prepare(sch)
 	os.remove(log)
 	return {sch = sch,deck = deck,raw = raw,log = log,problems = problems,names = names,
 		command = string.format('"%s" -b -r "%s" -o "%s" "%s"',prog,raw,log,deck)}
+end
+
+-- The results in a raw file, only read (no net names of a design, no simulationDone): results, or nil and why
+function P.load(raw)
+	local text = R.files.readFile(raw)
+	if not text or text == "" then return nil,"Cannot read "..tostring(raw) end
+	local ok,plots = pcall(P.readRaw,text)
+	if not ok or type(plots) ~= "table" or #plots == 0 then return nil,"No results in "..tostring(raw) end
+	return setmetatable({raw = raw,problems = {},plots = plots},Results)
 end
 
 function P.open(raw,sch)

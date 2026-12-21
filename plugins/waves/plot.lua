@@ -4,6 +4,9 @@
 --
 --   local plot = Plot.new{title=, xlog=, ylog=}
 --   plot:setData(results)         the results of a simulation (the ngspice plugin's): the traces find their signals
+--   plot:setSource(key, results[, name])   results of their own for the traces added with opts.source = key (the
+--                                 viewer's open results: each its own); nil results take them away. The legend
+--                                 names each trace's results when they are not all the same
 --   plot:add(signal[, opts])      a trace: opts.plot (tran, ac, dc ...; default the last plot), opts.part for complex
 --                                 values (db, mag, phase, real, imag; default the plot's part), opts.color
 --                                 ({r,g,b}), opts.label, opts.style ("lines", the default, "points" or
@@ -11,11 +14,14 @@
 --                                 opts.data = {x = {...}, y = {...}} (fixed), or opts.compute = function(get,
 --                                 results) return x, y end, made again from every new results (get(name) gives a
 --                                 signal's values and the x axis, of opts.plot's plot). y values may be complex
---                                 ({re, im}); adding a name shown already replaces it
+--                                 ({re, im}); adding a name shown already replaces it. opts.source: the
+--                                 trace's results are those of setSource(key) (default the plot's, setData)
 --   plot:setPart(part)            what every trace of complex values shows, and the default of the ones added later
 --                                 (db at the start); plot:partShown()   the part they all show, or nil
---   plot:remove(signal), plot:clear(), plot:traces()
+--   plot:remove(signal[, source]), plot:clear(), plot:traces()
 --   plot:zoom(x1, x2[, y1, y2]), plot:autoscale(), plot:ranges()   (x1, x2, y1, y2 in use)
+--   plot:zoomX(x1, x2), plot:zoomY(y1, y2)   one axis (nil: automatic), the other kept
+--   plot:setScale{xlog =, ylog =}   log axes (xlog nil: log for an AC plot); plot:isXlog(), plot:isYlog()
 --   plot:setCursor(n, x), plot:cursorValues(n)   the cursors (1 and 2) and each trace's value there
 --   plot:valueAt(signal, x)       a trace's value at x (linear between points)
 --   plot:measure(signal, kind[, a, b])   max, min, pp (peak to peak), avg, rms (over the x range shown, or a..b),
@@ -47,7 +53,7 @@ local PALETTE = {{31,111,178},{214,96,45},{31,138,76},{178,58,46},{122,83,170},{
 function M.new(opts)
 	opts = opts or {}
 	return setmetatable({title = opts.title,xlog = opts.xlog,ylog = opts.ylog,list = {},cursors = {},
-		measures = {},data = nil},Plot)
+		measures = {},data = nil,sources = {}},Plot)
 end
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -68,8 +74,17 @@ end
 
 -- Find a trace's values in the data: x and y arrays (numbers), or nil,msg
 -- A curve of one's own (opts.data or opts.compute): its x and y, or nil and why
+-- The results a trace takes its values from: its source's (setSource), else the plot's
+local function resultsOf(self,t)
+	if t.source ~= nil then
+		local s = self.sources[t.source]
+		return s and s.results
+	end
+	return self.data
+end
+
 local function own(self,t)
-	local res = self.data
+	local res = resultsOf(self,t)
 	local x,y
 	if t.data then
 		x,y = t.data.x,t.data.y
@@ -110,7 +125,7 @@ end
 
 local function resolve(self,t)
 	if t.data or t.compute then return own(self,t) end
-	local res = self.data
+	local res = resultsOf(self,t)
 	if not res then return nil,"No results" end
 	local pl = res.plot and res:plot(t.plot) or (res.plots and res.plots[#res.plots])
 	if not pl then return nil,"No "..tostring(t.plot or "").." plot in the results" end
@@ -134,12 +149,30 @@ end
 
 -- Give the plot results (the ngspice plugin's, or any table with plots and plot(kind):get(name)): every trace
 -- finds its signal in them again (a curve of one's own is worked out again)
+local function again(self,t)
+	t.x,t.y,t.error = nil,nil,nil
+	local x,y = resolve(self,t)
+	if x then t.x,t.y = x,y else t.error = y end
+end
+
 function Plot:setData(results)
 	self.data = results
 	for _,t in ipairs(self.list) do
-		t.x,t.y,t.error = nil,nil,nil
-		local x,y = resolve(self,t)
-		if x then t.x,t.y = x,y else t.error = y end
+		if t.source == nil then again(self,t) end
+	end
+	return self
+end
+
+-- Results of their own for the traces added with opts.source = key (name: what the legend calls them); nil results
+-- take them away (their traces wait for them)
+function Plot:setSource(key,results,name)
+	if results == nil then
+		self.sources[key] = nil
+	else
+		self.sources[key] = {results = results,name = name or tostring(key)}
+	end
+	for _,t in ipairs(self.list) do
+		if t.source == key then again(self,t) end
 	end
 	return self
 end
@@ -159,16 +192,17 @@ function Plot:add(signal,opts)
 			color = color or t.color
 			table.remove(self.list,i)
 			break
-		elseif t.signal == signal and t.plot == opts.plot and t.part == opts.part then
+		elseif t.signal == signal and t.plot == opts.plot and t.part == opts.part and t.source == opts.source then
 			return t
 		end
 	end
 	local t = {signal = signal,plot = opts.plot,part = opts.part,label = opts.label,style = opts.style,
-		data = opts.data,compute = opts.compute,color = color or PALETTE[(#self.list % #PALETTE) + 1]}
+		data = opts.data,compute = opts.compute,source = opts.source,
+		color = color or PALETTE[(#self.list % #PALETTE) + 1]}
 	local x,y = resolve(self,t)
 	if x then
 		t.x,t.y = x,y
-	elseif self.data then
+	elseif resultsOf(self,t) then
 		return nil,y		-- not in the results (without results yet it waits for them)
 	else
 		t.error = y
@@ -214,10 +248,11 @@ function Plot:partShown()
 	return shown or self.part or "db"
 end
 
--- Take out the traces of a signal (or a curve's name)
-function Plot:remove(signal)
+-- Take out the traces of a signal (or a curve's name); source given: only those of that source
+function Plot:remove(signal,source)
 	for i = #self.list,1,-1 do
-		if self.list[i].signal == signal then table.remove(self.list,i) end
+		local t = self.list[i]
+		if t.signal == signal and (source == nil or t.source == source) then table.remove(self.list,i) end
 	end
 end
 
@@ -238,28 +273,52 @@ function Plot:isXlog()
 	return self.list[1] ~= nil and self.list[1].kind == "ac"
 end
 
+-- A log y axis
+function Plot:isYlog()
+	return self.ylog and true or false
+end
+
+-- Log axes: opts = {xlog =, ylog =} (the keys given; xauto = true: log x for an AC plot, linear otherwise). A zoom made
+-- on the other scale is taken away
+function Plot:setScale(opts)
+	if opts.xlog ~= nil or opts.xauto then
+		local was = self:isXlog()
+		if opts.xauto then self.xlog = nil else self.xlog = opts.xlog end
+		if was ~= self:isXlog() then self.xr = nil end
+	end
+	if opts.ylog ~= nil then
+		if (opts.ylog and true or false) ~= self:isYlog() then self.yr = nil end
+		self.ylog = opts.ylog and true or false
+	end
+end
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Ranges
 
--- A trace's extents, worked out once: {n =, xa =, xb =, ya =, yb =, mono = <x never goes down>}
-local function infoOf(t)
+-- A trace's extents, worked out once: {n =, xa =, xb =, ya =, yb =, mono = <x never goes down>}; on log axes
+-- (logx, logy) only the values above 0 count
+local function infoOf(t,logx,logy)
 	local xs,ys = t.x,t.y
 	local i = t._info
-	if i and i.n == #xs and i.x == xs and i.y == ys then return i end
+	logx,logy = logx and true or false,logy and true or false
+	if i and i.n == #xs and i.x == xs and i.y == ys and i.logx == logx and i.logy == logy then return i end
 	local xa,xb,ya,yb = math.huge,-math.huge,math.huge,-math.huge
 	local mono,prev = true,-math.huge
 	for k = 1,#xs do
 		local x,y = xs[k],ys[k]
-		if x < xa then xa = x end
-		if x > xb then xb = x end
 		if x < prev then mono = false end
 		prev = x
-		if y == y then
-			if y < ya then ya = y end
-			if y > yb then yb = y end
+		if not logx or x > 0 then
+			if x < xa then xa = x end
+			if x > xb then xb = x end
+			if y == y and (not logy or y > 0) then
+				if y < ya then ya = y end
+				if y > yb then yb = y end
+			end
 		end
 	end
-	i = {n = #xs,x = xs,y = ys,xa = xa,xb = xb,ya = ya <= yb and ya or nil,yb = ya <= yb and yb or nil,mono = mono}
+	i = {n = #xs,x = xs,y = ys,xa = xa <= xb and xa or nil,xb = xa <= xb and xb or nil,ya = ya <= yb and ya or nil,
+		yb = ya <= yb and yb or nil,mono = mono,logx = logx,logy = logy}
 	t._info = i
 	return i
 end
@@ -277,7 +336,9 @@ end
 -- The indices of a trace's points from x1 to x2 (with one point beyond each end): i1, i2
 local function span(t,x1,x2)
 	local n = #t.x
-	if not x1 or not infoOf(t).mono then return 1,n end
+	local i = t._info
+	if not (i and i.x == t.x and i.n == n) then i = infoOf(t) end
+	if not x1 or not i.mono then return 1,n end
 	local i1 = math.max(1,lowerBound(t.x,x1) - 1)
 	local i2 = math.min(n,lowerBound(t.x,x2) + 1)
 	return i1,i2
@@ -286,9 +347,10 @@ end
 -- The x and y extents of the traces (y only over x1..x2 when given)
 local function extents(self,x1,x2)
 	local xa,xb,ya,yb
+	local logx,logy = self:isXlog(),self:isYlog()
 	for _,t in ipairs(self.list) do
-		if t.x and #t.x > 0 then
-			local i = infoOf(t)
+		local i = t.x and #t.x > 0 and infoOf(t,logx,logy)
+		if i and i.xa then
 			xa,xb = math.min(xa or i.xa,i.xa),math.max(xb or i.xb,i.xb)
 			local ta,tb
 			if not x1 or (x1 <= i.xa and x2 >= i.xb) then
@@ -302,7 +364,7 @@ local function extents(self,x1,x2)
 					local i1,i2 = span(t,x1,x2)
 					for k = i1,i2 do
 						local x,y = xs[k],ys[k]
-						if y == y and x >= x1 and x <= x2 then
+						if y == y and x >= x1 and x <= x2 and (not logy or y > 0) then
 							if not ta or y < ta then ta = y end
 							if not tb or y > tb then tb = y end
 						end
@@ -324,6 +386,18 @@ function Plot:zoom(x1,x2,y1,y2)
 	self.yr = y1 and {y1,y2} or nil
 end
 
+-- Show x from x1 to x2 (nil: all of it), the y range kept
+function Plot:zoomX(x1,x2)
+	if x1 and x2 and x1 > x2 then x1,x2 = x2,x1 end
+	self.xr = x1 and x2 and {x1,x2} or nil
+end
+
+-- Show y from y1 to y2 (nil: fit what is shown), the x range kept
+function Plot:zoomY(y1,y2)
+	if y1 and y2 and y1 > y2 then y1,y2 = y2,y1 end
+	self.yr = y1 and y2 and {y1,y2} or nil
+end
+
 -- Show everything: the zoom taken away
 function Plot:autoscale()
 	self.xr,self.yr = nil,nil
@@ -332,11 +406,20 @@ end
 -- The ranges in use: x1, x2, y1, y2 (the zoom, else the data with a margin above and below)
 function Plot:ranges()
 	local xa,xb = extents(self)
-	local x1,x2 = xa or 0,xb or 1
+	local logx,logy = self:isXlog(),self:isYlog()
+	local x1,x2 = xa or (logx and 1 or 0),xb or (logx and 10 or 1)
 	if self.xr then x1,x2 = self.xr[1],self.xr[2] end
-	if x1 == x2 then x1,x2 = x1 - 0.5,x2 + 0.5 end
+	if x1 == x2 then
+		if logx then x1,x2 = x1/2,x2*2 else x1,x2 = x1 - 0.5,x2 + 0.5 end
+	end
 	if self.yr then return x1,x2,self.yr[1],self.yr[2] end
 	local _,_,ya,yb = extents(self,x1,x2)
+	if logy then
+		ya,yb = ya or 1,yb or 10
+		if ya == yb then ya,yb = ya/2,yb*2 end
+		local m = (yb/ya)^0.06
+		return x1,x2,ya/m,yb*m
+	end
 	ya,yb = ya or 0,yb or 1
 	if ya == yb then ya,yb = ya - 0.5,yb + 0.5 end
 	local m = (yb - ya)*0.06
@@ -365,7 +448,7 @@ end
 function Plot:toPixel(x,y,w,h)
 	local x1,x2,y1,y2 = self:ranges()
 	local px = w*MARGIN.left + axis(x,x1,x2,self:isXlog())*w*(MARGIN.right - MARGIN.left)
-	local py = h*(1 - MARGIN.bottom) - axis(y,y1,y2,self.ylog)*h*(MARGIN.top - MARGIN.bottom)
+	local py = h*(1 - MARGIN.bottom) - axis(y,y1,y2,self:isYlog())*h*(MARGIN.top - MARGIN.bottom)
 	return px,py
 end
 
@@ -374,7 +457,7 @@ function Plot:fromPixel(px,py,w,h)
 	local x1,x2,y1,y2 = self:ranges()
 	local fx = (px - w*MARGIN.left)/(w*(MARGIN.right - MARGIN.left))
 	local fy = (h*(1 - MARGIN.bottom) - py)/(h*(MARGIN.top - MARGIN.bottom))
-	return unaxis(fx,x1,x2,self:isXlog()),unaxis(fy,y1,y2,self.ylog)
+	return unaxis(fx,x1,x2,self:isXlog()),unaxis(fy,y1,y2,self:isYlog())
 end
 
 -- true when px,py is in the plot area of a w x h drawing
@@ -649,7 +732,7 @@ function Plot:script(w,h,theme)
 		local tx = ticks(x1,x2,math.max(3,math.floor(w/110)))
 		if tx then cmds[#cmds + 1] = "set xtics "..tx end
 	end
-	if self.ylog then
+	if self:isYlog() then
 		cmds[#cmds + 1] = "set logscale y"
 		cmds[#cmds + 1] = "set format y '%.0s%c'"
 	else
@@ -659,6 +742,13 @@ function Plot:script(w,h,theme)
 	if self.title then cmds[#cmds + 1] = "set title "..quote(self.title).." textcolor rgb "..quote(text) end
 	local blocks,parts = {},{}
 	local cols = math.max(50,math.floor(w*(MARGIN.right - MARGIN.left)))
+	-- traces of more than one results: the legend says whose each is
+	local whose,mixed
+	for _,t in ipairs(self.list) do
+		local k = t.source == nil and "" or t.source
+		if whose ~= nil and whose ~= k then mixed = true end
+		whose = k
+	end
 	for i,t in ipairs(self.list) do
 		if t.x then
 			local rows = {}
@@ -670,7 +760,9 @@ function Plot:script(w,h,theme)
 			blocks[name] = table.concat(rows,"\n")
 			local with = STYLES[t.style] or STYLES.lines
 			parts[#parts + 1] = name.." with "..with.." lc rgb "..quote(hex(t.color)).." title "..
-				quote(t.label or (t.signal..(t.complex and (" ("..(t.part or self.part or "db")..")") or "")))
+				quote(t.label or (t.signal..(t.complex and (" ("..(t.part or self.part or "db")..")") or "")..
+					(mixed and t.source ~= nil and self.sources[t.source] and (" ["..self.sources[t.source].name.."]")
+					or "")))
 		end
 	end
 	if #parts == 0 then

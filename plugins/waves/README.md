@@ -9,12 +9,42 @@ and the back annotation of results on the parts. Everything also works from the 
 1. Tools > Waveforms > Waveform viewer opens it. It opens by itself after the first simulation.
 2. Tick the signals to show and choose the plot (transient, AC ...). Clicking a wire in the schematic adds its net.
 3. Click to put cursor 1, Shift+click for cursor 2: the readout shows each signal's values and the difference.
-4. Drag to zoom into a range; the wheel zooms around the mouse; double click shows all.
-5. **Measure...** adds a measurement: max, min, peak-to-peak, average, rms, period, frequency, the value at a time, a
-   crossing.
+4. Drag to zoom into a range. The wheel zooms x around the mouse, Ctrl+wheel zooms y, and a double click shows
+   everything.
+5. **Measure...** (Signals menu, Ctrl+M) adds a measurement: max, min, peak-to-peak, average, rms, period, frequency,
+   the value at a time, a crossing.
+
+The window has a menu bar and a tool bar, and the plots take all the room under them. The status bar shows the x and
+y under the mouse.
+
+* **Side panel**, on the left (View > Side panel, Ctrl+L, or its tool bar button hides and shows it). From the top:
+  * the results open;
+  * the plot of those results (transient, AC ...);
+  * what AC traces show;
+  * the signals;
+  * the Lua of the signal selected;
+  * the readout of the cursors and the measurements.
+* **Strips:** Strips > Add a strip (Ctrl+N) puts another plot under the one in use. Click a strip to use it: the
+  signals you tick go there, and a bar on its left marks it. Strips of the same kind of plot (all transient, say)
+  share the x axis, so a zoom or a cursor applies to all of them. Each strip has its own y axis. Strips > Remove the
+  strip takes the one in use away.
+* **Results:** every simulation adds its results to the list, and simulating the same schematic again replaces its
+  own. File > Open results... (Ctrl+O) adds the raw files of earlier simulations beside them, without changing the
+  last results or the back annotation. Choose results in the list to see their signals, and tick signals from
+  several results into the same strip to compare them. The legend then names whose each trace is. File > Close these
+  results takes them away, with their traces.
+* **Axes:** View > Axes... (Ctrl+E) sets the x and y ranges of the strip in use and turns log axes on or off. Numbers
+  can be typed as 1.5m, 2u or 10k; leaving them empty fits everything. View > Log x axis and Log y axis switch the
+  scales directly. Zoom in x (Ctrl+]), Zoom out x (Ctrl+[) and Fit (Ctrl+0) are in View and on the tool bar.
+* **Lua of a signal:** select a signal in the list and the panel shows the Lua that gives its values, such as
+  `rigeda.waves.results():plot("tran"):get("v(out)")`, and the line that shows it, such as
+  `rigeda.waves.add("v(out)", {plot = "tran"})`. Right click the list, or use the Signals menu, to copy either line
+  for the Lua terminal.
+* File > Save the picture... (Ctrl+S) writes the strips as a PNG; Copy the picture puts them on the clipboard.
 
 AC results are in dB on a log frequency axis; **AC values** shows their phase, magnitude, real or imaginary part
-instead. Tools > Waveforms > Open simulation results... opens an earlier simulation's raw file.
+instead. Tools > Waveforms > Open simulation results... opens an earlier simulation's raw file as the last results:
+the back annotation then shows them (the schematic that was simulated must be open).
 
 ## Plots on the schematic
 
@@ -58,6 +88,10 @@ waves.cursor(1, 1e-3)
 waves.measure("out", "rms")
 waves.zoom(0, 2e-3)
 waves.part("phase")                       -- AC: db, phase, mag, real or imag
+waves.addStrip()                          -- another strip; the traces added go there
+waves.scale{ylog = true}                  -- log y in the strip in use
+local name = waves.load("sim/old.raw")    -- earlier results beside the last ones
+waves.add("out", {plot = "tran", source = name})
 waves.placePlot{x1 = 0, y1 = 0, x2 = 300, y2 = 200, signals = {"out"}}
 waves.annotate(true)
 waves.annotateAt{kind = "tran", x = 1e-3}
@@ -132,17 +166,20 @@ Made from the comments in the source (the same text `help("waves")` shows in the
 local waves = rigeda.plugins.get("waves")
 ```
 
-* `waves.add(signal, opts)`: Show a trace in the viewer: a signal of the results ("out" is v(out), "i(v1)") or a curve of one's own. opts: plot = "tran", "ac", "dc" ... (default the last plot of the results), part = "db", "phase", "mag", "real" or "imag" (complex values), color = {r, g, b}, label = <the name shown>, style = "lines" (default), "points" (a dot on each point, no line) or "linespoints", data = {x = {...}, y = {...}}: a fixed curve, signal its name, compute = function(get, results) return x, y end: a curve worked out from the results, again after every simulation; get(name) gives a signal's values and the x axis (of opts.plot's plot). y may be complex {re, im}. A curve of one's own replaces the trace of its name. Returns the trace, or nil and why
+* `waves.add(signal, opts)`: Show a trace in the viewer: a signal of the results ("out" is v(out), "i(v1)") or a curve of one's own. opts: plot = "tran", "ac", "dc" ... (default the last plot of the results), part = "db", "phase", "mag", "real" or "imag" (complex values), color = {r, g, b}, label = <the name shown>, style = "lines" (default), "points" (a dot on each point, no line) or "linespoints", data = {x = {...}, y = {...}}: a fixed curve, signal its name, compute = function(get, results) return x, y end: a curve worked out from the results, again after every simulation; get(name) gives a signal's values and the x axis (of opts.plot's plot). y may be complex {re, im}, source = <the name of results open in the viewer (waves.sources())>: the signal of those results (default the last results). The trace goes in the strip in use. A curve of one's own replaces the trace of its name. Returns the trace, or nil and why
+* `waves.addStrip()`: A new strip under the one in use, and it is in use (the traces added go there): its plot object
 * `waves.annotate(on)`: Annotate (on) or not: the waves annotator fills the slots, or they empty
 * `waves.annotateAt(pt)`: Annotate at this point ({kind = "op"} or {kind =, x =}; nil: auto)
 * `waves.annotating()`: Whether the waves annotator is the active one (filling the slots)
 * `waves.annotationPoint()`: The annotation point in use ({kind = "op"} or {kind =, x =}), or nil (reset, or nothing to annotate at)
 * `waves.annotationText(inst, slot)`: The text of a slot of an instance (the annotator's function), or nil
-* `waves.autoscale()`: Show everything in the viewer (the traces' whole range)
-* `waves.clear()`: Take every trace and measurement out of the viewer
-* `waves.cursor(n, x)`: Put cursor n (1 or 2) at x; returns each trace's value there ({{signal =, value =}, ...}) and x
+* `waves.autoscale()`: Show everything in the viewer (the traces' whole range, every strip)
+* `waves.clear()`: Take every trace and measurement out of the strip in use
+* `waves.closeSource(which)`: Take results out of the viewer (by name or raw file), and the traces of them
+* `waves.cursor(n, x)`: Put cursor n (1 or 2) at x (in the strips sharing the x axis of the one in use); returns each trace's value there in the strip in use ({{signal =, value =}, ...}) and x
 * `waves.eng(v)`: An engineering number: 1.5m, 500u, 2.2k
 * `waves.followCursor(on)`: Follow cursor 1 of the waveform viewer (on: true) or not
+* `waves.load(file)`: Open the results in a raw file beside the others (the ngspice plugin's load: not the last results, no back annotation from them; signals by ngspice's names). Returns the name the viewer gives them, or nil and why
 * `waves.measure(signal, kind, a, b, level)`: A measurement shown in the viewer's readout, and its value now (or nil and why). kind: max, min, pp, avg, rms (over the x range shown, or a..b), at (the value at x = a), cross (the first x where it crosses a; b = "rise" or "fall"), period, freq (from its crossings of level, default the average of the second half)
 * `waves.new(opts)`: A plot object of one's own, with the last results: opts = {title =, xlog =, ylog =}. It has the viewer's methods (plot:add, plot:zoom, plot:measure ...: help("waves.Plot.Object")) and draws on any wx DC: plot:draw(dc, w, h, theme)
 * `waves.openResults(file)`: Open the results of an earlier simulation (its raw file; the ngspice plugin's open): they become the last results (simulationDone). The design should be as it was simulated
@@ -151,14 +188,20 @@ local waves = rigeda.plugins.get("waves")
 * `waves.plotSignals(obj, sch)`: The signals a plot shows: its list, or for a probe the net at its point ({} when there is none)
 * `waves.plots(sch)`: The plots of a schematic (default the open one)
 * `waves.probe(x, y, w, h)`: A probe on the wire through x,y of the open schematic: a plot of that net beside the point (w x h, default the probe size). Returns the object, or nil and why
-* `waves.remove(signal)`: Take a trace (by its signal or name) out of the viewer
+* `waves.remove(signal)`: Take a trace (by its signal or name) out of the strip in use
+* `waves.removeStrip(n)`: Take strip n (default the one in use) away; the last one is only emptied
 * `waves.resetAnnotation()`: Empty the slots until the next simulation (or another point)
 * `waves.results()`: The last simulation's results (the ngspice plugin's: results:plot(kind):get(signal)), or nil
+* `waves.scale(opts)`: Log axes of the strip in use: opts = {xlog = true/false, ylog = true/false} (the keys given; xlog for the strips sharing its x axis too; xauto = true: log x for an AC plot, linear otherwise)
 * `waves.setPlot(obj, changes)`: Change a plot's spec (signals, kind, title: the keys given; false removes one). Can be undone
+* `waves.source(which)`: Results open in the viewer, by their name (as the viewer lists them) or raw file: results, or nil
+* `waves.sources()`: The results open in the viewer: {{name =, raw =, results =}, ...} (each simulation's, a simulation of the same raw file replacing its results, and those opened with waves.load)
+* `waves.strip(n)`: Use strip n (the traces added go there; default the one in use): its plot object
+* `waves.strips()`: The strips of the viewer: {<plot object>, ...} (top to bottom), and the number of the one in use
 * `waves.updatePictures(sch)`: Keep the picture of each plot of a schematic (default the open one) from the last results, in the object (so it is saved with the schematic). Returns how many were updated
 * `waves.value(signal, kind, a, b, level)`: A measurement's value (as measure) without adding it to the viewer
-* `waves.viewer()`: The waveform viewer, opened when needed: {plot = <its plot object>, frame =, refresh(), reload(), close()}. Without a window (headless) a viewer that is only its plot
-* `waves.zoom(...)`: Show x from x1 to x2 (and y from y1 to y2 if given) in the viewer
+* `waves.viewer()`: The waveform viewer, opened when needed: {plot = <the strip in use>, strips = {<plot objects>}, active = <n>, frame =, refresh(), reload(), close(), command(name), picture()}. Without a window (headless) a viewer that is only its strips
+* `waves.zoom(x1, x2, y1, y2)`: Show x from x1 to x2 (in the strips sharing the x axis of the one in use) and y from y1 to y2 (the strip in use; not given: y fits what is shown)
 
 ### waves.Plot
 
@@ -182,16 +225,21 @@ The objects it makes (`waves.Plot.new()`) have these methods.
 * `plot:fromPixel(px, py, w, h)`: The data point of a pixel in a w x h drawing
 * `plot:inArea(px, py, w, h)`: true when px,py is in the plot area of a w x h drawing
 * `plot:isXlog()`: A log x axis: as told (xlog), else for an AC plot, from the traces shown now (a transient shown after an AC plot is linear again)
+* `plot:isYlog()`: A log y axis
 * `plot:measure(signal, kind, a, b, level)`: A trace's measurement, or nil and why. kind: max, min, pp (peak to peak), avg, rms (over the x range shown, or a..b), at (the value at x = a), cross (the first x where it crosses a; b = "rise" or "fall"), period and freq (from its crossings of level, default the average of the second half of the range, where a ringing signal has settled)
 * `plot:measurements()`: The measurements with their values: {{signal=, kind=, value=, error=}, ...}
 * `plot:partShown()`: The part the traces of complex values show (without any: the default); nil when they show different ones
 * `plot:ranges()`: The ranges in use: x1, x2, y1, y2 (the zoom, else the data with a margin above and below)
-* `plot:remove(signal)`: Take out the traces of a signal (or a curve's name)
+* `plot:remove(signal, source)`: Take out the traces of a signal (or a curve's name); source given: only those of that source
 * `plot:script(w, h, theme)`: The gnuplot commands of the plot (a list) and its data blocks ({name = text})
 * `plot:setCursor(n, x)`: Put cursor n (1 or 2) at x; nil takes it away
-* `plot:setData(results)`: Give the plot results (the ngspice plugin's, or any table with plots and plot(kind):get(name)): every trace finds its signal in them again (a curve of one's own is worked out again)
+* `plot:setData(results)`: the results of a simulation (the ngspice plugin's): the traces find their signals
 * `plot:setPart(part)`: What the traces of complex values (AC) show: db, mag, phase, real or imag. All of them, as they share the y axis; also the default of the traces added later. Returns true, or nil and why
+* `plot:setScale(opts)`: Log axes: opts = {xlog =, ylog =} (the keys given; xauto = true: log x for an AC plot, linear otherwise). A zoom made on the other scale is taken away
+* `plot:setSource(key, results, name)`: Results of their own for the traces added with opts.source = key (name: what the legend calls them); nil results take them away (their traces wait for them)
 * `plot:toPixel(x, y, w, h)`: The pixel of a data point in a w x h drawing
 * `plot:traces()`: The traces: {{signal =, plot =, kind =, x =, y =, color =, label =, complex =, error =}, ...}
 * `plot:valueAt(signal, x)`: A trace's value at x (linear between its points), or nil
 * `plot:zoom(x1, x2, y1, y2)`: Show x from x1 to x2, and y from y1 to y2 if given (else y fits what is shown)
+* `plot:zoomX(x1, x2)`: Show x from x1 to x2 (nil: all of it), the y range kept
+* `plot:zoomY(y1, y2)`: Show y from y1 to y2 (nil: fit what is shown), the x range kept

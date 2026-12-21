@@ -58,6 +58,7 @@ local ngspice = rigeda.plugins.get("ngspice")
 ```
 
 * `ngspice.commonValues(letter)`: the values a device of a kind usually has (by the first letter of its name: m, q, d, r ...)
+* `ngspice.load(raw)`: The results in a raw file, only read (no net names of a design, no simulationDone): results, or nil and why
 * `ngspice.open(raw[, sch])`: the results of an earlier simulation: its raw file, with the names of the design's netlist made again (the design should be as it was simulated); sends simulationDone like a simulation. sch: the open schematic by default (a block descended into: its top's design)
 * `ngspice.program()`: the ngspice program used, or nil
 * `ngspice.readRaw(text)`: the plots of a raw file's text (ASCII or binary)
