@@ -14,8 +14,9 @@
 --   waves.results()                 the last simulation's results
 --   waves.viewer()                  the viewer (opened when needed): {plot = <the strip in use>, strips =, frame =,
 --                                   refresh(), close(), command(name)}
---   waves.add(signal[, opts]), waves.remove(signal), waves.clear()   the traces of the strip in use (opts as
---                                   plot:add, and source = <the name of results open>)
+--   waves.add(signal[, opts]), waves.remove(signal[, n]), waves.clear([n])   the traces of strip n, default the
+--                                   strip in use (opts as plot:add, and source = <the name of results open>,
+--                                   strip = n)
 --   waves.addStrip(), waves.removeStrip([n]), waves.strip([n]), waves.strips()   the strips
 --   waves.sources(), waves.source(name), waves.load(file), waves.closeSource(name)   the results open in the viewer
 --   waves.part(part)                what the AC traces show: db, phase, mag, real or imag (plot:setPart)
@@ -181,6 +182,17 @@ local function addStrip(v)
 	return p
 end
 
+-- Strip n of a viewer (nil: the one in use), the strips down to n added when there are fewer (the one in use
+-- stays): its plot, or nil and why
+local function stripOf(v,n)
+	if n == nil then return v.plot end
+	if type(n) ~= "number" or n < 1 or n ~= math.floor(n) then
+		return nil,"A strip is a number from 1: "..tostring(n)
+	end
+	while #v.strips < n do v.strips[#v.strips + 1] = newStrip() end
+	return v.strips[n]
+end
+
 local function removeStrip(v,n)
 	n = n or v.active
 	if not v.strips[n] then return end
@@ -282,10 +294,14 @@ local function viewer() return P.viewer() end
 --     simulation; get(name) gives a signal's values and the x axis (of opts.plot's plot). y may be complex {re, im},
 --   source = <the name of results open in the viewer (waves.sources())>: the signal of those results (default the
 --     last results).
--- The trace goes in the strip in use. A curve of one's own replaces the trace of its name. Returns the trace, or nil
+--   strip = <n>: the strip it goes in, 1 the top one (default the strip in use, which stays in use); the strips
+--     down to n are added if there are fewer.
+-- A curve of one's own replaces the trace of its name. Returns the trace, or nil
 -- and why
 function P.add(signal,opts)
 	local v = viewer()
+	local p,perr = stripOf(v,opts and opts.strip)
+	if not p then return nil,perr end
 	if opts and opts.source ~= nil then
 		local s = findSource(opts.source)
 		if not s then return nil,"No results "..tostring(opts.source).." are open (waves.sources())" end
@@ -294,15 +310,29 @@ function P.add(signal,opts)
 		o.source = s.key
 		opts = o
 	end
-	local t,err = v.plot:add(signal,opts)
+	local t,err = p:add(signal,opts)
 	v.reload()
 	return t,err
 end
 
--- Take a trace (by its signal or name) out of the strip in use
-function P.remove(signal) local v = viewer() v.plot:remove(signal) v.reload() end
--- Take every trace and measurement out of the strip in use
-function P.clear() local v = viewer() v.plot:clear() v.reload() end
+-- Take a trace (by its signal or name) out of strip n (default the strip in use)
+function P.remove(signal,n)
+	local v = viewer()
+	local p = n == nil and v.plot or v.strips[n]
+	if not p then return nil,"No strip "..tostring(n) end
+	p:remove(signal)
+	v.reload()
+	return true
+end
+-- Take every trace and measurement out of strip n (default the strip in use)
+function P.clear(n)
+	local v = viewer()
+	local p = n == nil and v.plot or v.strips[n]
+	if not p then return nil,"No strip "..tostring(n) end
+	p:clear()
+	v.reload()
+	return true
+end
 -- What the AC traces show: "db", "phase", "mag", "real" or "imag". Returns true, or nil and why
 function P.part(part)
 	local v = viewer()

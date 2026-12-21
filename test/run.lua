@@ -4029,6 +4029,16 @@ test("waveforms: plot object and API",function()
 	W.removeStrip(1) W.removeStrip(1)
 	strips = W.strips()
 	eq(#strips.."|"..#strips[1].list,"1|0","the last strip is only emptied")
+	-- the strip a trace goes in
+	local tr3 = W.add("s",{plot = "tran",strip = 3})
+	strips,active = W.strips()
+	check(tr3 and #strips == 3 and active == 1 and strips[3].list[1] == tr3 and #strips[1].list == 0,
+		"strip = 3 adds the strips down to 3, the one in use stays")
+	check(W.add("s",{plot = "ac",strip = 2}) and #strips[2].list == 1,"strip = 2")
+	check(not W.add("s",{strip = 0}) and not W.add("s",{strip = 1.5}),"a strip is a whole number from 1")
+	check(W.remove("s",3) and #strips[3].list == 0 and #strips[2].list == 1,"waves.remove(signal, n)")
+	check(W.clear(2) and #strips[2].list == 0 and not W.clear(9),"waves.clear(n)")
+	W.removeStrip(3) W.removeStrip(2)
 	-- results open beside the last ones
 	local raw = os.tmpname()
 	local fh = io.open(raw,"wb")

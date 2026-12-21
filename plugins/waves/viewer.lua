@@ -206,7 +206,8 @@ function V.open()
 			"rigeda.waves.source("..luaString(s.name)..")"
 		local get = whose..":plot("..(pk and luaString(pk) or "")..")"..":get("..luaString(sig)..")"
 		local show = "rigeda.waves.add("..luaString(sig)..", {plot = "..(pk and luaString(pk) or "nil")..
-			(s.results == core.last() and "" or (", source = "..luaString(s.name))).."})"
+			(s.results == core.last() and "" or (", source = "..luaString(s.name)))..
+			(#v.strips > 1 and (", strip = "..v.active) or "").."})"
 		return get,show
 	end
 	local function selectedSignal()

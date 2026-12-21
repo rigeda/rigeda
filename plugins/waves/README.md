@@ -91,7 +91,7 @@ waves.part("phase")                       -- AC: db, phase, mag, real or imag
 waves.addStrip()                          -- another strip; the traces added go there
 waves.scale{ylog = true}                  -- log y in the strip in use
 local name = waves.load("sim/old.raw")    -- earlier results beside the last ones
-waves.add("out", {plot = "tran", source = name})
+waves.add("out", {plot = "tran", source = name, strip = 2})   -- in strip 2
 waves.placePlot{x1 = 0, y1 = 0, x2 = 300, y2 = 200, signals = {"out"}}
 waves.annotate(true)
 waves.annotateAt{kind = "tran", x = 1e-3}
@@ -166,7 +166,7 @@ Made from the comments in the source (the same text `help("waves")` shows in the
 local waves = rigeda.plugins.get("waves")
 ```
 
-* `waves.add(signal, opts)`: Show a trace in the viewer: a signal of the results ("out" is v(out), "i(v1)") or a curve of one's own. opts: plot = "tran", "ac", "dc" ... (default the last plot of the results), part = "db", "phase", "mag", "real" or "imag" (complex values), color = {r, g, b}, label = <the name shown>, style = "lines" (default), "points" (a dot on each point, no line) or "linespoints", data = {x = {...}, y = {...}}: a fixed curve, signal its name, compute = function(get, results) return x, y end: a curve worked out from the results, again after every simulation; get(name) gives a signal's values and the x axis (of opts.plot's plot). y may be complex {re, im}, source = <the name of results open in the viewer (waves.sources())>: the signal of those results (default the last results). The trace goes in the strip in use. A curve of one's own replaces the trace of its name. Returns the trace, or nil and why
+* `waves.add(signal, opts)`: Show a trace in the viewer: a signal of the results ("out" is v(out), "i(v1)") or a curve of one's own. opts: plot = "tran", "ac", "dc" ... (default the last plot of the results), part = "db", "phase", "mag", "real" or "imag" (complex values), color = {r, g, b}, label = <the name shown>, style = "lines" (default), "points" (a dot on each point, no line) or "linespoints", data = {x = {...}, y = {...}}: a fixed curve, signal its name, compute = function(get, results) return x, y end: a curve worked out from the results, again after every simulation; get(name) gives a signal's values and the x axis (of opts.plot's plot). y may be complex {re, im}, source = <the name of results open in the viewer (waves.sources())>: the signal of those results (default the last results). strip = <n>: the strip it goes in, 1 the top one (default the strip in use, which stays in use); the strips down to n are added if there are fewer. A curve of one's own replaces the trace of its name. Returns the trace, or nil and why
 * `waves.addStrip()`: A new strip under the one in use, and it is in use (the traces added go there): its plot object
 * `waves.annotate(on)`: Annotate (on) or not: the waves annotator fills the slots, or they empty
 * `waves.annotateAt(pt)`: Annotate at this point ({kind = "op"} or {kind =, x =}; nil: auto)
@@ -174,7 +174,7 @@ local waves = rigeda.plugins.get("waves")
 * `waves.annotationPoint()`: The annotation point in use ({kind = "op"} or {kind =, x =}), or nil (reset, or nothing to annotate at)
 * `waves.annotationText(inst, slot)`: The text of a slot of an instance (the annotator's function), or nil
 * `waves.autoscale()`: Show everything in the viewer (the traces' whole range, every strip)
-* `waves.clear()`: Take every trace and measurement out of the strip in use
+* `waves.clear(n)`: Take every trace and measurement out of strip n (default the strip in use)
 * `waves.closeSource(which)`: Take results out of the viewer (by name or raw file), and the traces of them
 * `waves.cursor(n, x)`: Put cursor n (1 or 2) at x (in the strips sharing the x axis of the one in use); returns each trace's value there in the strip in use ({{signal =, value =}, ...}) and x
 * `waves.eng(v)`: An engineering number: 1.5m, 500u, 2.2k
@@ -188,7 +188,7 @@ local waves = rigeda.plugins.get("waves")
 * `waves.plotSignals(obj, sch)`: The signals a plot shows: its list, or for a probe the net at its point ({} when there is none)
 * `waves.plots(sch)`: The plots of a schematic (default the open one)
 * `waves.probe(x, y, w, h)`: A probe on the wire through x,y of the open schematic: a plot of that net beside the point (w x h, default the probe size). Returns the object, or nil and why
-* `waves.remove(signal)`: Take a trace (by its signal or name) out of the strip in use
+* `waves.remove(signal, n)`: Take a trace (by its signal or name) out of strip n (default the strip in use)
 * `waves.removeStrip(n)`: Take strip n (default the one in use) away; the last one is only emptied
 * `waves.resetAnnotation()`: Empty the slots until the next simulation (or another point)
 * `waves.results()`: The last simulation's results (the ngspice plugin's: results:plot(kind):get(signal)), or nil
