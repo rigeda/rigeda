@@ -166,7 +166,16 @@ Made from the comments in the source (the same text `help("waves")` shows in the
 local waves = rigeda.plugins.get("waves")
 ```
 
-* `waves.add(signal, opts)`: Show a trace in the viewer: a signal of the results ("out" is v(out), "i(v1)") or a curve of one's own. opts: plot = "tran", "ac", "dc" ... (default the last plot of the results), part = "db", "phase", "mag", "real" or "imag" (complex values), color = {r, g, b}, label = <the name shown>, style = "lines" (default), "points" (a dot on each point, no line) or "linespoints", data = {x = {...}, y = {...}}: a fixed curve, signal its name, compute = function(get, results) return x, y end: a curve worked out from the results, again after every simulation; get(name) gives a signal's values and the x axis (of opts.plot's plot). y may be complex {re, im}, source = <the name of results open in the viewer (waves.sources())>: the signal of those results (default the last results). strip = <n>: the strip it goes in, 1 the top one (default the strip in use, which stays in use); the strips down to n are added if there are fewer. A curve of one's own replaces the trace of its name. Returns the trace, or nil and why
+* `waves.add(signal, opts)`: Show a trace in the viewer: a signal of the results ("out" is v(out), "i(v1)") or a curve of one's own (opts.data or opts.compute, signal its name; it replaces the trace of its name). It goes in the strip in use unless opts.strip says another. Returns the trace, or nil and why. opts, each optional:
+  * `plot`: the plot of the results, "tran", "ac", "dc" ... (default the last one)
+  * `part`: what complex (AC) values show: "db", "phase", "mag", "real" or "imag" (default the viewer's)
+  * `color`: {r, g, b} (default the next of the palette)
+  * `label`: the name the legend shows (default the signal)
+  * `style`: "lines" (the default), "points" (a dot on each point, no line) or "linespoints"
+  * `strip`: the strip it goes in, 1 the top one (default the strip in use, which stays in use); the strips down to it are added if there are fewer
+  * `source`: the name of results open in the viewer (waves.sources()): the signal of those results (default the last results)
+  * `data`: {x = {...}, y = {...}}: a fixed curve of one's own
+  * `compute`: function(get, results) return x, y end: a curve of one's own worked out from the results, again after every simulation; get(name) gives a signal's values and the x axis (of opts.plot's plot); y may be complex, {re, im}
 * `waves.addStrip()`: A new strip under the one in use, and it is in use (the traces added go there): its plot object
 * `waves.annotate(on)`: Annotate (on) or not: the waves annotator fills the slots, or they empty
 * `waves.annotateAt(pt)`: Annotate at this point ({kind = "op"} or {kind =, x =}; nil: auto)
@@ -214,7 +223,15 @@ local waves = rigeda.plugins.get("waves")
 
 The objects it makes (`waves.Plot.new()`) have these methods.
 
-* `plot:add(signal, opts)`: A trace: a signal of the results, or a curve of one's own. opts: plot = "tran", "ac" ... (default the last plot), part = "db", "phase", "mag", "real" or "imag", color = {r, g, b}, label =, style = "lines", "points" or "linespoints"; data = {x = {...}, y = {...}} or compute = function(get, results) return x, y end (get(name): a signal's values and the x axis of opts.plot's plot) for a curve of one's own, signal its name. Returns the trace, or nil and why
+* `plot:add(signal, opts)`: A trace: a signal of the results, or a curve of one's own (opts.data or opts.compute, signal its name; it replaces the trace of its name). Returns the trace, or nil and why. opts, each optional:
+  * `plot`: the plot of the results, "tran", "ac" ... (default the last one)
+  * `part`: what complex values show: "db", "phase", "mag", "real" or "imag" (default the plot's, setPart)
+  * `color`: {r, g, b} (default the next of the palette)
+  * `label`: the name the legend shows (default the signal)
+  * `style`: "lines" (the default), "points" or "linespoints"
+  * `source`: the key of results given with setSource: the signal of those (default the plot's results, setData)
+  * `data`: {x = {...}, y = {...}}: a fixed curve of one's own
+  * `compute`: function(get, results) return x, y end: a curve of one's own, worked out again from every new results (get(name): a signal's values and the x axis of opts.plot's plot)
 * `plot:addMeasure(signal, kind, a, b, level)`: A measurement the hosts show (the viewer's readout), as measure
 * `plot:autoscale()`: Show everything: the zoom taken away
 * `plot:clear()`: Take out every trace and measurement

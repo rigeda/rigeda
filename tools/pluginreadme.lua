@@ -6,6 +6,12 @@
 -- > lua ../tools/pluginreadme.lua check      only tells which are out of date (exit code 1 if any): the tests run it
 -- The section is everything from the line "<!-- API -->" to the end of the README (added at the end when missing):
 -- write by hand above it, never in it.
+-- A comment's lines make one paragraph, but for a list in it: a line starting with "* " (after any spaces) is a
+-- point under the function (the lines after it go on with it), "* key: text" shows the key as code. So the keys of
+-- an opts table are written one per point:
+--   -- Do something. opts:
+--   --   * plot: the plot, "tran" or "ac"
+--   --   * color: {r, g, b}
 -- As a module (the tests): local PR = dofile("../tools/pluginreadme.lua") with ... = "module"; PR.run(R, check)
 
 local MARK = "<!-- API -->"
@@ -38,13 +44,26 @@ local function shown(e,prefix)
 			break
 		end
 	end
-	-- one paragraph: the comment's lines joined
-	local lines = {}
+	-- one paragraph: the comment's lines joined; the lines from "* " on: the points under it
+	local lines,points = {},{}
 	for l in (doc.."\n"):gmatch("(.-)\n") do
 		l = trim(l)
-		if l ~= "" then lines[#lines + 1] = l end
+		local point = l:match("^%* (.*)$")
+		if point then
+			points[#points + 1] = point
+		elseif l ~= "" then
+			if #points > 0 then
+				points[#points] = points[#points].." "..l
+			else
+				lines[#lines + 1] = l
+			end
+		end
 	end
-	return sig,table.concat(lines," ")
+	for k,p in ipairs(points) do
+		local key,rest = p:match("^([%w_]+): (.*)$")
+		if key then points[k] = "`"..key.."`: "..rest end
+	end
+	return sig,table.concat(lines," "),points
 end
 
 -- The API section of a plugin's README: its functions, then each table of functions it gives
@@ -78,18 +97,19 @@ local function section(name,groups)
 		end
 		for _,e in ipairs(g.entries) do
 			if not (key == "" and (e.short == "init" or e.short == "unload")) then
-				local sig,desc = shown(e,prefix)
-				list[#list + 1] = {sig = sig,desc = desc}
+				local sig,desc,points = shown(e,prefix)
+				list[#list + 1] = {sig = sig,desc = desc,points = points}
 			end
 		end
 		-- several functions documented by one header line show once
 		t[#t + 1] = ""
 		local seen = {}
 		for _,x in ipairs(list) do
-			local k = x.sig.."\0"..x.desc
+			local k = x.sig.."\0"..x.desc.."\0"..table.concat(x.points,"\0")
 			if not seen[k] then
 				seen[k] = true
 				t[#t + 1] = "* `"..x.sig.."`"..(x.desc ~= "" and (": "..x.desc) or "")
+				for _,p in ipairs(x.points) do t[#t + 1] = "  * "..p end
 			end
 		end
 	end

@@ -177,11 +177,17 @@ function Plot:setSource(key,results,name)
 	return self
 end
 
--- A trace: a signal of the results, or a curve of one's own. opts: plot = "tran", "ac" ... (default the last
--- plot), part = "db", "phase", "mag", "real" or "imag", color = {r, g, b}, label =, style = "lines",
--- "points" or "linespoints"; data = {x = {...}, y = {...}} or compute = function(get, results) return x, y end
--- (get(name): a signal's values and the x axis of opts.plot's plot) for a curve of one's own, signal its name.
--- Returns the trace, or nil and why
+-- A trace: a signal of the results, or a curve of one's own (opts.data or opts.compute, signal its name; it
+-- replaces the trace of its name). Returns the trace, or nil and why. opts, each optional:
+--   * plot: the plot of the results, "tran", "ac" ... (default the last one)
+--   * part: what complex values show: "db", "phase", "mag", "real" or "imag" (default the plot's, setPart)
+--   * color: {r, g, b} (default the next of the palette)
+--   * label: the name the legend shows (default the signal)
+--   * style: "lines" (the default), "points" or "linespoints"
+--   * source: the key of results given with setSource: the signal of those (default the plot's results, setData)
+--   * data: {x = {...}, y = {...}}: a fixed curve of one's own
+--   * compute: function(get, results) return x, y end: a curve of one's own, worked out again from every new
+--     results (get(name): a signal's values and the x axis of opts.plot's plot)
 function Plot:add(signal,opts)
 	opts = opts or {}
 	local mine = opts.data ~= nil or opts.compute ~= nil
