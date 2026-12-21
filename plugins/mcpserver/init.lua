@@ -889,9 +889,7 @@ local function showWindow()
 	end)
 	for _,c in ipairs(copyB) do
 		c.button:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
-			if wx.wxTheClipboard:Open() then
-				wx.wxTheClipboard:SetData(wx.wxTextDataObject(P.command(c.admin)))
-				wx.wxTheClipboard:Close()
+			if ok and G.copyText and G.copyText(P.command(c.admin)) then
 				R.report("info","Copied the claude mcp add command"..(c.admin and " (with run_lua)" or ""))
 			end
 		end)

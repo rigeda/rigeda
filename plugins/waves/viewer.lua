@@ -217,11 +217,18 @@ function V.open()
 		local get,show = luaOf(selectedSignal())
 		access:SetValue(get and ("y, x = "..get.."\n"..show) or "")
 	end
+	-- the clipboard (wxLua: wx.wxClipboard.Get(); older ones wx.wxTheClipboard)
+	local function clipboard()
+		return wx.wxClipboard and wx.wxClipboard.Get and wx.wxClipboard.Get() or wx.wxTheClipboard
+	end
 	local function copyText(text)
-		if text and wx.wxTheClipboard:Open() then
-			wx.wxTheClipboard:SetData(wx.wxTextDataObject(text))
-			wx.wxTheClipboard:Close()
+		local cb = text and clipboard()
+		if cb and cb:Open() then
+			cb:SetData(wx.wxTextDataObject(text))
+			cb:Close()
 			status:SetStatusText("Copied: "..text,0)
+		else
+			R.report("warning","Waveforms: the clipboard could not be opened")
 		end
 	end
 
@@ -505,10 +512,13 @@ function V.open()
 	commands.copyPicture = function()
 		local bmp = v.picture()
 		if not bmp then return R.report("warning","The plot is being drawn: try again") end
-		if wx.wxTheClipboard:Open() then
-			wx.wxTheClipboard:SetData(wx.wxBitmapDataObject(bmp))
-			wx.wxTheClipboard:Close()
+		local cb = clipboard()
+		if cb and cb:Open() then
+			cb:SetData(wx.wxBitmapDataObject(bmp))
+			cb:Close()
 			status:SetStatusText("The picture is on the clipboard",0)
+		else
+			R.report("warning","Waveforms: the clipboard could not be opened")
 		end
 	end
 	commands.close = function() frame:Close() end
@@ -745,7 +755,7 @@ function V.open()
 	tool("measure","measure","Measure a trace (Ctrl+M)")
 	tool("clearCursors","cursor_clear","Clear the cursors")
 	tool("addNet","wire","Add the net selected in the schematic")
-	tool("copyValues","term","Copy the Lua of the values of the signal selected")
+	tool("copyValues","lua","Copy the Lua of the values of the signal selected")
 	tb:Realize()
 
 	syncChecks = function()

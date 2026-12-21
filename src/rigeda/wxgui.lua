@@ -12,6 +12,7 @@
 --   wxgui.askSave()     ask to save the open document when it changed; false if the user cancelled
 --   wxgui.result(ok, msg)   report an error in a message box; returns ok
 --   wxgui.image(name)   a 16 pixel wxBitmap: a file of src/rigeda/images (without .png) or a wxArtProvider id
+--   wxgui.copyText(text)   put text on the clipboard: true if it went there
 --   wxgui.appIcons()    the application icon (images/appicon<N>.png, drawn by tools/appicon.lua) as a wxIconBundle
 --   wxgui.setAppIcon(window)   gives a frame or dialog the application icon
 --   wxgui.zoomIn(), zoomOut(), zoomReset(), zoomFit(), fitView(cnvobj), showTerminal(), showSidePanel(on)
@@ -397,6 +398,15 @@ local function shownLog()
 	return R.log.entries(logFilter())
 end
 
+-- Put text on the clipboard: true if it went there (wxLua has wx.wxClipboard.Get(); older ones wx.wxTheClipboard)
+function copyText(text)
+	local cb = wx.wxClipboard and wx.wxClipboard.Get and wx.wxClipboard.Get() or wx.wxTheClipboard
+	if not cb or not cb:Open() then return false end
+	local ok = cb:SetData(wx.wxTextDataObject(tostring(text)))
+	cb:Close()
+	return ok and true or false
+end
+
 local function copyLog()
 	local text = logView.text:GetStringSelection()
 	if text == "" then
@@ -404,10 +414,7 @@ local function copyLog()
 		for _,e in ipairs(shownLog()) do lines[#lines + 1] = R.log.format(e) end
 		text = table.concat(lines,"\n")
 	end
-	if wx.wxTheClipboard:Open() then
-		wx.wxTheClipboard:SetData(wx.wxTextDataObject(text))
-		wx.wxTheClipboard:Close()
-	end
+	copyText(text)
 end
 
 local function saveLog()
