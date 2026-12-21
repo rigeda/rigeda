@@ -909,8 +909,13 @@ local function paintRuler(win,horizontal)
 end
 
 -- Repaint the rulers when the view, the origin, the unit or the mouse changed
+-- The rulers are shown: their row's own flag (rulerTop, inside the row, keeps its own as shown when the row hides)
+local function rulersShown()
+	return rulerRow ~= nil and rulerRow:IsShown()
+end
+
 local function updateRulers(force)
-	if not rulerTop or not rulerTop:IsShown() then return end
+	if not rulersShown() then return end
 	local vp = cnvobj.viewPort
 	local mx,my = cnvobj:getMouseOnCanvas()
 	local cw,ch = canvasSize()
@@ -925,8 +930,9 @@ end
 
 function showRulers(on)
 	if on == nil then
-		on = not rulerTop:IsShown()
+		on = not rulersShown()
 	end
+	on = on and true or false
 	R.config.rulers = R.config.rulers or {}
 	R.config.rulers.visible = on
 	rulerRow:Show(on)
@@ -1718,7 +1724,7 @@ local function buildMenus()
 	item(junction,"&None",function() setJunctions("ELLIPSE",0) end,
 		{radio = true,checked = function() local _,sz = jn() return sz <= 0 end})
 	local rulers = sub(view,"&Rulers")
-	item(rulers,"&Show",function() showRulers() end,{checked = function() return rulerTop and rulerTop:IsShown() end})
+	item(rulers,"&Show",function() showRulers() end,{checked = function() return rulersShown() end})
 	sep(rulers)
 	item(rulers,"Unit: &mm",function() setRulerUnit("mm") end,{radio = true,checked = function() return rulerUnit() == 1 end})
 	item(rulers,"Unit: &inch",function() setRulerUnit("inch") end,{radio = true,checked = function() return rulerUnit() ~= 1 end})
