@@ -263,9 +263,16 @@ function V.open()
 		local mdc = wx.wxMemoryDC()
 		mdc:SelectObject(bmp)
 		local ok,err = pcall(v.strips[i].draw,v.strips[i],mdc,w,h,core.theme())
+		if not ok then
+			-- the strip says why it is not drawn
+			R.report("error","Waveforms: strip "..i..": "..tostring(err))
+			mdc:SetBackground(wx.wxBrush(wx.wxColour(255,255,255),wx.wxBRUSHSTYLE_SOLID))
+			mdc:Clear()
+			mdc:SetTextForeground(wx.wxColour(180,0,0))
+			mdc:DrawText("Strip "..i.." could not be drawn: "..tostring(err),8,8)
+		end
 		mdc:SelectObject(wx.wxNullBitmap)
 		mdc:delete()
-		if not ok then R.report("error","Waveforms: "..tostring(err)) end
 		if ok and err == false then return nil end
 		return bmp
 	end

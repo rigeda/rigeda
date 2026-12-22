@@ -314,6 +314,7 @@ function P.add(signal,opts)
 		opts = o
 	end
 	local t,err = p:add(signal,opts)
+	if not t then R.report("warning","waves.add "..tostring(signal)..": "..tostring(err)) end
 	v.reload()
 	return t,err
 end

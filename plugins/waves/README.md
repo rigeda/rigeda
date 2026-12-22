@@ -230,7 +230,7 @@ The objects it makes (`waves.Plot.new()`) have these methods.
   * `label`: the name the legend shows (default the signal)
   * `style`: "lines" (the default), "points" or "linespoints"
   * `source`: the key of results given with setSource: the signal of those (default the plot's results, setData)
-  * `data`: {x = {...}, y = {...}}: a fixed curve of one's own
+  * `data`: {x = {...}, y = {...}}: a fixed curve of one's own (the points as they are now: changing the tables afterwards changes nothing)
   * `compute`: function(get, results) return x, y end: a curve of one's own, worked out again from every new results (get(name): a signal's values and the x axis of opts.plot's plot)
 * `plot:addMeasure(signal, kind, a, b, level)`: A measurement the hosts show (the viewer's readout), as measure
 * `plot:autoscale()`: Show everything: the zoom taken away

@@ -3964,6 +3964,14 @@ test("waveforms: plot object and API",function()
 	check(not bad and tostring(why):find("nosuch",1,true),"a curve that fails is not added: "..tostring(why))
 	local bad2,why2 = o:add("bad2",{data = {x = {1,2},y = {1}}})
 	check(not bad2 and tostring(why2):find("same length",1,true),"x and y of different lengths are refused")
+	-- the points as they were given: the tables changed afterwards (an x reused for the next curve) change nothing
+	local xs,ys = {0,1,2},{3,4,5}
+	local kept = o:add("kept",{data = {x = xs,y = ys}})
+	for k = 4,6 do xs[k] = k end
+	check(kept and #kept.x == 3 and #kept.y == 3,"a fixed curve keeps its points when its tables grow")
+	o:setData(results)
+	check(#kept.x == 3 and o:ranges(),"and is still drawn after new results")
+	o:remove("kept")
 	local color = line.color
 	local line2 = o:add("line",{data = {x = {0,1},y = {5,5}}})
 	local count = 0

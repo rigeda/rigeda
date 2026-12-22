@@ -106,7 +106,8 @@ local function own(self,t)
 		t.kind = pl and pl.kind
 	end
 	if type(x) ~= "table" or type(y) ~= "table" or #x == 0 or #x ~= #y then
-		return nil,t.signal..": x and y should be arrays of the same length"
+		return nil,t.signal..": x and y should be arrays of the same length (x has "..
+			(type(x) == "table" and #x or "none")..", y "..(type(y) == "table" and #y or "none")..")"
 	end
 	if type(x[1]) == "table" then
 		local xs = {}
@@ -185,7 +186,8 @@ end
 --   * label: the name the legend shows (default the signal)
 --   * style: "lines" (the default), "points" or "linespoints"
 --   * source: the key of results given with setSource: the signal of those (default the plot's results, setData)
---   * data: {x = {...}, y = {...}}: a fixed curve of one's own
+--   * data: {x = {...}, y = {...}}: a fixed curve of one's own (the points as they are now: changing the
+--     tables afterwards changes nothing)
 --   * compute: function(get, results) return x, y end: a curve of one's own, worked out again from every new
 --     results (get(name): a signal's values and the x axis of opts.plot's plot)
 function Plot:add(signal,opts)
@@ -202,8 +204,12 @@ function Plot:add(signal,opts)
 			return t
 		end
 	end
+	local data = opts.data
+	if type(data) == "table" and type(data.x) == "table" and type(data.y) == "table" then
+		data = {x = table.move(data.x,1,#data.x,1,{}),y = table.move(data.y,1,#data.y,1,{})}
+	end
 	local t = {signal = signal,plot = opts.plot,part = opts.part,label = opts.label,style = opts.style,
-		data = opts.data,compute = opts.compute,source = opts.source,
+		data = data,compute = opts.compute,source = opts.source,
 		color = color or PALETTE[(#self.list % #PALETTE) + 1]}
 	local x,y = resolve(self,t)
 	if x then
