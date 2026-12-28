@@ -29,6 +29,8 @@ local M = {}
 package.loaded[...] = M
 _ENV = M
 
+-- The function a menu.lua file returns: function(inst, items, rigeda) that changes the right click menu of an
+-- instance. nil when there is no such file, or it does not load (reported) or returns no function
 function menuFunction(file)
 	local R = require("rigeda")
 	if not R.files.isFile(file) then return end
@@ -45,6 +47,12 @@ function menuFunction(file)
 	return type(f) == "function" and f or nil
 end
 
+-- A table for library.lua to return (return kit.standard(lib, {name =, description =, version =, pinTypes =, ...})):
+-- the fields of spec, and answers that read the component.lua fields description, prefix ("U" without),
+-- pins and properties (see above): description(comp), prefix(comp), pins(comp), propertyDefs(comp),
+-- netlist(comp, mode) (the component's netlist.<mode>.lua), and the events placed (the default property values,
+-- the reference <prefix>?, not for a pasted instance) and contextMenu (menu.lua of the library folder, then of the
+-- component folder). A library can change or add to what it gives
 function standard(lib,spec)
 	local R = require("rigeda")
 	local L = {}

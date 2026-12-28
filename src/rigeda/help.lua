@@ -23,6 +23,8 @@ local io = io
 local debug = debug
 local getmetatable = getmetatable
 local package = package
+local pcall = pcall
+local _G = _G
 
 local M = {}
 package.loaded[...] = M
@@ -194,6 +196,7 @@ local function sourceOf(t)
 	return best
 end
 
+local WINDOW = {wxgui = true,splash = true}	-- the modules of the window: they need wx
 local CLASSES = {"Project","Library","Component","Representation","Schematic","Instance","Port","Net"}
 
 function catalog()
@@ -230,6 +233,15 @@ function catalog()
 		return g
 	end
 	group("rigeda","rigeda: the core API","core",R,".",false,sourceOf(R))
+	-- the modules of src/rigeda not loaded yet (rigeda.libkit is loaded by the code of a library that uses it) are
+	-- loaded here, so that they are listed; the window's (wxgui, splash) only when wx is there
+	local here = R.files.dir((debug.getinfo(1,"S").source:gsub("^@","")))
+	for _,f in ipairs(R.files.list(here,"file")) do
+		local n = f:match("^([%w_]+)%.lua$")
+		if n and package.loaded["rigeda."..n] == nil and (_G.wx or not WINDOW[n]) then
+			if not pcall(require,"rigeda."..n) then package.loaded["rigeda."..n] = nil end
+		end
+	end
 	-- the core's modules: rigeda.<name> and the other modules of src/rigeda
 	local mods = {}
 	for name,m in pairs(package.loaded) do
