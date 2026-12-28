@@ -1570,6 +1570,7 @@ local function buildWindow()
 	sizer:Add(srow,0,wx.wxEXPAND)
 	sizer:Add(split,1,wx.wxEXPAND)
 	panel:SetSizer(sizer)
+	panel:Layout()		-- the menu bar sized the panel before it had its sizer: lay it out now (else blank until a resize)
 
 	local function guarded(f,...)
 		local ok,err = xpcall(f,debug.traceback,...)
