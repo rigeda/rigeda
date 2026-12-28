@@ -1,15 +1,24 @@
 # rigeda
 
 A cross-platform, fully customizable schematic editor in Lua, on [lua-gl](https://github.com/rigeda/lua-gl) and
-wxLua: a small core with everything else in plugins. The design is in [doc/Plan.md](doc/Plan.md). The website, with the
-documentation and the downloads: [rigeda.org](https://rigeda.org).
+wxLua: a small core with everything else in plugins ([How rigeda is built](#how-rigeda-is-built)). The design is
+in [doc/Plan.md](doc/Plan.md). The website, with the documentation and the downloads: [rigeda.org](https://rigeda.org).
 
 ## Contents
+
+The core:
 
 * [Run rigeda](#run-rigeda)
   * [The configuration](#the-configuration)
 * [Dependencies](#dependencies)
-* [Components, symbols and schematics](#components-symbols-and-schematics)
+* [How rigeda is built](#how-rigeda-is-built)
+* [Libraries and components](#libraries-and-components)
+  * [Libraries](#libraries)
+  * [The standard library code: rigeda.libkit](#the-standard-library-code-rigedalibkit)
+  * [Projects](#projects)
+  * [Components](#components)
+  * [Parts, ports and nets](#parts-ports-and-nets)
+  * [The libraries rigeda ships](#the-libraries-rigeda-ships)
 * [Make a project](#make-a-project)
 * [Tutorials](#tutorials)
 * [Draw a schematic](#draw-a-schematic)
@@ -25,23 +34,28 @@ documentation and the downloads: [rigeda.org](https://rigeda.org).
 * [Make a block (a component with a schematic and a symbol)](#make-a-block-a-component-with-a-schematic-and-a-symbol)
 * [Keep files with a component](#keep-files-with-a-component)
 * [Edit a library](#edit-a-library)
+* [The log](#the-log)
+* [Plugins](#plugins)
+  * [Add, change or reload a plugin](#add-change-or-reload-a-plugin)
+  * [The plugins](#the-plugins)
+  * [Their menus](#their-menus)
+  * [Long work in a plugin](#long-work-in-a-plugin)
+* [Preferences](#preferences)
+* [Keys and mouse](#keys-and-mouse)
+* [Use the API (Lua terminal or plugins)](#use-the-api-lua-terminal-or-plugins)
+
+Features of the plugins rigeda ships:
+
 * [Simulate](#simulate)
   * [ngspice](#ngspice)
   * [Look at the waveforms](#look-at-the-waveforms)
   * [Plots on the schematic](#plots-on-the-schematic)
   * [Back annotation](#back-annotation)
   * [Switched capacitor circuits](#switched-capacitor-circuits)
-* [The log](#the-log)
 * [Control rigeda from Claude Code (MCP)](#control-rigeda-from-claude-code-mcp)
-* [Plugins](#plugins)
-  * [Add, change or reload a plugin](#add-change-or-reload-a-plugin)
-  * [The plugins](#the-plugins)
-  * [Their menus](#their-menus)
-  * [Long work in a plugin](#long-work-in-a-plugin)
-* [Libraries](#libraries)
-* [Preferences](#preferences)
-* [Keys and mouse](#keys-and-mouse)
-* [Use the API (Lua terminal or plugins)](#use-the-api-lua-terminal-or-plugins)
+
+Tests, packages and the source:
+
 * [Tests](#tests)
   * [Where they are](#where-they-are)
   * [Run them](#run-them)
@@ -125,18 +139,174 @@ The tests also use `tools/symbols.lua` (in this repository).
 * **Linux:** Docker. It downloads and builds Lua, wxWidgets, wxLua, lfs, Lanes and LuaSocket; the module
   repositories and luagnuplot come from the folders beside rigeda. The versions: [Linux package](#linux-package).
 
-## Components, symbols and schematics
+## How rigeda is built
 
-A **component** is a folder. Everything in it describes the same component:
+rigeda is a small core and plugins. The core is the editor: it knows projects, libraries, components, the parts
+placed from them, wires and nets, and it draws and edits them. It does not know what a resistor is, how to write a
+netlist or run a simulator, and it has no window for projects or libraries: libraries and plugins add all of that.
 
-* `component.lua`: its description, reference prefix, properties, pins, and which file is placed (Component
-  settings in the project manager edits it);
-* **drawings** (`.dia`), such as its symbol: shapes, texts and pins;
-* **schematics** (`.sch`): what it contains, with placed components, wires and net names;
-* any other files: a datasheet PDF, a SPICE model, a simulation spreadsheet, a Verilog model ...
+```
+plugins     the project manager, the Properties page, the netlister, ngspice,
+            the waveform viewer, the MCP server, switchcap ...
+            (each in its own folder; the configuration says which ones load)
+libraries   folders of components; each library's code (library.lua) says
+            what its components mean
+--------------------------------------------------------------------------------
+core API    projects, libraries, components, representations, parts (instances),
+            ports, wires, nets, undo, selection, files, configuration, plugin
+            loading, events, background jobs, the window's extension points
+core GUI    the main window: canvas, menus, bars, status bar, log panel, Lua terminal
+lua-gl      the drawing engine: shapes, ports, connectors, routing, zoom, print
+            (wx or headless)
+```
 
-Any drawing or schematic of a component can be placed; the one in Component settings > "Placed as" is placed by
-default. A placed file's pins are its ports: a symbol's pins, or a schematic's own ports.
+**What the core does:**
+
+* reads and writes projects, libraries, components and schematics (folders and files: see
+  [Libraries and components](#libraries-and-components));
+* places parts, draws wires, works out the nets and their names, buses and arrays; undo, copy and paste, printing;
+* asks a component's library what the component means, and tells the library what happens to its parts;
+* loads the plugins the configuration lists, and gives them its API, its events and places in the window (menus,
+  bar buttons, side panels);
+* runs long work in the background (`rigeda.jobs`) and keeps the log.
+
+**What it leaves to libraries and plugins:**
+
+| Feature | Who gives it |
+|---|---|
+| What a component is: its description, reference prefix, pins, properties | its library's code (`library.lua`; most libraries use the standard one, `rigeda.libkit`) |
+| The Project manager window: projects, libraries, components, placing, numbering the references, the hierarchy | the projectmanager plugin |
+| The Properties page | the properties plugin |
+| Netlists | the netlister plugin, from the libraries' netlist guidance |
+| Simulation | the ngspice plugin (switched capacitor circuits: the switchcap plugin) |
+| The waveform viewer, plots on the schematic, simulation values on the parts | the waves plugin |
+| Control from an AI (Claude Code) | the mcpserver plugin |
+
+rigeda ships these plugins and its configuration loads them, but the core needs none of them. Without the project
+manager, a project is opened with `rigeda.openProject` in the Lua terminal (or given on the command line); without the
+netlister there are no netlists.
+
+**How the pieces meet:**
+
+* Plugins use only the core API, the same one the Lua terminal and the tests use, and hear about changes through
+  events (`projectOpened`, `placed`, `simulationDone` ...).
+* A plugin can add functions to the core's classes; the next plugin uses them as if they were the core's.
+* What a component means stays in its library: a plugin finds out by asking the core (`comp:description()`,
+  `inst:pins()`), and the core asks the library.
+
+The sections from [Run rigeda](#run-rigeda) to [Use the API](#use-the-api-lua-terminal-or-plugins) and
+[Plugins](#plugins) are about the core; where a step needs the project manager, it says so.
+[Simulate](#simulate) and [Control rigeda from Claude Code](#control-rigeda-from-claude-code-mcp) are about plugins.
+The design and its decisions are in [doc/Plan.md](doc/Plan.md).
+
+## Libraries and components
+
+The core works with five things, each inside the one before: **libraries**, **projects** (a project is a library),
+**components** (folders in a library), their **representations** (the drawings and schematics in a component's
+folder), and the **parts** placed from them. This section goes through them in that order.
+
+### Libraries
+
+A **library** is a folder of components, with its code, `library.lua` (optional):
+
+```
+mylib/
+  library.lua          the library's code: what its components mean
+  R/                   a component: a folder (see Components)
+  C/
+```
+
+To the core a component is files: drawings it can place, schematics it can open, ports to connect. What a component
+is (its description, its reference prefix, which port is which pin, what properties it has) the core does not know.
+It asks the component's library. `library.lua` returns a table, and the core's questions are functions in it (all
+optional):
+
+| The core asks | The library answers | Used for |
+|---|---|---|
+| `description(comp)` | a text | the project manager, the Properties page |
+| `prefix(comp)` | `"R"` | a placed part's reference, `R?` |
+| `pins(comp)` | `{{number =, name =, type =, port =}, ...}`: the pins and which port of the drawing each one is | pin numbers and types, the netlist |
+| `propertyDefs(comp)` | `{{name =, default =, visible =, format =, description =}, ...}` | the properties of its parts and their default values |
+| `pinTypes` | the pin types the library uses | the choices for a pin's type |
+| `netlist(comp, mode)` | the netlist guidance for a netlister mode (`"ngspice"`) | the netlister plugin |
+
+The core also gives the library the events of its parts, in `events = {placed = ..., contextMenu = ...,
+netsComputed = ...}`: the basic library names the net of a GND pin `0` when the nets are worked out.
+
+Everything that wants these answers asks the core (`comp:description()`, `comp:pins()`, `inst:pins()` ...), and the
+core asks the library. So a library may keep its information anywhere and mean anything by it, and no plugin reads a
+component's files to find out.
+
+A library without code still works: its parts are placed and connected, but they get no reference prefix, no default
+property values and no pins.
+
+`library.lua` is code, so rigeda asks before running it the first time (libraries in the rigeda folder are trusted).
+Your answer is kept in the user file; a library you do not trust works as one without code. All other files
+(`component.lua`, `project.lua`, schematics) are read as data only.
+
+### The standard library code: rigeda.libkit
+
+Most libraries keep their answers in each component's `component.lua`. `rigeda.libkit` is the code that reads them
+from there, so a library's `library.lua` is a few lines:
+
+```lua
+-- libs/basic/library.lua (shortened)
+local lib = ...                    -- library.lua gets the library (and rigeda)
+local kit = require("rigeda.libkit")
+local L = kit.standard(lib, {name = "basic", version = "0.2",
+	pinTypes = {"passive", "input", ...}})
+-- the library's own addition: the net of a GND pin is the net 0
+function L.events.netsComputed(_, nets)
+	...
+end
+return L
+```
+
+`kit.standard` answers `description`, `prefix`, `pins` and `propertyDefs` from `component.lua` (see
+[Components](#components)) and `netlist` from the component's `netlist.<mode>.lua`. It gives a placed part its default
+property values and the reference `<prefix>?`, and the right click items of `menu.lua` files (in the library's folder,
+then in the component's). A library changes or adds to the table before returning it. A new project's `library.lua`
+uses it, and so do the basic and sheets libraries. The project manager's Component settings edits the fields it reads.
+
+### Projects
+
+A **project** is a folder with a `project.lua`. The folder is itself a library, named after the project, with its own
+`library.lua`: its components are the project's schematics and blocks. `project.lua` lists the other libraries the
+project uses, each with how it is kept:
+
+* **linked** (its components are read from the library's folder) or **embedded** (copied into the project);
+* its path **relative** or **absolute**.
+
+The application's libraries (the configuration's: basic and sheets, and the ones you add) are offered in every
+project; placing a part from one adds it to the project. A library folder without a `project.lua` opens as a project
+too, to edit the library.
+
+### Components
+
+A **component** is a folder in a library; its name is the component's name. Everything in it describes the same
+component:
+
+* `component.lua`: data. The core reads only `default` (the file placed) and `representations` (optional: names for
+  the files); the rest is for the library's code (with `rigeda.libkit`: description, prefix, pins, properties);
+* **drawings** (`.dia`), such as its symbol: shapes, texts and ports;
+* **schematics** (`.sch`): parts placed from components, wires and net names;
+* any other files: a datasheet PDF, a SPICE model, netlist guidance (`netlist.ngspice.lua`), a spreadsheet ...
+
+```lua
+-- R/component.lua: default for the core; the standard fields for rigeda.libkit
+return {
+	default = "symbol",
+	description = "Resistor",
+	prefix = "R",
+	pins = {{number = "1", name = "A", type = "passive", port = "P1"},
+		{number = "2", name = "B", type = "passive", port = "P2"}},
+	properties = {{name = "VALUE", default = "1k", visible = true, description = "Resistance"}},
+}
+```
+
+The drawings and schematics are its **representations**: any of them can be placed or opened, and `default` is the one
+placed. A placed file's ports are what connects: a symbol's pins, or a schematic's own ports. A port `D[7:0]` is one
+pin outside and the signals D7 ... D0 inside.
 
 What the folder holds decides what a placed component is:
 
@@ -146,15 +316,37 @@ What the folder holds decides what a placed component is:
 | a schematic (placed as itself, or through a symbol) | a **block** (hierarchy): right click it > Descend opens the schematic; the netlist makes it a `.subckt` | an amplifier stage used twice |
 | a schematic you open, not place | a **top level schematic** | the whole circuit |
 
-**How the netlister decides** (its setting `traversal`, per netlist mode, default `(placed)`, `schematic.sch`,
-`*.sch`): it goes through those files of the component's folder in order. The first one the component's netlist
-guidance covers gives the part's line; else the first schematic makes it a block. If nothing resolves, it reports it.
+A schematic is always a representation of a component, so each schematic of a project has its own component folder
+in the project.
 
-**Libraries** are folders of components plus the library's code (`library.lua`), which says what its components
-mean (see [Libraries](#libraries)). A **project** is a folder with its own library (its schematics and blocks) and the
-list of libraries it uses.
+### Parts, ports and nets
+
+Placing a representation makes a **part** (an instance): its reference, its property values, its position and
+rotation, and a port for each port of the drawing. Its pins come from the library (`inst:pins()`: number, name, type
+and the port). Wires join ports; the core works out the **nets** (the ports that wires and junctions join) and their
+names, from net labels or else automatic ones. What a pin or a net means electrically (whether a connection makes
+sense) is for plugins: the core does not check it.
+
+### The libraries rigeda ships
+
+* **libs/basic**: R, C, L, D, V, I, E, F, G, H, GND (its net is the ground net `0`), NPN, PNP, NMOS, PMOS (4 pins),
+  NMOS3, PMOS3 (bulk on the source) and SPICE (a directive line such as `.tran 1u 1m` or `.include models.lib`), all
+  with ngspice netlist lines. D, NPN, PNP, NMOS and PMOS come with a default model; for real models set MODEL and add
+  an `.include` with a SPICE part. Made by `tools/makebasic.lua`.
+* **libs/sheets**: drawing sheets with zones and a title block, SheetA (ANSI A, 11 x 8.5 in) and SheetB (ANSI B,
+  17 x 11 in). Its code fills in the names and dates, puts the ruler origin on the paper's corner and sets the paper
+  for printing. Made by `tools/makesheets.lua`.
+
+Every part has a blocking rectangle over its body (View > Show > Blocking rectangles): the guided and auto routers keep
+wires off it.
+
+The next sections make parts and blocks and edit libraries with the project manager's window (the projectmanager
+plugin). Everything they do is also in the API: the `Project`, `Library` and `Component` classes.
 
 ## Make a project
+
+Projects are made and opened in the project manager's window (the projectmanager plugin), or from the Lua terminal
+(`rigeda.newProject(folder, name)`, `rigeda.openProject(folder)`).
 
 1. Open the project manager: Tools > Project manager > Open the project manager (Ctrl+M). It also opens at start.
 2. Click **New project**, choose a folder and give the project a name.
@@ -319,7 +511,194 @@ A port `D[7:0]` is one pin on the symbol and the signals D7 ... D0 inside.
 The basic and sheets libraries are made by `tools/makebasic.lua` and `tools/makesheets.lua`: running those again
 overwrites your changes.
 
+## The log
+
+The log panel under the drawing shows what rigeda reports, what is printed (`print` in plugins and the Lua terminal)
+and the simulators' output as they run (ngspice's lines, switchcap's start and end), each line with its time, level
+and source. Errors are red, warnings orange, debug lines grey.
+
+1. Show or hide it: View > Panels > Log panel, or the button on the right bar.
+2. Show only some levels: tick or untick **Errors**, **Warnings**, **Info**, **Debug**.
+3. Find lines: type in **Find** (any case; the source counts, so `ngspice` shows ngspice's lines).
+4. **Record** sets the lowest level kept, in the panel and in `rigeda.log` (DEBUG shows the simulators' progress too).
+   It is saved in your user file.
+5. **Clear** empties the panel (`rigeda.log` keeps its lines), **Copy** copies the selected text or every line shown,
+   **Save...** writes the lines shown to a text file.
+
+`rigeda.log` gets rigeda's own lines only. The configuration's `log` sets the level, how many lines the panel keeps
+(`lines`, 5000) and whether it is shown (`panel`) and its height. From Lua: `rigeda.log.add("WARN", "text", "myplugin")`
+adds a line, `rigeda.log.entries{levels = {ERROR = true}}` gives the lines kept, `rigeda.log.setLevel("DEBUG")`.
+
+## Plugins
+
+To write one, start with the [tutorials](#tutorials).
+
+### Add, change or reload a plugin
+
+1. Open Tools > Plugin manager (also on the right bar).
+2. **Add** a plugin folder (it asks for the plugin's name; the folder's name is offered), or select a plugin to see
+   its details.
+3. **Enable/Disable**, **Up/Down** (the load order), **Remove**, **Rename** (the name `rigeda.plugins.get(name)`
+   finds it by; a loaded plugin loads again under it).
+4. **Settings**: edit them and apply; the plugin reloads with them.
+5. **Reload** reads a plugin's code again after you change it (the plugins that need it reload too). From the Lua
+   terminal: `rigeda.plugins.reload(name)`.
+
+### The plugins
+
+Each plugin's folder has a README: what it does, its menus and settings, and its API (that section is made from the
+comments in the source by `tools/pluginreadme.lua`, run from `src`; the tests check it is up to date). The website has
+them all, with the plugins we recommend beside rigeda's: [All plugins](https://rigeda.org/docs/All_plugins.html).
+
+| Plugin | What it does |
+|---|---|
+| [projectmanager](plugins/projectmanager/README.md) | The Project manager window (Ctrl+M): projects, libraries, components, search, preview, placing; the hierarchy and going up and down it; numbering the references. |
+| [properties](plugins/properties/README.md) | The Properties page: the properties of whatever is selected (a part, a net, a pin, a text, a shape ...), editable. |
+| [netlister](plugins/netlister/README.md) | Netlists (ngspice) from the libraries' netlist guidance; blocks become `.subckt`s; reports what is wrong. |
+| [ngspice](plugins/ngspice/README.md) | Tools > ngspice > Simulate (F9), in the background. Other plugins get the results with the `simulationDone` event. |
+| [waves](plugins/waves/README.md) | The waveform viewer and `rigeda.waves`; plots on the schematic; the back annotation annotator (fills the parts' annotation slots with results). |
+| [mcpserver](plugins/mcpserver/README.md) | The MCP server for Claude Code and other AI clients. |
+| [connections](plugins/connections/README.md) | An annotator: a pin's annotation slot shows how many pins of other parts its net reaches. |
+| [instances](plugins/instances/README.md) | The Instances page: one line per part (reference, component, properties). Also an example of a plugin. |
+
+Recommended plugins live in their own repositories:
+
+| Plugin | What it does |
+|---|---|
+| [switchcap](https://github.com/rigeda/switchcap) | Switched capacitor circuits analysed from their charges, AC and transient, with its own library. Add `switchcap/rigeda/plugin` in the Plugin manager. |
+
+### Their menus
+
+The core's menus are File, Edit, Draw, View, Tools and Help. Tools has the Plugin manager and the Lua terminal,
+then a submenu for each plugin with what it adds (Tools > ngspice > Simulate, Tools > Waveforms > Back annotation >
+Reset), then Stop background jobs. A plugin's items on the right click menu of a part, a wire or a plot are in its
+submenu there too (Waveforms > Annotate...); a menu with only one plugin's items, as a plot's, shows them without the
+submenu. So a new plugin adds one submenu, and you find what it brought in under its name.
+
+A plugin adds an item with `rigeda.gui.addMenu(path, label, action[, opts])`:
+
+```lua
+R.gui.addMenu(nil, "Simulate", run, "F9")                   -- Tools > <the plugin's title> > Simulate
+R.gui.addMenu("Tools/Back annotation", "Reset", reset)        -- a submenu of its own submenu
+R.gui.addMenu(nil, "Follow the cursor", toggle, {checked = function() return on end})   -- a check mark
+R.gui.addMenu("View/Junctions", "Hexagons", hex, {radio = true, checked = isHex})   -- elsewhere: the path is kept
+```
+
+The plugin's title is its `menuTitle`, else its `_DESCRIPTION` before a colon (`"Waveforms: plots of ..."`), else
+its name. A right click item (`contextMenu` and `itemMenu` events) takes `path = "Sub/Sub"` for submenus of its own,
+`path = ""` for the top of the menu, and `checked` and `radio` as well. Unloading the plugin takes its items away,
+and an empty submenu goes with them.
+
+### Long work in a plugin
+
+A plugin runs long work in the background with `rigeda.jobs`, so the window stays usable:
+
+```lua
+local job = rigeda.jobs.start{
+	name = "my analysis",                -- shown in the status bar
+	body = [[                            -- Lua source, run in a thread with (progress, args...)
+		local progress, n = ...
+		local sum = 0
+		for i = 1, n do
+			if i % 1000 == 0 then progress(i .. " of " .. n) end
+			sum = sum + i
+		end
+		return sum
+	]],
+	args = {1e6},                        -- plain data only: it is copied into the thread
+	onDone = function(job, ok, result) print(ok, result) end,
+}
+```
+
+`rigeda.jobs.process{name =, command =, onDone =}` runs a program the same way. Tools > Stop background jobs stops
+them. Give it `output = <a file the program writes>` and its lines go to the log panel as they are written (and to
+`onOutput = function(job, line)`). A job's start, end and progress are in the log too.
+
+## Preferences
+
+Edit > Preferences:
+
+* **Colors**: the drawing's colors, with Dark (the default) and Light schemes.
+* **Net styles**: how wires look by their net's name.
+  1. Under **Rules of**, choose the project or the application. For the project, tick "The project has rules of its
+     own" (its rules come before the application's).
+  2. Fill in a rule: names (globs such as `D*` or `CLK?`), buses only or plain nets only, and a color, width and
+     style.
+  3. Click **Add** for a new rule, or click a rule, change it and click **Update**.
+* **Nets**: the prefix of the automatic net names (`_autoN`).
+
+## Keys and mouse
+
+| Mouse / key | |
+|---|---|
+| click, Ctrl+click | select (a part is selected whole), add to or remove from the selection |
+| click again on the selection | select the next part down: a part's graphics or a property text, then a shape; the deepest wraps to the whole |
+| press and move on an item | drag the selection (wires follow) |
+| press and move on a handle | resize the selected shape (a rectangle, an ellipse, an arc, a line, a plot): a single selected shape of no part shows its handles |
+| press and move on empty space | selection rectangle (Ctrl adds to the selection) |
+| right click | the part's menu (Descend into a block, Delete, Update from library, plugin items) |
+| R, Shift+R, H, V | rotate, rotate back, flip (also while placing or dragging) |
+| Del | delete the selection (a property text alone: hide it) |
+| Ctrl+C, Ctrl+X, Ctrl+V | copy, cut, paste (the paste follows the mouse until a click; also into another schematic) |
+| Ctrl+G, Ctrl+Shift+G | group, ungroup |
+| Ctrl+E | attributes of the selection |
+| W | wire |
+| M, D | move (wires stay), drag (wires follow) |
+| L, P, T | net label, port (pin), text |
+| Esc | stop the operation, leave the tool, clear the selection |
+| Ctrl+Z, Ctrl+Y | undo, redo |
+| ], [, F | zoom in, out, to fit |
+| arrow keys, Shift+arrows | pan by an eighth of the view, by half |
+| middle button drag | pan |
+| Ctrl+S, Ctrl+P, Ctrl+M, Ctrl+T | save, print, project manager, Lua terminal |
+| F9 | simulate (ngspice) |
+
+The View menu has zoom, the grid, snap, the rulers (mm or inch; click their corner), the ruler origin, blocking
+rectangles, junctions (dots, squares or none), the side panel and the Lua terminal.
+
+## Use the API (Lua terminal or plugins)
+
+**Find a function:** in the Lua terminal (Ctrl+T), `help()` lists the modules, classes, plugins and the canvas;
+`help("Schematic:place")` (or `help("place")`, or `help(rigeda.Schematic.place)`) shows a function's parameters, what
+it does and its file and line; `help("jobs")` or `help(rigeda.jobs)` a module and its functions; `help("events")` the
+events; `find("net")` every function whose name or description has "net". The text is the comment above each
+function in the source (`rigeda.help`), so it is the running code's own, plugins included. The same text is on the
+website as the [API reference](https://rigeda.org/docs/API_reference.html) (made by `tools/apidoc.lua`). A function you
+add is in help when it has a comment above it; the tests check that every function has one. A plugin's functions
+are also in the API section of its README (`tools/pluginreadme.lua` writes it; run it after changing their comments).
+
+```lua
+prj = rigeda.openProject("C:/work/amp")
+prj:addLibrary{name = "basic", path = "C:/libs/basic", pathMode = "relative", componentMode = "embedded"}
+prj:save()
+sch = rigeda.openSchematic("top")              -- a schematic component of the project
+r = sch:place("basic", "R", nil, 100, 100)     -- library, component, representation, x, y
+r:setRef("R1"); r:setProperty("VALUE", "10k")
+sch:wire{0, 140, 100, 140}
+for _, n in ipairs(sch:nets()) do print(n:name(), #n.ports) end
+clip = sch:copy{instances = {r}}; sch:paste(clip, 300, 100)
+r:addText("TC=$(TC1)")                         -- show another property
+rigeda.plugins.get("projectmanager").annotate(sch)   -- numbering tool: references for R?, ...
+for _, p in ipairs(r:pins()) do print(p.number, p.name, p.type) end
+sch:save()
+rigeda.Instance.hello = function(inst) return "I am "..inst.ref end   -- plugins extend the classes directly
+```
+
 ## Simulate
+
+Simulation is not part of the core: plugins do it. rigeda ships them and its configuration loads them:
+
+* **netlister**: the netlist, from the libraries' netlist guidance (`netlist.ngspice.lua` in a component's folder);
+* **ngspice**: runs ngspice in the background (F9);
+* **waves**: the waveform viewer, plots on the schematic and back annotation (results shown on the parts).
+
+Switched capacitor circuits have their own plugin and library, switchcap. Each plugin's page has its menus, settings
+and functions ([All plugins](https://rigeda.org/docs/All_plugins.html)).
+
+**How the netlister finds a part's netlist** (its setting `traversal`, per netlist mode, default `(placed)`,
+`schematic.sch`, `*.sch`): it goes through those files of the component's folder in order. The first one the
+component's netlist guidance covers gives the part's line; else the first schematic makes it a block. If nothing
+resolves, it reports it.
 
 ### ngspice
 
@@ -421,25 +800,10 @@ An annotator of your own: `rigeda.annotators.register(name, {label =, text = fun
 The switchcap plugin and library ([rigeda/switchcap](https://github.com/rigeda/switchcap)) analyse switched
 capacitor circuits from their charges, AC and transient. See its `rigeda/README.md`.
 
-## The log
-
-The log panel under the drawing shows what rigeda reports, what is printed (`print` in plugins and the Lua terminal)
-and the simulators' output as they run (ngspice's lines, switchcap's start and end), each line with its time, level
-and source. Errors are red, warnings orange, debug lines grey.
-
-1. Show or hide it: View > Panels > Log panel, or the button on the right bar.
-2. Show only some levels: tick or untick **Errors**, **Warnings**, **Info**, **Debug**.
-3. Find lines: type in **Find** (any case; the source counts, so `ngspice` shows ngspice's lines).
-4. **Record** sets the lowest level kept, in the panel and in `rigeda.log` (DEBUG shows the simulators' progress too).
-   It is saved in your user file.
-5. **Clear** empties the panel (`rigeda.log` keeps its lines), **Copy** copies the selected text or every line shown,
-   **Save...** writes the lines shown to a text file.
-
-`rigeda.log` gets rigeda's own lines only. The configuration's `log` sets the level, how many lines the panel keeps
-(`lines`, 5000) and whether it is shown (`panel`) and its height. From Lua: `rigeda.log.add("WARN", "text", "myplugin")`
-adds a line, `rigeda.log.entries{levels = {ERROR = true}}` gives the lines kept, `rigeda.log.setLevel("DEBUG")`.
-
 ## Control rigeda from Claude Code (MCP)
+
+This is the mcpserver plugin (rigeda ships it and its configuration loads it). It gives an AI client the core API
+through MCP tools, and the other plugins' work (simulation, waveforms) through theirs.
 
 1. The mcpserver plugin starts a server on `http://127.0.0.1:8765/mcp` (this computer only) when rigeda starts.
 2. Open Tools > MCP server > Start, stop, connect and copy the `claude mcp add ...` command.
@@ -450,197 +814,6 @@ adds a line, `rigeda.log.entries{levels = {ERROR = true}}` gives the lines kept,
 
 That window also has a Start/Stop button and the list of calls. A simulation asked over MCP runs in the
 background; the call is answered when it ends.
-
-## Plugins
-
-To write one, start with the [tutorials](#tutorials).
-
-### Add, change or reload a plugin
-
-1. Open Tools > Plugin manager (also on the right bar).
-2. **Add** a plugin folder (it asks for the plugin's name; the folder's name is offered), or select a plugin to see
-   its details.
-3. **Enable/Disable**, **Up/Down** (the load order), **Remove**, **Rename** (the name `rigeda.plugins.get(name)`
-   finds it by; a loaded plugin loads again under it).
-4. **Settings**: edit them and apply; the plugin reloads with them.
-5. **Reload** reads a plugin's code again after you change it (the plugins that need it reload too). From the Lua
-   terminal: `rigeda.plugins.reload(name)`.
-
-### The plugins
-
-Each plugin's folder has a README: what it does, its menus and settings, and its API (that section is made from the
-comments in the source by `tools/pluginreadme.lua`, run from `src`; the tests check it is up to date). The website has
-them all, with the plugins we recommend beside rigeda's: [All plugins](https://rigeda.org/docs/All_plugins.html).
-
-| Plugin | What it does |
-|---|---|
-| [projectmanager](plugins/projectmanager/README.md) | The Project manager window (Ctrl+M): projects, libraries, components, search, preview, placing; the hierarchy and going up and down it; numbering the references. |
-| [properties](plugins/properties/README.md) | The Properties page: the properties of whatever is selected (a part, a net, a pin, a text, a shape ...), editable. |
-| [netlister](plugins/netlister/README.md) | Netlists (ngspice) from the libraries' netlist guidance; blocks become `.subckt`s; reports what is wrong. |
-| [ngspice](plugins/ngspice/README.md) | Tools > ngspice > Simulate (F9), in the background. Other plugins get the results with the `simulationDone` event. |
-| [waves](plugins/waves/README.md) | The waveform viewer and `rigeda.waves`; plots on the schematic; the back annotation annotator (fills the parts' annotation slots with results). |
-| [mcpserver](plugins/mcpserver/README.md) | The MCP server for Claude Code and other AI clients. |
-| [connections](plugins/connections/README.md) | An annotator: a pin's annotation slot shows how many pins of other parts its net reaches. |
-| [instances](plugins/instances/README.md) | The Instances page: one line per part (reference, component, properties). Also an example of a plugin. |
-
-Recommended plugins live in their own repositories:
-
-| Plugin | What it does |
-|---|---|
-| [switchcap](https://github.com/rigeda/switchcap) | Switched capacitor circuits analysed from their charges, AC and transient, with its own library. Add `switchcap/rigeda/plugin` in the Plugin manager. |
-
-### Their menus
-
-The core's menus are File, Edit, Draw, View, Tools and Help. Tools has the Plugin manager and the Lua terminal,
-then a submenu for each plugin with what it adds (Tools > ngspice > Simulate, Tools > Waveforms > Back annotation >
-Reset), then Stop background jobs. A plugin's items on the right click menu of a part, a wire or a plot are in its
-submenu there too (Waveforms > Annotate...); a menu with only one plugin's items, as a plot's, shows them without the
-submenu. So a new plugin adds one submenu, and you find what it brought in under its name.
-
-A plugin adds an item with `rigeda.gui.addMenu(path, label, action[, opts])`:
-
-```lua
-R.gui.addMenu(nil, "Simulate", run, "F9")                   -- Tools > <the plugin's title> > Simulate
-R.gui.addMenu("Tools/Back annotation", "Reset", reset)        -- a submenu of its own submenu
-R.gui.addMenu(nil, "Follow the cursor", toggle, {checked = function() return on end})   -- a check mark
-R.gui.addMenu("View/Junctions", "Hexagons", hex, {radio = true, checked = isHex})   -- elsewhere: the path is kept
-```
-
-The plugin's title is its `menuTitle`, else its `_DESCRIPTION` before a colon (`"Waveforms: plots of ..."`), else
-its name. A right click item (`contextMenu` and `itemMenu` events) takes `path = "Sub/Sub"` for submenus of its own,
-`path = ""` for the top of the menu, and `checked` and `radio` as well. Unloading the plugin takes its items away,
-and an empty submenu goes with them.
-
-### Long work in a plugin
-
-A plugin runs long work in the background with `rigeda.jobs`, so the window stays usable:
-
-```lua
-local job = rigeda.jobs.start{
-	name = "my analysis",                -- shown in the status bar
-	body = [[                            -- Lua source, run in a thread with (progress, args...)
-		local progress, n = ...
-		local sum = 0
-		for i = 1, n do
-			if i % 1000 == 0 then progress(i .. " of " .. n) end
-			sum = sum + i
-		end
-		return sum
-	]],
-	args = {1e6},                        -- plain data only: it is copied into the thread
-	onDone = function(job, ok, result) print(ok, result) end,
-}
-```
-
-`rigeda.jobs.process{name =, command =, onDone =}` runs a program the same way. Tools > Stop background jobs stops
-them. Give it `output = <a file the program writes>` and its lines go to the log panel as they are written (and to
-`onOutput = function(job, line)`). A job's start, end and progress are in the log too.
-
-## Libraries
-
-A library is a folder of components plus its own code, `library.lua`. The core asks the library about its components
-(description, reference prefix, pins, properties, pin types) and tells it what happens to them (placed, right click,
-nets computed ...). What that means is up to the library:
-
-```lua
--- libs/basic/library.lua (shortened)
-local lib = ...
-local kit = require("rigeda.libkit")          -- the standard reading of the component.lua fields
-local L = kit.standard(lib, {name = "basic", pinTypes = {"passive", "input", ...}})
-function L.events.netsComputed(_, nets)       -- ground: the net of a GND pin is the net 0
-	...
-end
-return L
-```
-
-`rigeda.libkit` reads `description`, `prefix`, `pins` and `properties` from `component.lua`, gives placed parts
-their default values and the reference `<prefix>?`, and adds right click items from `menu.lua` files. A new project
-gets a `library.lua` that uses it.
-
-`library.lua` is code, so rigeda asks before running it the first time (libraries in the rigeda folder are trusted).
-Your answer is kept in the user file. A library you do not trust still places and connects, without what its code
-adds. All other files (`component.lua`, `project.lua`, schematics) are read as data only.
-
-* **libs/basic**: R, C, L, D, V, I, E, F, G, H, GND (its net is the ground net `0`), NPN, PNP, NMOS, PMOS (4 pins),
-  NMOS3, PMOS3 (bulk on the source) and SPICE (a directive line such as `.tran 1u 1m` or `.include models.lib`), all
-  with ngspice netlist lines. D, NPN, PNP, NMOS and PMOS come with a default model; for real models set MODEL and add
-  an `.include` with a SPICE part. Made by `tools/makebasic.lua`.
-* **libs/sheets**: drawing sheets with zones and a title block, SheetA (ANSI A, 11 x 8.5 in) and SheetB (ANSI B,
-  17 x 11 in). Its code fills in the names and dates, puts the ruler origin on the paper's corner and sets the paper
-  for printing. Made by `tools/makesheets.lua`.
-
-Every part has a blocking rectangle over its body (View > Show > Blocking rectangles): the guided and auto routers keep
-wires off it.
-
-## Preferences
-
-Edit > Preferences:
-
-* **Colors**: the drawing's colors, with Dark (the default) and Light schemes.
-* **Net styles**: how wires look by their net's name.
-  1. Under **Rules of**, choose the project or the application. For the project, tick "The project has rules of its
-     own" (its rules come before the application's).
-  2. Fill in a rule: names (globs such as `D*` or `CLK?`), buses only or plain nets only, and a color, width and
-     style.
-  3. Click **Add** for a new rule, or click a rule, change it and click **Update**.
-* **Nets**: the prefix of the automatic net names (`_autoN`).
-
-## Keys and mouse
-
-| Mouse / key | |
-|---|---|
-| click, Ctrl+click | select (a part is selected whole), add to or remove from the selection |
-| click again on the selection | select the next part down: a part's graphics or a property text, then a shape; the deepest wraps to the whole |
-| press and move on an item | drag the selection (wires follow) |
-| press and move on a handle | resize the selected shape (a rectangle, an ellipse, an arc, a line, a plot): a single selected shape of no part shows its handles |
-| press and move on empty space | selection rectangle (Ctrl adds to the selection) |
-| right click | the part's menu (Descend into a block, Delete, Update from library, plugin items) |
-| R, Shift+R, H, V | rotate, rotate back, flip (also while placing or dragging) |
-| Del | delete the selection (a property text alone: hide it) |
-| Ctrl+C, Ctrl+X, Ctrl+V | copy, cut, paste (the paste follows the mouse until a click; also into another schematic) |
-| Ctrl+G, Ctrl+Shift+G | group, ungroup |
-| Ctrl+E | attributes of the selection |
-| W | wire |
-| M, D | move (wires stay), drag (wires follow) |
-| L, P, T | net label, port (pin), text |
-| Esc | stop the operation, leave the tool, clear the selection |
-| Ctrl+Z, Ctrl+Y | undo, redo |
-| ], [, F | zoom in, out, to fit |
-| arrow keys, Shift+arrows | pan by an eighth of the view, by half |
-| middle button drag | pan |
-| Ctrl+S, Ctrl+P, Ctrl+M, Ctrl+T | save, print, project manager, Lua terminal |
-| F9 | simulate (ngspice) |
-
-The View menu has zoom, the grid, snap, the rulers (mm or inch; click their corner), the ruler origin, blocking
-rectangles, junctions (dots, squares or none), the side panel and the Lua terminal.
-
-## Use the API (Lua terminal or plugins)
-
-**Find a function:** in the Lua terminal (Ctrl+T), `help()` lists the modules, classes, plugins and the canvas;
-`help("Schematic:place")` (or `help("place")`, or `help(rigeda.Schematic.place)`) shows a function's parameters, what
-it does and its file and line; `help("jobs")` or `help(rigeda.jobs)` a module and its functions; `help("events")` the
-events; `find("net")` every function whose name or description has "net". The text is the comment above each
-function in the source (`rigeda.help`), so it is the running code's own, plugins included. The same text is on the
-website as the [API reference](https://rigeda.org/docs/API_reference.html) (made by `tools/apidoc.lua`). A function you
-add is in help when it has a comment above it; the tests check that every function has one. A plugin's functions
-are also in the API section of its README (`tools/pluginreadme.lua` writes it; run it after changing their comments).
-
-```lua
-prj = rigeda.openProject("C:/work/amp")
-prj:addLibrary{name = "basic", path = "C:/libs/basic", pathMode = "relative", componentMode = "embedded"}
-prj:save()
-sch = rigeda.openSchematic("top")              -- a schematic component of the project
-r = sch:place("basic", "R", nil, 100, 100)     -- library, component, representation, x, y
-r:setRef("R1"); r:setProperty("VALUE", "10k")
-sch:wire{0, 140, 100, 140}
-for _, n in ipairs(sch:nets()) do print(n:name(), #n.ports) end
-clip = sch:copy{instances = {r}}; sch:paste(clip, 300, 100)
-r:addText("TC=$(TC1)")                         -- show another property
-rigeda.plugins.get("projectmanager").annotate(sch)   -- numbering tool: references for R?, ...
-for _, p in ipairs(r:pins()) do print(p.number, p.name, p.type) end
-sch:save()
-rigeda.Instance.hello = function(inst) return "I am "..inst.ref end   -- plugins extend the classes directly
-```
 
 ## Tests
 
