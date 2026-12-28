@@ -3619,6 +3619,22 @@ test("hierarchy: the tree, going up, opening an instance",function()
 	eq(back:instance("A1").properties.NOTE,"x","the change was saved")
 	back:instance("A1"):setProperty("NOTE",nil)
 	assert(back:save())
+	-- closing the project: with changes the asker is asked (staying keeps it open); the listeners see no project
+	local prjNow = rigeda.project()
+	back:instance("A1"):setProperty("NOTE","y")
+	rigeda.leaveAsker = function() return false end
+	local cl,clwhy = PMG.closeProject()
+	check(not cl and clwhy == "Cancelled" and rigeda.project() == prjNow and rigeda.schematic() == back,
+		"close with changes, the asker says stay: still open")
+	rigeda.leaveAsker = function() return true end		-- drop the change
+	local heard
+	rigeda.events.subscribe("projectClosed",function(p) heard = {p,rigeda.project()} end,"closetest")
+	check(PMG.closeProject() == true,"closed")
+	rigeda.leaveAsker = nil
+	check(rigeda.project() == nil and rigeda.schematic() == nil,"no project, no schematic")
+	check(heard and heard[1] == prjNow and heard[2] == nil,"projectClosed gives the project; rigeda.project() is nil then")
+	local again,awhy = PMG.closeProject()
+	check(not again and awhy == "No project is open","closing again: "..tostring(awhy))
 end)
 
 test("tutorials: the bom and xyce plugins",function()

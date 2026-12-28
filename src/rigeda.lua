@@ -622,8 +622,10 @@ end
 function closeProject()
 	closeSchematic()
 	if currentProject then
-		events.emit("projectClosed",currentProject)
+		-- gone before the listeners hear it: rigeda.project() is nil for them (the event gives the project)
+		local prj = currentProject
 		currentProject = nil
+		events.emit("projectClosed",prj)
 	end
 	if canvas then
 		resetCanvas(canvas)

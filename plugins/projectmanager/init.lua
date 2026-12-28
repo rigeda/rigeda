@@ -22,6 +22,7 @@
 --    gives the instances without a number one (R? -> R3), Number all the references again renumbers all, Check the
 --    references lists the repeated ones. A reference set that another instance of the schematic has (typed, or
 --    pasted) is reported (settings.checkReferences).
+--  * The window's menus (Project, New, Selected, Hierarchy) have every command of its bar, and Close the project.
 --  * New schematic, new component (in the project or a library), a representation added to a component, a symbol
 --    for a schematic (a drawing beside it, placed by default).
 --
@@ -57,6 +58,8 @@
 --                                    inside itself, or past depth, default 20)
 --   openInstance(entry)              opens a block of the tree inside (as that copy: its path), or for a part the
 --                                    schematic it is in with the part selected; returns the schematic, the instance
+--   closeProject()                   close the project (the open schematic with changes asks first); true, or
+--                                    nil,msg. In the window's Project menu, on its bar, in Tools > Project manager
 --   goUp()                           up a level, out of the block descended into: the schematic above, the block
 --                                    selected (rigeda.ascend). Returns the schematic and the block, or nil,msg
 --   goDown([inst])                   down into a block (default: the one selected): its inside as that copy
@@ -527,6 +530,21 @@ local function selectInstance(sch,inst)
 		require("rigeda.editor").select({{kind = "instance",inst = inst}})
 		if sch.cnvobj then sch.cnvobj:refresh() end
 	end
+end
+
+-- Close the project: the open schematic with changes asks first (rigeda.leaveAsker: save, drop or stay)
+function P.closeProject()
+	if not R.project() then
+		local msg = "No project is open"
+		R.gui.message(msg)
+		return nil,msg
+	end
+	local sch = R.schematic()
+	if sch and sch.dirty and R.leaveAsker and not R.leaveAsker(sch) then
+		return nil,"Cancelled"
+	end
+	R.closeProject()
+	return true
 end
 
 function P.goUp()
@@ -1119,7 +1137,7 @@ local function buildWindow()
 		local root = tree:AddRoot("root")
 		-- the project, open
 		if not prj then
-			tree:AppendItem(root,"No project: open or make one with the buttons above")
+			tree:AppendItem(root,"No project: open or make one (Project menu, or the buttons above)")
 		end
 		for _,l in ipairs(P.libraries()) do
 			if l.library and l.library.isProject then
@@ -1482,17 +1500,68 @@ local function buildWindow()
 		menu:delete()
 	end
 
-	tool("wxART_NEW","New project",newProject)
-	tool("wxART_FILE_OPEN","Open a project, or a library folder to edit the library",openProject)
-	tool("wxART_ADD_BOOKMARK","Add a library (to the project, or to the application's libraries)",addLibrary)
-	bar:Add(wx.wxStaticLine(panel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxLI_VERTICAL),0,wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT,3)
-	tool("wxART_NEW_DIR","New schematic in the project",newSchematic)
-	tool("addcomponent","New component in the project (draw its symbol)",function() newComponent() end)
-	bar:Add(wx.wxStaticLine(panel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxLI_VERTICAL),0,wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT,3)
-	tool("wxART_REDO","Read the libraries again",function() fill() show(nil) end)
-	bar:Add(wx.wxStaticLine(panel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxLI_VERTICAL),0,wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT,3)
-	tool("wxART_GO_UP","Go up a level, out of the block descended into (Alt+Up)",function() P.goUp() end)
-	tool("wxART_GO_DOWN","Go down into the selected block (Alt+Down)",function() P.goDown() end)
+	local function closeProject()
+		local ok,msg = P.closeProject()
+		if not ok and msg ~= "Cancelled" then R.gui.message(msg) end
+	end
+	-- The commands of the window: each a menu item, the ones with art a toolbar button too. {menu, label, shortcut,
+	-- art, tip, action}; "-" a separator in the menu (and on the bar when it divides buttons)
+	local commands = {
+		{"&Project","&New project...","Ctrl+N","wxART_NEW","New project",newProject},
+		{"&Project","&Open a project or a library...","Ctrl+O","wxART_FILE_OPEN",
+			"Open a project, or a library folder to edit the library",openProject},
+		{"&Project","&Close the project","Ctrl+W","wxART_CLOSE","Close the project",closeProject},
+		{"&Project","-"},
+		{"&Project","&Add a library...",nil,"wxART_ADD_BOOKMARK",
+			"Add a library (to the project, or to the application's libraries)",addLibrary},
+		{"&Project","&Read the libraries again","F5","wxART_REDO","Read the libraries again",
+			function() fill() show(nil) end, bar = "after"},
+		{"&Project","-"},
+		{"&Project","Close the &window",nil,nil,nil,function() frame:Close() end},
+		{"&New","New &schematic...",nil,"wxART_NEW_DIR","New schematic in the project",newSchematic},
+		{"&New","New &component...",nil,"addcomponent","New component in the project (draw its symbol)",
+			function() newComponent() end},
+		{"&Selected","&Place it in the schematic",nil,nil,nil,function() placeSelected() end},
+		{"&Selected","&Open it",nil,nil,nil,function() openSelected() end},
+		{"&Hierarchy","Go &up a level (out of the block)","Alt+Up","wxART_GO_UP",
+			"Go up a level, out of the block descended into (Alt+Up)",function() P.goUp() end},
+		{"&Hierarchy","Go &down into the selected block","Alt+Down","wxART_GO_DOWN",
+			"Go down into the selected block (Alt+Down)",function() P.goDown() end},
+	}
+	local menubar = wx.wxMenuBar()
+	local menus = {}
+	local function barLine()
+		bar:Add(wx.wxStaticLine(panel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,wx.wxLI_VERTICAL),0,
+			wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT,3)
+	end
+	local reordered = {}		-- the toolbar's order: a command with bar = "after" goes last before the next menu
+	for _,c in ipairs(commands) do
+		local mname,label,shortcut,_,_,action = table.unpack(c)
+		local m = menus[mname]
+		if not m then
+			m = wx.wxMenu()
+			menus[mname] = m
+			menubar:Append(m,mname)
+		end
+		if label == "-" then
+			m:AppendSeparator()
+		else
+			local id = wx.wxNewId()
+			m:Append(id,label..(shortcut and ("\t"..shortcut) or ""))
+			frame:Connect(id,wx.wxEVT_COMMAND_MENU_SELECTED,function()
+				local ok,err = xpcall(action,debug.traceback)
+				if not ok then R.report("error",err) end
+			end)
+		end
+		if c[4] then reordered[#reordered + 1] = c end
+	end
+	frame:SetMenuBar(menubar)
+	-- the bar: the buttons by menu, a line between the menus, Read the libraries again on its own
+	for i,c in ipairs(reordered) do
+		local prev = reordered[i - 1]
+		if prev and (prev[1] ~= c[1] or prev.bar == "after" or c.bar == "after") then barLine() end
+		tool(c[4],c[5]..(c[3] and not c[5]:find(c[3],1,true) and (" ("..c[3]..")") or ""),c[6])
+	end
 	local searchIcon = wx.wxStaticBitmap(panel,wx.wxID_ANY,image("filter"))
 	sizer:Add(bar,0,wx.wxALL,2)
 	local srow = wx.wxBoxSizer(wx.wxHORIZONTAL)
@@ -1627,6 +1696,7 @@ function P.init(rigeda,s)
 	end,name)
 	if wx then
 		R.gui.addMenu(nil,"&Open the project manager",function() P.show() end,"Ctrl+M")
+		R.gui.addMenu(nil,"C&lose the project",function() P.closeProject() end)
 		R.gui.addTool("Project manager","addcomponent","Project manager (Ctrl+M): projects, libraries, components",function() P.show() end)
 	end
 	R.gui.addMenu(nil,"&Number the references",function()
