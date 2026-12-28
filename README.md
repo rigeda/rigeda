@@ -365,23 +365,24 @@ rectangles, junctions (dots, squares or none), the side panel and the Lua termin
 
 ## How rigeda is built
 
-rigeda is a small core and plugins. The core is the editor: it knows projects, libraries, components, the parts
-placed from them, wires and nets, and it draws and edits them. It does not know what a resistor is, how to write a
-netlist or run a simulator, and it has no window for projects or libraries: libraries and plugins add all of that.
+rigeda is a small core that can be extended using plugins. The core is the editor: it knows projects, libraries,
+components, the parts placed from them, wires and nets, and it draws and edits them. It does not know what a resistor
+is, how to write a netlist or run a simulator, and it has no window for projects or libraries: plugins add all of
+that.
 
 ```
-plugins     the project manager, the Properties page, the netlister, ngspice,
-            the waveform viewer, the MCP server, switchcap ...
-            (each in its own folder; the configuration says which ones load)
-libraries   folders of components; each library's code (library.lua) says
-            what its components mean
---------------------------------------------------------------------------------
 core API    projects, libraries, components, representations, parts (instances),
             ports, wires, nets, undo, selection, files, configuration, plugin
             loading, events, background jobs, the window's extension points
 core GUI    the main window: canvas, menus, bars, status bar, log panel, Lua terminal
 lua-gl      the drawing engine: shapes, ports, connectors, routing, zoom, print
             (wx or headless)
+--------------------------------------------------------------------------------
+plugins     the project manager, the Properties page, the netlister, ngspice,
+            the waveform viewer, the MCP server, switchcap ...
+            (each in its own folder; the configuration says which ones load)
+libraries   folders of components; each library's code (library.lua) says
+            what its components mean
 ```
 
 **What the core does:**
@@ -412,18 +413,22 @@ netlister there are no netlists.
 
 **How the pieces meet:**
 
-* Plugins use only the core API, the same one the Lua terminal and the tests use, and hear about changes through
-  events (`projectOpened`, `placed`, `simulationDone` ...).
-* A plugin can add functions to the core's classes; the next plugin uses them as if they were the core's.
+* Plugins use only the core API ([Use the API](#use-the-api-lua-terminal-or-plugins), and every function in the
+  [API reference](https://rigeda.org/docs/API_reference.html)), the same one the Lua terminal and the tests use.
+* They hear about changes through events (`projectOpened`, `placed`, `simulationDone` ...): the
+  [list of events](https://rigeda.org/docs/API_events.html); [Your first plugin](https://rigeda.org/docs/Your_first_plugin.html)
+  listens to one (step 4).
+* A plugin can add functions to the core's classes (`rigeda.Instance.hello = function(inst) ... end`, see
+  [Use the API](#use-the-api-lua-terminal-or-plugins)); the next plugin uses them as if they were the core's.
 * What a component means stays in its library: a plugin finds out by asking the core (`comp:description()`,
   `inst:pins()`), and the core asks the library.
 
 The documentation follows that split. [Run rigeda](#run-rigeda) to [Keys and mouse](#keys-and-mouse) are for
 using rigeda (where a step needs the project manager, it says so). This section, [Libraries and
-components](#libraries-and-components), the [tutorials](#tutorials), [Plugins](#plugins) and [Use the
+components](#libraries-and-components), the [tutorials](https://rigeda.org/docs/Tutorials.html), [Plugins](#plugins) and [Use the
 API](#use-the-api-lua-terminal-or-plugins) are for building on it: how the core works, libraries, plugins and the API.
 [Simulate](#simulate) and [Control rigeda from Claude Code](#control-rigeda-from-claude-code-mcp) are features of
-plugins. The design and its decisions are in [doc/Plan.md](doc/Plan.md).
+plugins.
 
 ## Libraries and components
 
