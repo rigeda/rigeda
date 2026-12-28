@@ -416,10 +416,11 @@ netlister there are no netlists.
 * Plugins use only the core API ([Use the API](#use-the-api-lua-terminal-or-plugins), and every function in the
   [API reference](https://rigeda.org/docs/API_reference.html)), the same one the Lua terminal and the tests use.
 * They hear about changes through events (`projectOpened`, `placed`, `simulationDone` ...): the
-  [list of events](https://rigeda.org/docs/API_events.html); [Your first plugin](https://rigeda.org/docs/Your_first_plugin.html)
-  listens to one (step 4).
-* A plugin can add functions to the core's classes (`rigeda.Instance.hello = function(inst) ... end`, see
-  [Use the API](#use-the-api-lua-terminal-or-plugins)); the next plugin uses them as if they were the core's.
+  [list of events](https://rigeda.org/docs/API_events.html), and how a plugin listens to one in
+  [Your first plugin](https://rigeda.org/docs/Your_first_plugin.html#4-init-listen-to-events).
+* A plugin can add functions to the core's classes (`rigeda.Instance.value = function(inst) ... end`); the next
+  plugin uses them as if they were the core's. How, in
+  [Your first plugin](https://rigeda.org/docs/Your_first_plugin.html#8-add-a-function-to-rigedas-classes).
 * What a component means stays in its library: a plugin finds out by asking the core (`comp:description()`,
   `inst:pins()`), and the core asks the library.
 

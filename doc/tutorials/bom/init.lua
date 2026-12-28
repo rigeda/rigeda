@@ -7,6 +7,7 @@
 -- Plugin functions (rigeda.plugins.get("bom")):
 --   list([sch])           the lines of the bill: {{comp=, value=, count=, refs = {...}}, ...}, or nil and why
 --   write([sch[, file]])  writes the bill as a CSV file: the file, or nil and why
+-- It adds a method to every part: inst:value(), the part's value (its own, else its component's default).
 local name = ...		-- the name the plugin manager gave this plugin
 
 local P = {
@@ -80,6 +81,11 @@ function P.write(sch,file)
 	return file
 end
 
+-- inst:value(): the part's value, its own or its component's default (the method bom adds to every part)
+local function instValue(inst)
+	return valueOf(inst,settings.property or "VALUE")
+end
+
 -- The plugin's start: rigeda calls it when the plugin loads, with its settings
 function P.init(rigeda,s)
 	R = rigeda
@@ -106,6 +112,20 @@ function P.init(rigeda,s)
 	end
 	R.events.subscribe("placed",count,name)
 	R.events.subscribe("deleted",count,name)
+
+	-- Every part gets the method value(). rigeda's classes are plain tables: what a plugin adds to rigeda.Instance,
+	-- every instance has, and the other plugins and the Lua terminal can call it. A name another plugin took is left
+	if R.Instance.value == nil then
+		R.Instance.value = instValue
+	elseif R.Instance.value ~= instValue then
+		R.report("warning","bom: rigeda.Instance.value is another plugin's; bom does not add it")
+	end
+end
+
+-- Unloaded or reloaded: rigeda takes the plugin's menu items and listeners away itself, but not what it added to
+-- the classes
+function P.unload()
+	if R and R.Instance.value == instValue then R.Instance.value = nil end
 end
 
 return P

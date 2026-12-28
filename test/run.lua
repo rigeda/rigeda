@@ -3715,6 +3715,22 @@ f:close()
 	eq(table.concat(got,"; "),"C 1p 1 C2; C 1u 1 C1; R 1k 2 R1 R2; R 2k, 1% 1 R3; V  1 V1",
 		"one line for each component and value (no GND, no SPICE directive)")
 	check(rigeda.help.text(BOM):find("write(",1,true),"help(bom) lists its functions")
+	-- the method it adds to every part (the tutorial's step 8): the value, its own or the default
+	eq(r1:value(),"1k","inst:value(): its own value")
+	eq(extra[3]:value(),"1p","inst:value(): the component's default")
+	check(rigeda.help.text("Instance:value"):find("its own or its component's default",1,true),
+		"help(\"Instance:value\") shows the method's comment")
+	rigeda.plugins.unload("bom")
+	eq(rigeda.Instance.value,nil,"unloaded: the method is taken away")
+	local theirs = function() return "theirs" end
+	rigeda.Instance.value = theirs
+	assert(rigeda.plugins.reload("bom"))
+	BOM = rigeda.plugins.get("bom")
+	eq(rigeda.Instance.value,theirs,"another plugin's value: bom leaves it")
+	rigeda.Instance.value = nil
+	assert(rigeda.plugins.reload("bom"))
+	BOM = rigeda.plugins.get("bom")
+	eq(r1:value(),"1k","reloaded: the method is there again")
 	local file = assert(BOM.write())
 	eq(file,files.join(sch.component.folder,"tutrc.bom.csv"),"the file beside the schematic")
 	eq(files.readFile(file),"Component,Value,Count,References\nC,1p,1,C2\nC,1u,1,C1\nR,1k,2,R1 R2\n"..
