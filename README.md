@@ -488,11 +488,11 @@ return {
 A library that wants its components to share code defines it in `library.lua`, and the components use it:
 
 ```lua
--- mylib/library.lua
+-- mylib/library.lua (mylib's name, description ... are in its library.data.lua)
 function twoPins(a, b)           -- in the environment of mylib's components
 	return {{number = "1", name = a, port = "1"}, {number = "2", name = b, port = "2"}}
 end
-return {name = "mylib"}
+-- no events: nothing to return
 
 -- mylib/R/component.lua
 return {description = "Resistor", prefix = "R", pins = twoPins("A", "B"), ...}

@@ -1574,7 +1574,7 @@ test("library code",function()
 function twoPins(a, b)		-- for the components' component.lua
 	return {{number = "1", name = a, port = "1", type = "passive"}, {number = "2", name = b, port = "2", type = "passive"}}
 end
-return {name = "envlib", events = {placed = function(sch, inst) inst:setProperty("TOUCHED", "yes") end}}]])
+return {events = {placed = function(sch, inst) inst:setProperty("TOUCHED", "yes") end}}]])
 
 			local rtext = files.readFile(EL.."/R/component.lua")
 	files.writeFile(EL.."/R/component.lua",(rtext:gsub("\n\tpins = %b{},","\n\tpins = twoPins(\"left\", \"right\"),",1)))
@@ -1586,6 +1586,15 @@ return {name = "envlib", events = {placed = function(sch, inst) inst:setProperty
 	eq(names(er:pins()),"left,right","component.lua worked out its pins with the library's function")
 	eq(er.properties.TOUCHED,"yes","the library's placed event ran")
 	eq(asked,0,"library code runs without asking")
+	-- a library.lua with no events returns nothing: its functions are still its components' environment
+	files.writeFile(EL.."/library.lua",[[
+function twoPins(a, b)
+	return {{number = "1", name = a, port = "1"}, {number = "2", name = b, port = "2"}}
+end]])
+	local elib = assert(rigeda.library():library("envlib"))
+	elib:refresh()
+	eq(names(elib:component("R"):pins()),"left,right","library.lua returning nothing: its function still works")
+	eq(next(elib:code()),nil,"and it has no hooks")
 	prj:removeLibrary("envlib")
 	-- askLibraryTrust set and the answer no: the library's code does not run; its components still describe themselves
 	local UT = OUT.."/untrusted"

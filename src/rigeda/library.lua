@@ -31,11 +31,12 @@
 -- menu.lua for the right click menu).
 -- Library code. library.lua (optional) runs once, when the library is first used, with the library and rigeda as its
 -- arguments (...). What it defines is the environment its components' files run in (component.lua can use its
--- functions to work out its fields); it returns the library's data and hooks:
---   name=, description=, version=, pinTypes = {...} (or a function returning one),
+-- functions to work out its fields). Its data (name, description, version, pinTypes ...) is in library.data.lua, not
+-- here; it returns its hooks, or nothing when it has none:
 --   events = {<event name> = function(...)}   the events of the library's instances and of the schematics that use
 --                          the library (rigeda.lua); e.g. placed(sch, inst, info), contextMenu(inst, items),
 --                          netsComputed(sch, nets, buses)
+--   pinTypes = function(lib) ... end   (optional) pin types worked out, when its data file has none
 -- Library code runs without asking, unless the configuration's askLibraryTrust is set (rigeda.trustLibrary).
 
 local setmetatable = setmetatable
