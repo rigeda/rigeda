@@ -268,8 +268,13 @@ function Instance:component()
 	return self.schematic:resolve(self.lib,self.comp,self.embedded)
 end
 
--- The library the instance is placed from (in the schematic's project), or nil
+-- The library the instance is placed from: for an embedded one, the copy embedded with it (Schematic:embeddedLibrary);
+-- else the schematic's project's. nil without one
 function Instance:library()
+	if self.embedded then
+		local l = self.schematic:embeddedLibrary(self.lib)
+		if l then return l end
+	end
 	return self.schematic.project and (self.schematic.project:library(self.lib))
 end
 

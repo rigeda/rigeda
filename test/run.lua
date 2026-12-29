@@ -500,6 +500,7 @@ test("schematic",function()
 		"the library's library.lua is embedded with its components")
 	eq(er:component().library.folder,files.join(top.folder,"embedded/basicE"),
 		"an embedded part's library: the copy embedded with it")
+	eq(er:library().folder,files.join(top.folder,"embedded/basicE"),"inst:library(): the embedded copy too")
 	-- the placing says linked or embedded, whatever the library's mode
 	local lr = assert(sch:place("basicE","R",nil,400,100,{embedded = false}))
 	eq(lr.embedded,false,"placed linked from a library whose parts are embedded")
