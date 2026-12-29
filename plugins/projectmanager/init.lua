@@ -84,7 +84,7 @@ local R,settings
 
 function P.libraries()
 	local out = {}
-	local prj = R.project()
+	local prj = R.library()
 	local have = {}
 	if prj then
 		for _,l in ipairs(prj:libraries()) do
@@ -159,7 +159,7 @@ end
 function P.usedLibraries()
 	local out = {}
 	for _,l in ipairs(P.libraries()) do
-		if l.library and not l.library.isProject and l.library.componentMode == "linked" then
+		if l.library and not (l.library == R.library()) and l.library.componentMode == "linked" then
 			out[#out + 1] = l
 		end
 	end
@@ -193,7 +193,7 @@ local offeredLibs = {}
 function P.offeredLibrary(l)
 	local key = R.files.norm(l.path):lower()
 	if not offeredLibs[key] then
-		offeredLibs[key] = require("rigeda.project").library(l.path,l.name)
+		offeredLibs[key] = require("rigeda.library").at(l.path,l.name)
 	end
 	return offeredLibs[key]
 end
@@ -396,10 +396,12 @@ function P.component(lname,cname)
 	return nil,"No component "..tostring(cname).." in "..tostring(lname)
 end
 
--- How a library is kept in a project is the user's choice, never assumed: opts = {pathMode=, componentMode=}; without
--- them the window asks (P.modeAsker), and without a window it is an error
+-- How a library is kept is the user's choice, never assumed: opts = {pathMode=, componentMode=}; without them the
+-- window asks (P.modeAsker), and without a window it is an error. opts.into: the library whose list it goes in
+-- (default: the project, the library worked on)
 function P.addToProject(lname,opts)
-	local prj = R.project()
+	opts = opts or {}
+	local prj = opts.into or R.library()
 	if not prj then
 		return nil,"No project is open"
 	end
@@ -410,7 +412,6 @@ function P.addToProject(lname,opts)
 	if not l then
 		return nil,"No library "..tostring(lname)
 	end
-	opts = opts or {}
 	local pm,cm = opts.pathMode,opts.componentMode
 	if not (pm and cm) then
 		if not P.modeAsker then
@@ -438,7 +439,13 @@ function P.addToProject(lname,opts)
 end
 
 function P.place(lname,cname,rep,opts)
-	local ok,msg = P.addToProject(lname,opts)
+	-- the library goes in the list of the library the open schematic is in: its parts are found there
+	local sch = R.schematic()
+	local into = sch and sch.library or nil
+	local o = {}
+	for k,v in pairs(opts or {}) do o[k] = v end
+	o.into = o.into or into
+	local ok,msg = P.addToProject(lname,o)
 	if not ok then
 		return nil,msg
 	end
@@ -447,14 +454,14 @@ end
 
 -- A new schematic in the project's own library (a component with a schematic). The component, or nil and why
 function P.newSchematic(sname)
-	local prj = R.project()
+	local prj = R.library()
 	if not prj then
 		return nil,"No project is open"
 	end
 	local c,msg = prj:newSchematic(sname)
 	if c then
 		if c.manifest.prefix == nil then c:setFields({prefix = "U"}) end	-- placed as a block it is U?
-		R.events.emit("libraryChanged",prj:ownLibrary())
+		R.events.emit("libraryChanged",prj)
 	end
 	return c,msg
 end
@@ -462,7 +469,7 @@ end
 -- A new component in a library of the project (Library:newComponent, spec as it takes). The component, or nil and
 -- why
 function P.newComponent(lname,cname,spec)
-	local prj = R.project()
+	local prj = R.library()
 	if not prj then
 		return nil,"No project is open"
 	end
@@ -554,7 +561,7 @@ end
 
 -- Close the project: the open schematic with changes asks first (rigeda.leaveAsker: save, drop or stay)
 function P.closeProject()
-	if not R.project() then
+	if not R.library() then
 		local msg = "No project is open"
 		R.gui.message(msg)
 		return nil,msg
@@ -563,7 +570,7 @@ function P.closeProject()
 	if sch and sch.dirty and R.leaveAsker and not R.leaveAsker(sch) then
 		return nil,"Cancelled"
 	end
-	R.closeProject()
+	R.closeLibrary()
 	return true
 end
 
@@ -671,11 +678,11 @@ end
 -- It is made from the schematic's ports (P.symbolDrawing) when it has some. Returns the representation (open it to
 -- change the symbol)
 function P.addSymbol(cname)
-	local prj = R.project()
+	local prj = R.library()
 	if not prj then
 		return nil,"No project is open"
 	end
-	local comp,msg = prj:ownLibrary():component(cname)
+	local comp,msg = prj:component(cname)
 	if not comp then
 		return nil,msg
 	end
@@ -701,9 +708,9 @@ function P.addSymbol(cname)
 			return nil,err
 		end
 	end
-	prj:ownLibrary():refresh()
-	R.events.emit("libraryChanged",prj:ownLibrary())
-	return prj:ownLibrary():component(cname):representation("symbol")
+	prj:refresh()
+	R.events.emit("libraryChanged",prj)
+	return prj:component(cname):representation("symbol")
 end
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1065,7 +1072,7 @@ local function buildWindow()
 			e.path = {top = path and path.top or rep.file,ids = ids,refs = refs}
 			local l = libEntry(e.lib)
 			local comp = l and l.library and l.library:component(e.comp)
-			local own = l and l.library and l.library.isProject
+			local own = l and l.library and (l.library == R.library())
 			local label = (e.ref or e.id).."   "..tostring(e.comp)..(own and "" or ("  ("..tostring(e.lib)..")"))
 			local key = e.sub and R.files.norm(e.sub.file):lower()
 			if key and ancestors[key] then label = label.."   (inside itself)" end
@@ -1081,7 +1088,7 @@ local function buildWindow()
 		htree:DeleteAllItems()
 		local hroot = htree:AddRoot("root")
 		if not prj then return end
-		local own = prj:ownLibrary()
+		local own = prj
 		local l = libEntry(own.name)
 		for _,c in ipairs(own:components()) do
 			local r = c:representation("schematic")
@@ -1153,7 +1160,7 @@ local function buildWindow()
 	fill = function()
 		tree:DeleteAllItems()
 		itemData = {[tree] = {},[htree] = {}}
-		local prj = R.project()
+		local prj = R.library()
 		local filter = search:GetValue():lower()
 		local root = tree:AddRoot("root")
 		-- the project, open
@@ -1161,7 +1168,7 @@ local function buildWindow()
 			tree:AppendItem(root,"No project: open or make one (Project menu, or the buttons above)")
 		end
 		for _,l in ipairs(P.libraries()) do
-			if l.library and l.library.isProject then
+			if l.library and (l.library == R.library()) then
 				local li = libraryItems(tree,root,l,"Project "..l.name,filter)
 				tree:Expand(li)
 			end
@@ -1170,7 +1177,7 @@ local function buildWindow()
 		local libs = tree:AppendItem(root,"Libraries")
 		local found = false
 		for _,l in ipairs(P.libraries()) do
-			if not (l.library and l.library.isProject) then
+			if not (l.library and (l.library == R.library())) then
 				local label
 				if l.library then
 					label = l.name.."  ("..l.library.componentMode..", "..l.library.pathMode..")"
@@ -1210,7 +1217,7 @@ local function buildWindow()
 				local inf = (l.library or P.offeredLibrary(l)):info()
 				-- (a description function answers for a component; the library's own is a text)
 				if type(inf.description) == "string" then lines[#lines + 1] = inf.description end
-				if l.library and not l.library.isProject then
+				if l.library and not (l.library == R.library()) then
 					lines[#lines + 1] = "In the project: components "..l.library.componentMode..", path "..l.library.pathMode
 				end
 				if not l.inProject then lines[#lines + 1] = "Placing from it adds it to the project" end
@@ -1316,12 +1323,12 @@ local function buildWindow()
 		local f = chooseFolder("Folder of the new project")
 		if not f then return end
 		local n = wx.wxGetTextFromUser("Project name","New project",R.files.name(f),frame)
-		if n ~= "" then result(R.newProject(f,n)) end
+		if n ~= "" then result(R.newLibrary(f,n)) end
 	end
 	local function openProject()
 		if not wxgui.askSave() then return end
 		local f = chooseFolder("Project folder (or a library folder, to edit the library)")
-		if f then result(R.openProject(f)) end
+		if f then result(R.openLibrary(f)) end
 	end
 	-- Open a library (of the project or offered) as the project, to edit its components and drawings
 	local function editLibrary(l)
@@ -1329,12 +1336,12 @@ local function buildWindow()
 		local q = "Open the library "..l.name.." as the project, to edit it?\n"..l.path..
 			"\n(The current project closes; open it again afterwards.)"
 		if wx.wxMessageBox(q,"Project manager",wx.wxYES_NO,frame) == wx.wxYES then
-			result(R.openProject(l.path))
+			result(R.openLibrary(l.path))
 		end
 	end
 	-- Add a library: to the project, or to the application's libraries (offered in every project, and without one)
 	local function addLibrary()
-		local prj = R.project()
+		local prj = R.library()
 		local f = chooseFolder("Library folder")
 		if not f then return end
 		local n = wx.wxGetTextFromUser("Library name","Add library",R.files.name(f),frame)
@@ -1373,9 +1380,9 @@ local function buildWindow()
 		end
 	end
 	local function newComponent(lname)
-		local prj = R.project()
+		local prj = R.library()
 		if not prj then return result(nil,"Open a project first") end
-		lname = lname or prj:ownLibrary().name
+		lname = lname or prj.name
 		local n = wx.wxGetTextFromUser("Component name (in "..lname..")","New component","",frame)
 		if n == "" then return end
 		local desc = wx.wxGetTextFromUser("Description","New component","",frame)
@@ -1401,14 +1408,14 @@ local function buildWindow()
 			menu:Append(id,label)
 			acts[id] = f
 		end
-		local prj = R.project()
+		local prj = R.library()
 		if d.kind == "library" then
 			local lib = d.lib.library
-			if not (lib and lib.isProject) then
+			if not (lib and (lib == R.library())) then
 				item("Edit the library as a project",function() editLibrary(d.lib) end)
 				menu:AppendSeparator()
 			end
-			if lib and lib.isProject then
+			if lib and (lib == R.library()) then
 				item("New schematic...",newSchematic)
 				item("New component...",function() newComponent(lib.name) end)
 			elseif lib then
@@ -1496,7 +1503,7 @@ local function buildWindow()
 					d.lib.library:refresh()
 					fill()
 				end)
-				if d.lib.library.isProject and d.comp:representation("schematic") and not d.comp:representation("symbol") then
+				if (d.lib.library == R.library()) and d.comp:representation("schematic") and not d.comp:representation("symbol") then
 					item("Make a symbol for the schematic",function()
 						local rep,msg = P.addSymbol(d.comp.name)
 						if result(rep,msg) and wxgui.askSave() then
@@ -1641,7 +1648,7 @@ local function buildWindow()
 	placeB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function() placeSelected() end)
 	openB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function() openSelected() end)
 	search:Connect(wx.wxEVT_COMMAND_TEXT_UPDATED,function() fill() end)
-	for _,ev in ipairs{"projectOpened","projectClosed","libraryAdded","libraryChanged","saved"} do
+	for _,ev in ipairs{"libraryOpened","libraryClosed","libraryAdded","libraryChanged","saved"} do
 		R.events.subscribe(ev,function()
 			fill()
 			show(nil)

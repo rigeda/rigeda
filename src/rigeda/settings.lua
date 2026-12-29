@@ -48,8 +48,7 @@ defaults = {
 	-- to direction: right, left, up or down), "square", "box", "dot", "circle" (size: half the side or the radius)
 	-- or "none" (the pin goes on the shape clicked). onShape: a click on a shape puts the pin on it, no graphic
 	pin = {graphic = "line", length = 20, direction = "right", size = 2, onShape = false},
-	defaults = {pathMode = "relative", componentMode = "linked"},	-- for libraries added to a project
-	-- How wires look by the names of their nets (Schematic:applyNetStyles); a project's netStyles come before these
+	-- How wires look by the names of their nets (Schematic:applyNetStyles); a library's netStyles come before these
 	netStyles = {{bus = true, width = 3, color = {70, 140, 255}}},
 	netPrefix = "_autoN",	-- the name of a net nothing names: this prefix and the net's number
 	splash = true,		-- the splash screen while rigeda starts

@@ -3,7 +3,7 @@
 --
 --   help.text([x])            the help as text: x = a function, a name ("Schematic:place", "place", "rigeda.jobs.start"),
 --                             a module, class or plugin (its table or its name: "jobs", "Schematic", "waves", "canvas"),
---                             an event ("projectOpened"), "events", or nothing (what there is)
+--                             an event ("libraryOpened"), "events", or nothing (what there is)
 --   help.find(text)           the functions whose name or description has the text (any case), as text
 --   help.catalog()            {entries = {...}, byName = {}, byFunc = {}, groups = {...}}: the functions of rigeda, its
 --                             modules and classes, the loaded plugins and the canvas (lua-gl). An entry: {name =,
@@ -197,7 +197,7 @@ local function sourceOf(t)
 end
 
 local WINDOW = {wxgui = true,splash = true}	-- the modules of the window: they need wx
-local CLASSES = {"Project","Library","Component","Representation","Schematic","Instance","Port","Net"}
+local CLASSES = {"Library","Component","Representation","Schematic","Instance","Port","Net"}
 
 function catalog()
 	local R = require("rigeda")
@@ -384,7 +384,7 @@ end
 
 local function overview(cat)
 	local t = {"rigeda's API. help(x): x = a function, a name (\"Schematic:place\", \"place\"), a module, class or",
-		"plugin (\"jobs\", \"Schematic\", \"waves\", \"canvas\"), an event (\"projectOpened\") or \"events\" (all of",
+		"plugin (\"jobs\", \"Schematic\", \"waves\", \"canvas\"), an event (\"libraryOpened\") or \"events\" (all of",
 		"them). find(\"text\") searches the names and descriptions.",""}
 	local kinds = {{"core","The core"},{"module","Modules"},{"class","Classes (rigeda.<Class>)"},{"plugin","Plugins"},
 		{"canvas","The canvas (lua-gl)"}}

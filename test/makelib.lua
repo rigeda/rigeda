@@ -53,7 +53,8 @@ local comps = {
 }
 
 files.mkdirs(LIB)
-data.save(LIB.."/library.lua",{name = "basic",description = "Test library of rigeda"},"rigeda library")
+data.saveTable(LIB.."/library.data.lua",{name = "basic",description = "Test library of rigeda",libraries = {}},
+	"rigeda library data")
 for name,c in pairs(comps) do
 	local dir = LIB.."/"..name
 	files.mkdirs(dir)

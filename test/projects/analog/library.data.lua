@@ -1,5 +1,5 @@
--- rigeda project
-return {
+-- rigeda library data
+{
 	data = {},
 	libraries = {
 		{
@@ -16,4 +16,5 @@ return {
 		},
 	},
 	name = "analog",
+	pinTypes = {"passive", "input", "output", "bidirectional", "power", "unspecified"},
 }

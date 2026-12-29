@@ -1,6 +1,6 @@
--- rigeda library "sheets": drawing frames with a title block. rigeda runs this file once, with the library and rigeda
--- as its arguments; each sheet describes itself in its component.lua. The sheets are made by tools/makesheets.lua;
--- this file is not.
+-- rigeda library "sheets": drawing frames with a title block; its code (its data is in library.data.lua). rigeda runs
+-- this file once, with the library and rigeda as its arguments; each sheet describes itself in its component.lua.
+-- The sheets are made by tools/makesheets.lua; this file is not.
 --
 -- What the library does with a sheet placed in a schematic:
 --   * fills in PROJECT, SCHEMATIC, CREATED and MODIFIED (the schematic's dates) when it is placed, when the
@@ -12,12 +12,7 @@
 local lib = ...
 local paper = require("rigeda.paper")
 
-local L = {
-	name = "sheets",
-	description = "Drawing sheets with a title block: ANSI A and B",
-	version = "0.2",
-	events = {},
-}
+local L = {events = {}}		-- its data is in library.data.lua
 
 local function date(t)
 	return os.date("%Y-%m-%d", t or os.time())
@@ -42,7 +37,7 @@ local function quietly(sch, inst, name, value)
 end
 
 local function fill(sch, inst)
-	quietly(sch, inst, "PROJECT", sch.project and sch.project.name or "")
+	quietly(sch, inst, "PROJECT", sch.library and sch.library.name or "")	-- the library it is in
 	quietly(sch, inst, "SCHEMATIC", sch.component and sch.component.name or "")
 	quietly(sch, inst, "CREATED", date(sch.created))
 	quietly(sch, inst, "MODIFIED", date(sch.modified or sch.created))

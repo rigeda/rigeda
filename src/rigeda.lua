@@ -3,7 +3,8 @@
 --   local rigeda = require("rigeda")
 --   rigeda.loadConfig(file[, userFile])     the application configuration (rigeda.config)
 --   rigeda.loadPlugins()                    the plugins of the configuration; returns the failures
---   rigeda.newProject(folder, name), rigeda.openProject(folder), rigeda.project()
+--   rigeda.newLibrary(folder, name), rigeda.openLibrary(folder), rigeda.library(), rigeda.closeLibrary()
+--                                           the library being worked on (the project manager calls it the project)
 --   rigeda.openSchematic(rep[, opts]), rigeda.schematic()   the open document: a schematic, or a drawing (a .dia
 --                                           representation such as a symbol) opened for editing (kind "drawing").
 --                                           opts.path: the instance path it is reached by (descending into a block)
@@ -13,14 +14,15 @@
 --                                           rigeda.leaveAsker(sch) first when the open schematic has changes
 --   rigeda.parentOf(path)                   the schematic one level up of an instance path: its representation,
 --                                           its own path (nil at the top) and the id of the instance; or nil,msg
---   rigeda.representationOf(file)           the representation of the project (its libraries) with this file
+--   rigeda.representationOf(file)           the representation with this file, of the library being worked on or
+--                                           of a library of its list
 --   rigeda.annotators                       what fills the parts' annotation slots: one annotator active at a time
 --                                           (register, activate, deactivate, active, refresh; rigeda/annotators.lua)
 --   rigeda.formats.register(prefix, resolver), .unregister(prefix), .prefixes()   namespaces of the property texts:
 --                                           $(<prefix><key>) is resolver(inst, key) (value[, unit]), not a property
 --                                           (schematic.lua: Property texts); rigeda.formats.eng(v) 1.5m, 2.2k
 --   rigeda.saveUserConfig([keys])           write the plugin list (or keys) to the user configuration file
---   rigeda.Project, Library, Component, Representation, Schematic, Instance, Port, Net
+--   rigeda.Library, Component, Representation, Schematic, Instance, Port, Net
 --                                           the classes: every object finds the keys of its class table, so a
 --                                           plugin adds methods by adding keys (rigeda.Port.type = function...)
 --   rigeda.events, rigeda.plugins, rigeda.gui, rigeda.jobs (background work), rigeda.files, rigeda.data
@@ -33,7 +35,7 @@
 --   rigeda.trustLibrary(lib), rigeda.trust(folder), rigeda.trustAsker   whether a library's code runs (it does,
 --                                           unless the configuration's askLibraryTrust is set)
 --
--- A component describes itself in its component.lua (see project.lua). A library's library.lua runs once: it gives
+-- A component describes itself in its component.lua (see library.lua). A library's library.lua runs once: it gives
 -- its components the environment their files run in, and gets the events of its instances and of the schematics
 -- that use it.
 
@@ -62,10 +64,10 @@ _ENV = M
 _VERSION = "1.2026.12.19.01"
 
 -- The classes, and the metatables of their objects
-Project,Library,Component,Representation = {},{},{},{}
+Library,Component,Representation = {},{},{}
 Schematic,Instance,Port,Net = {},{},{},{}
 meta = {}
-for name,class in pairs{Project = Project,Library = Library,Component = Component,Representation = Representation,
+for name,class in pairs{Library = Library,Component = Component,Representation = Representation,
 		Schematic = Schematic,Instance = Instance,Port = Port,Net = Net} do
 	meta[name] = {__index = class,__name = "rigeda."..name}
 end
@@ -82,7 +84,7 @@ log = require("rigeda.log")
 help = require("rigeda.help")
 log.watchJobs()
 settings = require("rigeda.settings")
-local projectM = require("rigeda.project")
+local libraryM = require("rigeda.library")
 local schematicM = require("rigeda.schematic")
 formats = {register = schematicM.registerFormat,unregister = schematicM.unregisterFormat,
 	prefixes = schematicM.formatPrefixes,eng = schematicM.eng}
@@ -98,7 +100,7 @@ local function applyLogConfig(cfg)
 end
 applyLogConfig(config)
 canvas = nil		-- the lua-gl canvas
-local currentProject,currentSchematic
+local currentLibrary,currentSchematic		-- the library being worked on (opened), the open schematic
 
 -- Report a message to the user and the log. level: "info", "warning", "error"
 function report(level,text)
@@ -232,14 +234,14 @@ function trustLibrary(lib)
 end
 
 -- The library of an instance: of an embedded one, the copy embedded with it (Schematic:embeddedLibrary); else the
--- project's. nil without one
+-- one of its schematic's library's list. nil without one
 local function libraryOf(inst)
 	if inst.embedded and inst.schematic then
 		local l = inst.schematic:embeddedLibrary(inst.lib)
 		if l then return l end
 	end
-	local prj = inst.schematic and inst.schematic.project
-	return prj and (prj:library(inst.lib))
+	local lib = inst.schematic and inst.schematic.library
+	return lib and (lib:library(inst.lib))
 end
 
 -- Events go to library code: an event with an instance to the instance's library, else an event with a schematic to
@@ -425,8 +427,9 @@ function setCanvas(cnvobj)
 	end
 end
 
-function project()
-	return currentProject
+-- The library being worked on (opened with openLibrary), or nil
+function library()
+	return currentLibrary
 end
 
 function schematic()
@@ -441,42 +444,46 @@ local function closeSchematic()
 	end
 end
 
-local function setProject(prj)
+local function setCurrent(lib)
 	closeSchematic()
-	if currentProject then
-		events.emit("projectClosed",currentProject)
+	if currentLibrary then
+		local old = currentLibrary
+		currentLibrary = nil
+		events.emit("libraryClosed",old)
 	end
-	currentProject = prj
-	events.emit("projectOpened",prj)
-	return prj
+	currentLibrary = lib
+	events.emit("libraryOpened",lib)
+	return lib
 end
 
-function newProject(folder,name)
-	local prj,msg = projectM.newProject(folder,name)
-	if not prj then
+-- Make a new library in folder (with its data file) and work on it. Returns it or nil,msg
+function newLibrary(folder,name)
+	local lib,msg = libraryM.create(folder,name)
+	if not lib then
 		return nil,msg
 	end
-	trust(prj.folder)		-- its library.lua was written here
-	return setProject(prj)
+	return setCurrent(lib)
 end
 
-function openProject(folder)
-	local prj,msg = projectM.openProject(folder)
-	if not prj then
+-- Work on the library in folder (the one before is closed). Returns it or nil,msg
+function openLibrary(folder)
+	local lib,msg = libraryM.open(folder)
+	if not lib then
 		return nil,msg
 	end
-	return setProject(prj)
+	return setCurrent(lib)
 end
 
 -- Open a schematic representation on the canvas (the current schematic is closed without saving: check dirty first).
--- rep may also be a component of the project library (its "schematic" or default representation) or its name.
--- Returns the schematic or nil,msg
+-- rep may also be a component (its "schematic" or default representation), or the name of a component of the
+-- library being worked on. The schematic is in its component's library: its parts are found through that library's
+-- list. Returns the schematic or nil,msg
 function openSchematic(rep,opts)
-	if not currentProject then
-		return nil,"No project is open"
+	if not currentLibrary then
+		return nil,"No library is open"
 	end
 	if type(rep) == "string" then
-		local c,msg = currentProject:ownLibrary():component(rep)
+		local c,msg = currentLibrary:component(rep)
 		if not c then
 			return nil,msg
 		end
@@ -498,9 +505,9 @@ function openSchematic(rep,opts)
 	closeSchematic()
 	local sch,msg
 	if rep:kind() == "drawing" then
-		sch,msg = schematicM.openDrawing(rep,canvas,currentProject)
+		sch,msg = schematicM.openDrawing(rep,canvas,rep.component.library or currentLibrary)
 	else
-		sch,msg = schematicM.open(rep,canvas,currentProject)
+		sch,msg = schematicM.open(rep,canvas,rep.component.library or currentLibrary)
 	end
 	if not sch then
 		return nil,msg
@@ -522,11 +529,11 @@ function openSchematic(rep,opts)
 	return sch
 end
 
--- The representation of the project (its own library, then the others) that is this file, or nil
+-- The representation that is this file: of the library being worked on, then of the libraries of its list; or nil
 function representationOf(file)
-	if not currentProject or not file then return nil end
+	if not currentLibrary or not file then return nil end
 	local f = files.norm(file):lower()
-	for _,lib in ipairs(currentProject:libraries()) do
+	for _,lib in ipairs(currentLibrary:libraries()) do
 		for _,c in ipairs(lib:components()) do
 			for _,r in ipairs(c:representations()) do
 				if r.file and files.norm(r.file):lower() == f then return r end
@@ -542,7 +549,7 @@ function parentOf(path)
 	end
 	local rep = representationOf(path.top)
 	if not rep then
-		return nil,"The top schematic is not in the project: "..tostring(path.top)
+		return nil,"The top schematic is not in the library: "..tostring(path.top)
 	end
 	-- down from the top along the path, but for its last instance
 	local ids,refs = {},{}
@@ -618,7 +625,7 @@ function readSchematic(rep)
 			return nil,msg
 		end
 	end
-	return schematicM.open(rep,readCanvas,currentProject,true)
+	return schematicM.open(rep,readCanvas,rep.component.library or currentLibrary,true)
 end
 
 -- Close the open schematic or drawing without saving (check dirty first)
@@ -630,14 +637,14 @@ function closeDocument()
 	end
 end
 
--- Close the project (for tests and the GUI)
-function closeProject()
+-- Stop working on the library (for tests and the GUI)
+function closeLibrary()
 	closeSchematic()
-	if currentProject then
-		-- gone before the listeners hear it: rigeda.project() is nil for them (the event gives the project)
-		local prj = currentProject
-		currentProject = nil
-		events.emit("projectClosed",prj)
+	if currentLibrary then
+		-- gone before the listeners hear it: rigeda.library() is nil for them (the event gives the library)
+		local lib = currentLibrary
+		currentLibrary = nil
+		events.emit("libraryClosed",lib)
 	end
 	if canvas then
 		resetCanvas(canvas)
@@ -645,10 +652,10 @@ function closeProject()
 	end
 end
 
--- Forget the plugins, listeners, GUI records and the project (for tests)
+-- Forget the plugins, listeners, GUI records and the library being worked on (for tests)
 function reset()
 	canvasHooks = {}
-	closeProject()
+	closeLibrary()
 	plugins.reset()
 	events.clear()
 	events.setReporter(report)

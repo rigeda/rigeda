@@ -1,22 +1,25 @@
--- Projects, libraries, components and representations.
+-- Libraries, components and representations.
 --
 -- On disk:
---   <project>/project.lua                 {name=, libraries = {{name=, path=, pathMode=, componentMode=}, ...}, data=,
---                                          netStyles= (see Schematic:applyNetStyles)}
---   <library>/library.lua                 (optional) the library's code: what the library means (see below)
+--   <library>/library.data.lua            (optional) the library's data, a table file (no code; rigeda writes it):
+--                                          {name=, description=, version=, pinTypes = {...},
+--                                          libraries = {{name=, path=, pathMode=, componentMode=}, ...} (the libraries
+--                                          its schematics use), data=, netStyles= (see Schematic:applyNetStyles)}
+--   <library>/library.lua                 (optional) the library's code (see below)
 --   <library>/<component>/component.lua   {default = <the representation placed>, description=, prefix=, pins=,
 --                                          properties=, ...; representations = {{name=, file=}, ...} (optional)}
 --   <library>/<component>/*.dia           drawings (lua-gl save strings); *.sch schematics (see schematic.lua);
 --                                          any other files (datasheets, models, spreadsheets ...) belong to it too
+-- There are only libraries: the one opened (rigeda.openLibrary) is the one being worked on, which the project manager
+-- calls the project. A library's schematics place parts from it and from the libraries its list names, each with how
+-- it is kept (path relative or absolute, parts linked or embedded); a part's library is found through the list of the
+-- library its schematic is in. A project.lua of before is read as a library's data and replaced by library.data.lua.
 -- A component is its folder: every file in it describes the same component. Its representations are its drawings
 -- and schematics (any of them can be placed or opened); default says which one is placed. What a placed part's
 -- details are (a schematic, a model) is for the netlisters to find in the folder (their traversal lists).
--- The project folder is itself a library (named after the project), always linked. A library folder without a
--- project.lua opens as a project as well, to edit the library (openProject).
 -- The representations: those a component.lua lists, then every other .dia and .sch file of the folder, named after
 -- the file without its extension (with the extension when that name is taken).
--- component.lua, project.lua and schematics are data: they run without globals.
---
+
 -- A component describes itself: its component.lua gives what the core and the plugins ask (Component:description(),
 -- prefix(), pins(), propertyDefs()), read by the core:
 --   description = "Resistor", prefix = "R",
@@ -54,7 +57,7 @@ package.loaded[...] = M
 _ENV = M
 
 local R = require("rigeda")
-local Project,Library,Component,Representation = R.Project,R.Library,R.Component,R.Representation
+local Library,Component,Representation = R.Library,R.Component,R.Representation
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Representation
@@ -235,30 +238,124 @@ end
 ------------------------------------------------------------------------------------------------------------------------
 -- Library
 
-local function newLibrary(project,spec,isProject)
+local DATAFILE = "library.data.lua"	-- a library's data: a table file (data.loadTable), written by rigeda
+local OLDFILE = "project.lua"		-- what it was called before: read once, then replaced by DATAFILE
+
+-- The library.lua files rigeda wrote for new projects before (only pin types): replaced by the data file's pinTypes
+OLDCODE = {
+	[[-- The code of the project's library: what its components mean. It reads the component.lua fields in the
+-- standard way (rigeda.libkit); change or add to it for the project's own needs.
+local lib = ...		-- the library (the second argument is rigeda, the API, for code you add)
+local kit = require("rigeda.libkit")
+return kit.standard(lib, {
+	pinTypes = {"passive", "input", "output", "bidirectional", "power", "unspecified"},
+})
+]],
+	[[-- The project's library: its data, and any code its components' files can use (what this file defines is their
+-- environment). Each component describes itself in its component.lua.
+return {
+	pinTypes = {"passive", "input", "output", "bidirectional", "power", "unspecified"},
+}
+]],
+}
+
+-- The library's data file, read once: {name=, description=, version=, pinTypes=, libraries=, data=, netStyles=, ...}
+-- or {}. A project.lua of before is read when there is no data file, and replaced by one
+local function loadData(self)
+	if self._data then
+		return self._data
+	end
+	local file = files.join(self.folder,DATAFILE)
+	local old = files.join(self.folder,OLDFILE)
+	local t,msg
+	if files.isFile(file) then
+		t,msg = data.loadTable(file)
+	elseif files.isFile(old) then
+		t,msg = data.load(old)
+		if t then
+			-- a library.lua that rigeda wrote (pin types only) goes: they are in the data file now
+			local code = files.join(self.folder,"library.lua")
+			local text = files.isFile(code) and files.readFile(code):gsub("\r\n","\n")
+			local written
+			for _,c in ipairs(OLDCODE) do written = written or text == c end
+			if written then
+				t.pinTypes = t.pinTypes or tu.copyTable(NEWPINTYPES,{},true)
+			end
+			if data.saveTable(file,t,"rigeda library data") then
+				files.removeTree(old)
+				if written then files.removeTree(code) end
+			end
+		end
+	end
+	if not t then
+		if msg then R.report("error","Library "..tostring(self.name)..": "..tostring(msg)) end
+		t = {}
+	end
+	self._data = t
+	self.data = type(t.data) == "table" and t.data or {}
+	self.netStyles = t.netStyles
+	return t
+end
+
+-- A library object: the library in folder, known by name. owner: the library whose list holds it (nil for one opened,
+-- offered or embedded with parts); spec: how the owner keeps it {path=, pathMode=, componentMode=}
+local function makeLibrary(folder,name,owner,spec)
+	spec = spec or {}
 	local lib = setmetatable({
-		project = project,
-		name = spec.name,
-		storedPath = spec.path,
-		pathMode = spec.pathMode or (files.isAbs(spec.path) and "absolute" or "relative"),
-		componentMode = isProject and "linked" or (spec.componentMode or "linked"),
-		isProject = isProject or false,
+		folder = folder,
+		name = name,
+		owner = owner,
+		storedPath = spec.path or folder,
+		pathMode = spec.pathMode or "absolute",
+		componentMode = spec.componentMode or "linked",
 	},R.meta.Library)
-	lib.folder = files.abs(spec.path,project.folder)
+	loadData(lib)
+	lib.name = lib.name or lib:ownName()
 	return lib
 end
 
--- A library that is not in a project (a library offered to add): its folder and name. Its code runs as in a project
-function library(folder,name)
-	folder = files.abs(folder)
-	return setmetatable({
-		name = name or files.name(folder),
-		folder = folder,
-		storedPath = folder,
-		pathMode = "absolute",
-		componentMode = "linked",
-		isProject = false,
-	},R.meta.Library)
+-- A library by its folder, in no library's list (opened, offered, or the copy embedded with parts): name as it is
+-- called (default: its own name)
+function at(folder,name)
+	return makeLibrary(files.abs(folder),name)
+end
+
+-- Its own name: the name in its data file, else its folder's
+function Library:ownName()
+	return loadData(self).name or files.name(self.folder)
+end
+
+-- Its data (the data file's table): name, description, version, pinTypes, libraries, data, netStyles ...
+function Library:info()
+	return loadData(self)
+end
+
+-- The libraries it uses (its list), itself first
+function Library:libraries()
+	if not self.libs then
+		self.libs = {self}
+		for _,spec in ipairs(loadData(self).libraries or {}) do
+			if type(spec) == "table" and type(spec.name) == "string" and type(spec.path) == "string" then
+				self.libs[#self.libs + 1] = makeLibrary(files.abs(spec.path,self.folder),spec.name,self,spec)
+			end
+		end
+	end
+	return self.libs
+end
+
+-- The library with this name as this library calls it: itself (its own name, or the name it is known by), or one of
+-- its list. nil,msg when there is none
+function Library:library(name)
+	if name == self.name or name == self:ownName() then
+		return self
+	end
+	local libs = self:libraries()
+	for i = 2,#libs do
+		if libs[i].name == name then
+			return libs[i]
+		end
+	end
+	return nil,"Library "..tostring(self.name).." has no library "..tostring(name)
 end
 
 -- The components of the library (folders with a component.lua), sorted by name
@@ -289,7 +386,7 @@ end
 -- Read the folder again (after components or library.lua were changed on disk)
 function Library:refresh()
 	self._comps = nil
-	self._code = nil
+	CODE[self.folder] = nil
 end
 
 -- Make a new component in the library: a folder with component.lua and the empty representation files.
@@ -397,17 +494,20 @@ function Component:setFields(fields)
 	return true
 end
 
--- Run library.lua once (when the library is first used): the table it returns (its data and hooks) and the environment
--- it ran in, which its components' files run in. {} without a library.lua, when it fails (reported), and when its code
--- may not run (rigeda.trustLibrary)
+CODE = {}	-- folder -> {code =, env =}: a library's code runs once, however many lists name it
+
+-- Run library.lua once (when the library is first used): the table it returns (its hooks) and the environment it ran
+-- in, which its components' files run in. {} without a library.lua, when it fails (reported), and when its code may
+-- not run (rigeda.trustLibrary)
 local function runLibrary(self)
-	if self._code then
-		return
+	if CODE[self.folder] then
+		return CODE[self.folder]
 	end
-	self._code,self._env = {},setmetatable({},{__index = _G})
+	local c = {code = {},env = setmetatable({},{__index = _G})}
+	CODE[self.folder] = c
 	local file = files.join(self.folder,"library.lua")
 	if not files.isFile(file) or not R.trustLibrary(self) then
-		return
+		return c
 	end
 	local env = setmetatable({},{__index = _G})
 	local chunk,msg = loadfile(file,"t",env)
@@ -419,33 +519,27 @@ local function runLibrary(self)
 	end
 	if not ok then
 		R.report("error","Library "..self.name..": "..tostring(res))
-		return
+		return c
 	end
-	self._code = type(res) == "table" and res or {}
-	self._env = env
+	c.code = type(res) == "table" and res or {}
+	c.env = env
+	return c
 end
 
--- The table library.lua returned: the library's data (name, description, version, pinTypes) and its events, or {}
+-- The table library.lua returned (its hooks: events), or {}
 function Library:code()
-	runLibrary(self)
-	return self._code
+	return runLibrary(self).code
 end
 
 -- The environment library.lua ran in: its components' files (component.lua, netlist.<mode>.lua, menu.lua) run in it,
 -- so they can use what it defines
 function Library:env()
-	runLibrary(self)
-	return self._env
+	return runLibrary(self).env
 end
 
--- The data of library.lua (its table), or {}
-function Library:info()
-	return self:code()
-end
-
--- The pin types of the library (its pinTypes), or {}
+-- The pin types of the library (its data's pinTypes, else its code's), or {}
 function Library:pinTypes()
-	local t = self:code().pinTypes
+	local t = loadData(self).pinTypes or self:code().pinTypes
 	if type(t) == "function" then
 		local ok,res = pcall(t,self)
 		t = ok and res
@@ -506,45 +600,12 @@ function Component:propertyDef(name)
 end
 
 ------------------------------------------------------------------------------------------------------------------------
--- Project
+-- Opening, making and changing libraries
 
-local PROJECTFILE = "project.lua"
-
--- library.lua of a new project: the data of the project's library (its components describe themselves)
-LIBRARYCODE = [==[-- The project's library: its data, and any code its components' files can use (what this file defines is their
--- environment). Each component describes itself in its component.lua.
-return {
-	pinTypes = {"passive", "input", "output", "bidirectional", "power", "unspecified"},
-}
-]==]
-
--- Make a new project in folder (made if needed). Returns the project or nil,msg
-function newProject(folder,name)
-	folder = files.abs(folder)
-	if files.isFile(files.join(folder,PROJECTFILE)) then
-		return nil,"There is already a project in "..folder
-	end
-	local ok,msg = files.mkdirs(folder)
-	if not ok then
-		return nil,msg
-	end
-	ok,msg = data.save(files.join(folder,PROJECTFILE),{name = name or files.name(folder),libraries = {}},"rigeda project")
-	if not ok then
-		return nil,msg
-	end
-	local lf = files.join(folder,"library.lua")
-	if not files.isFile(lf) then
-		ok,msg = files.writeFile(lf,LIBRARYCODE)
-		if not ok then
-			return nil,msg
-		end
-	end
-	return openProject(folder)
-end
-
--- A library folder: it has a library.lua or a component (a folder with a component.lua)
+-- A library folder: it has a data file, a library.lua or a component (a folder with a component.lua)
 local function isLibraryFolder(folder)
-	if files.isFile(files.join(folder,"library.lua")) then
+	if files.isFile(files.join(folder,DATAFILE)) or files.isFile(files.join(folder,OLDFILE))
+		or files.isFile(files.join(folder,"library.lua")) then
 		return true
 	end
 	for _,d in ipairs(files.list(folder,"directory")) do
@@ -555,60 +616,48 @@ local function isLibraryFolder(folder)
 	return false
 end
 
--- Open the project in folder. Returns the project or nil,msg.
--- A library folder without a project.lua opens as a project too (to edit the library): its name is the folder's, it
--- has no other libraries, and project.lua is written only when the project is saved (a library is added to it)
-function openProject(folder)
+-- Open the library in folder (to work on it). Returns the library or nil,msg
+function open(folder)
 	folder = files.abs(folder)
-	local t,msg
-	if not files.isFile(files.join(folder,PROJECTFILE)) and files.isDir(folder) and isLibraryFolder(folder) then
-		t = {name = files.name(folder),libraries = {}}
-	else
-		t,msg = data.load(files.join(folder,PROJECTFILE))
+	if not files.isDir(folder) then
+		return nil,"No folder "..folder
 	end
-	if not t then
-		return nil,"Not a project: "..msg
+	if not isLibraryFolder(folder) then
+		return nil,"Not a library: "..folder
 	end
-	local prj = setmetatable({
-		folder = folder,
-		name = t.name or files.name(folder),
-		data = t.data or {},
-		netStyles = t.netStyles,
-		libs = {},
-	},R.meta.Project)
-	prj.libs[1] = newLibrary(prj,{name = prj.name,path = "."},true)
-	for _,spec in ipairs(t.libraries or {}) do
-		if spec.name == prj.name then
-			return nil,"A library has the name of the project: "..spec.name
-		end
-		prj.libs[#prj.libs + 1] = newLibrary(prj,spec)
-	end
-	return prj
-end
-
--- The libraries of the project, the project's own library first
-function Project:libraries()
-	return self.libs
-end
-
--- The project's library with this name (its own library is the first), or nil,msg
-function Project:library(name)
-	for _,l in ipairs(self.libs) do
-		if l.name == name then
-			return l
+	local lib = at(folder)
+	for i,l in ipairs(lib:libraries()) do
+		if i > 1 and l.name == lib.name then
+			return nil,"A library of its list has its own name: "..l.name
 		end
 	end
-	return nil,"The project has no library "..tostring(name)
+	return lib
 end
 
--- The project's own library
-function Project:ownLibrary()
-	return self.libs[1]
+-- The pin types a new library starts with
+NEWPINTYPES = {"passive","input","output","bidirectional","power","unspecified"}
+
+-- Make a new library in folder (made if needed), with its data file. Returns it (opened) or nil,msg
+function create(folder,name)
+	folder = files.abs(folder)
+	if files.isFile(files.join(folder,DATAFILE)) or files.isFile(files.join(folder,OLDFILE)) then
+		return nil,"There is already a library in "..folder
+	end
+	local ok,msg = files.mkdirs(folder)
+	if not ok then
+		return nil,msg
+	end
+	ok,msg = data.saveTable(files.join(folder,DATAFILE),{name = name or files.name(folder),libraries = {},
+		pinTypes = tu.copyTable(NEWPINTYPES,{},true)},"rigeda library data")
+	if not ok then
+		return nil,msg
+	end
+	return open(folder)
 end
 
-local function storePath(prj,abs,pathMode)
+local function storePath(owner,abs,pathMode)
 	if pathMode == "relative" then
-		local r = files.rel(abs,prj.folder)
+		local r = files.rel(abs,owner.folder)
 		if not r then
 			return abs,"absolute","The library "..abs.." is on another drive: its path is stored absolute"
 		end
@@ -617,16 +666,16 @@ local function storePath(prj,abs,pathMode)
 	return abs,"absolute"
 end
 
--- Add a library: spec = {name=, path=, pathMode=, componentMode=}. path is absolute or relative to the current folder.
--- pathMode ("relative" or "absolute": how the path is kept) and componentMode ("linked" or "embedded": how parts are
--- placed from it, unless the placing says) must be given: the core chooses neither. Returns the library (and a
--- warning) or nil,msg.
-function Project:addLibrary(spec)
+-- Add a library to its list: spec = {name=, path=, pathMode=, componentMode=}. path is absolute or relative to the
+-- current folder. pathMode ("relative" or "absolute": how the path is kept) and componentMode ("linked" or
+-- "embedded": how parts are placed from it, unless the placing says) must be given: the core chooses neither.
+-- Returns the library (and a warning) or nil,msg. Saved with Library:save()
+function Library:addLibrary(spec)
 	if type(spec) ~= "table" or type(spec.name) ~= "string" or type(spec.path) ~= "string" then
 		return nil,"addLibrary needs {name=, path=}"
 	end
 	if self:library(spec.name) then
-		return nil,"The project already has a library "..spec.name
+		return nil,"The library "..self.name.." already has a library "..spec.name
 	end
 	local abs = files.abs(spec.path)
 	if not files.isDir(abs) then
@@ -640,20 +689,21 @@ function Project:addLibrary(spec)
 		return nil,"componentMode must be linked or embedded"
 	end
 	local stored,mode,warning = storePath(self,abs,pathMode)
-	local lib = newLibrary(self,{name = spec.name,path = stored,pathMode = mode,componentMode = componentMode})
-	self.libs[#self.libs + 1] = lib
+	local lib = makeLibrary(abs,spec.name,self,{path = stored,pathMode = mode,componentMode = componentMode})
+	local libs = self:libraries()
+	libs[#libs + 1] = lib
 	return lib,warning
 end
 
--- Change how a library is kept: opts = {pathMode=, componentMode=}. componentMode applies to components placed from
--- now on. Returns the library (and a warning) or nil,msg
-function Project:setLibrary(name,opts)
+-- Change how a library of its list is kept: opts = {pathMode=, componentMode=}. componentMode applies to components
+-- placed from now on. Returns the library (and a warning) or nil,msg
+function Library:setLibrary(name,opts)
 	local lib,msg = self:library(name)
 	if not lib then
 		return nil,msg
 	end
-	if lib.isProject then
-		return nil,"The project's own library is always linked with a relative path"
+	if lib == self then
+		return nil,"A library is not in its own list"
 	end
 	local warning
 	if opts.pathMode then
@@ -671,37 +721,47 @@ function Project:setLibrary(name,opts)
 	return lib,warning
 end
 
--- Take a library out of the project (not its own; the folder stays). Returns true or nil,msg
-function Project:removeLibrary(name)
-	for i = 2,#self.libs do
-		if self.libs[i].name == name then
-			table.remove(self.libs,i)
+-- Take a library out of its list (the folder stays). Returns true or nil,msg
+function Library:removeLibrary(name)
+	local libs = self:libraries()
+	for i = 2,#libs do
+		if libs[i].name == name then
+			table.remove(libs,i)
 			return true
 		end
 	end
-	return nil,"The project has no library "..tostring(name).." to remove"
+	return nil,"The library "..self.name.." has no library "..tostring(name).." to remove"
 end
 
--- Write project.lua
-function Project:save()
-	local libs = {}
-	for i = 2,#self.libs do
-		local l = self.libs[i]
-		libs[#libs + 1] = {name = l.name,path = l.storedPath,pathMode = l.pathMode,componentMode = l.componentMode}
+-- Write its data file: its list, data and netStyles, with the other keys the file has
+function Library:save()
+	local t = tu.copyTable(loadData(self),{},true)
+	local list = {}
+	local libs = self:libraries()
+	for i = 2,#libs do
+		local l = libs[i]
+		list[#list + 1] = {name = l.name,path = l.storedPath,pathMode = l.pathMode,componentMode = l.componentMode}
 	end
-	return data.save(files.join(self.folder,PROJECTFILE),{name = self.name,libraries = libs,data = self.data,netStyles = self.netStyles},
-		"rigeda project")
+	t.libraries = list
+	t.name = self:ownName()
+	t.data = self.data
+	t.netStyles = self.netStyles
+	local ok,msg = data.saveTable(files.join(self.folder,DATAFILE),t,"rigeda library data")
+	if ok then
+		self._data = t
+	end
+	return ok,msg
 end
 
--- Make a component in the project library for a new schematic: <project>/<name>/component.lua and schematic.sch.
+-- Make a component in the library for a new schematic: <library>/<name>/component.lua and schematic.sch.
 -- Returns the component or nil,msg
-function Project:newSchematic(name)
+function Library:newSchematic(name)
 	if type(name) ~= "string" or not name:match("^[%w_%-%.]+$") then
 		return nil,"A schematic name can have letters, digits, _ - and ."
 	end
 	local folder = files.join(self.folder,name)
 	if files.exists(folder) then
-		return nil,"There is already a "..name.." in the project"
+		return nil,"There is already a "..name.." in the library"
 	end
 	local ok,msg = data.save(files.join(folder,"component.lua"),{
 		representations = {{name = "schematic",file = "schematic.sch"}},
@@ -714,9 +774,8 @@ function Project:newSchematic(name)
 	if not ok then
 		return nil,msg
 	end
-	local lib = self:ownLibrary()
-	lib:refresh()
-	return lib:component(name)
+	self:refresh()
+	return self:component(name)
 end
 
 return M

@@ -109,16 +109,17 @@ end
 local function num(d) return {type = "number",description = d} end
 local function str(d) return {type = "string",description = d} end
 
-tool("status","rigeda's version, the open project and schematic, the loaded plugins and how coordinates work.",{},nil,
+tool("status","rigeda's version, the library worked on (the project) and the open schematic, the loaded plugins "..
+	"and how coordinates work.",{},nil,
 	function()
-		local prj,s = R.project(),R.schematic()
+		local prj,s = R.library(),R.schematic()
 		local plugins = {}
 		for _,p in ipairs(R.plugins.describe and R.plugins.describe() or {}) do
 			if p.state == "loaded" then plugins[#plugins + 1] = p.name end
 		end
 		return {text{
 			version = R._VERSION,
-			project = prj and {name = prj.name,folder = prj.folder} or nil,
+			library = prj and {name = prj.name,folder = prj.folder} or nil,
 			schematic = s and {name = s.component and s.component.name,kind = s.kind or "schematic",
 				changed = s.dirty and true or false} or nil,
 			plugins = array(plugins),
@@ -127,11 +128,12 @@ tool("status","rigeda's version, the open project and schematic, the loaded plug
 		}}
 	end)
 
-tool("list_components","The libraries of the project and their components (name, description, pins).",
+tool("list_components","The library worked on and the libraries of its list, with their components (name, "..
+	"description, pins).",
 	{library = str("Only this library (default: all)")},nil,
 	function(a)
-		local prj = R.project()
-		if not prj then error("No project is open",0) end
+		local prj = R.library()
+		if not prj then error("No library is open",0) end
 		local out = {}
 		for _,lib in ipairs(prj:libraries()) do
 			if not a.library or a.library == lib.name then
@@ -147,7 +149,7 @@ tool("list_components","The libraries of the project and their components (name,
 		return {text(array(out))}
 	end)
 
-tool("open_schematic","Open a schematic of the project's own library by its component name (saving is up to you: "..
+tool("open_schematic","Open a schematic of the library worked on by its component name (saving is up to you: "..
 	"an unsaved schematic is not closed).",{name = str("The schematic's component name")},{"name"},
 	function(a)
 		local s = R.schematic()
@@ -423,7 +425,7 @@ tool("screenshot","A picture (PNG) of the open schematic: the whole drawing (def
 	end)
 
 tool("run_lua","(Admin) Run Lua in rigeda, as in its Lua terminal: the global rigeda is the API (rigeda.schematic(), "..
-	"rigeda.project(), ...; see the README's \"Using the API\"). Returns what it prints and returns.",
+	"rigeda.library(), ...; see the README's \"Using the API\"). Returns what it prints and returns.",
 	{code = str("Lua code")},{"code"},
 	function(a)
 		local out = {}
@@ -573,7 +575,7 @@ local function toolList(admin)
 	return array(out)
 end
 
-local INSTRUCTIONS = "rigeda is a schematic editor. Call status first. Parts come from the project's libraries "..
+local INSTRUCTIONS = "rigeda is a schematic editor. Call status first. Parts come from the library worked on and its list "..
 	"(list_components); place them, wire their pins (get_schematic gives the pins' positions) and name nets with "..
 	"labels. Coordinates are on a grid of 10, y grows upward. Each change is one undo step; save when done. "..
 	"screenshot shows the drawing."

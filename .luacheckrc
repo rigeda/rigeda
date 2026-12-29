@@ -5,7 +5,8 @@
 std = "lua53"
 unused_args = false			-- callbacks and methods keep their full argument lists
 max_line_length = 140
-exclude_files = {"test/out/**", "test/libs/**", "libs/**"}
+-- *.data.lua: table files (a library's library.data.lua), a table and no statement: not Lua chunks
+exclude_files = {"test/out/**", "test/libs/**", "libs/**", "**/*.data.lua"}
 
 files["src/rigeda.lua"] = {allow_defined_top = true, module = true, globals = {"_ENV", "_VERSION"}}
 files["src/rigeda/"] = {allow_defined_top = true, module = true, globals = {"_ENV"}, read_globals = {"wx"}}

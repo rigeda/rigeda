@@ -269,16 +269,16 @@ function Instance:component()
 end
 
 -- The library the instance is placed from: for an embedded one, the copy embedded with it (Schematic:embeddedLibrary);
--- else the schematic's project's. nil without one
+-- else the one of the schematic's library's list. nil without one
 function Instance:library()
 	if self.embedded then
 		local l = self.schematic:embeddedLibrary(self.lib)
 		if l then return l end
 	end
-	return self.schematic.project and (self.schematic.project:library(self.lib))
+	return self.schematic.library and (self.schematic.library:library(self.lib))
 end
 
--- The answers of the instance's library about its component (project.lua, Library code); nil or {} without one
+-- What the instance's component says about itself (library.lua: Component); nil without one
 function Instance:prefix()
 	local c = self:component()
 	return c and c:prefix()
@@ -757,7 +757,7 @@ end
 -- changed are updated. Returns the schematic or nil,msg. read: the canvas is only for reading the schematic (the
 -- netlister's): it is erased, not set up for editing (no canvas hooks, no canvasReset event).
 -- sch.created and sch.modified are the dates (os.time) of the file, or of the file's last change when it has none
-function open(rep,cnvobj,project,read)
+function open(rep,cnvobj,library,read)
 	if rep:kind() ~= "schematic" then
 		return nil,rep.name.." of "..rep.component.name.." is not a schematic"
 	end
@@ -769,7 +769,7 @@ function open(rep,cnvobj,project,read)
 		return nil,rep.file.." is not a rigeda schematic"
 	end
 	local sch = setmetatable({
-		project = project,
+		library = library,		-- the library it is in: its parts are found through its list
 		component = rep.component,
 		representation = rep,
 		cnvobj = cnvobj,
@@ -969,7 +969,7 @@ end
 -- Open a drawing representation (a .dia file: a symbol) for editing on the canvas cnvobj (which is reset). The
 -- returned object is a Schematic with kind "drawing": it has no instances, the drawing tools and undo work as in a
 -- schematic, and save writes the lua-gl drawing back to the file. Returns it or nil,msg
-function openDrawing(rep,cnvobj,project)
+function openDrawing(rep,cnvobj,library)
 	if rep:kind() ~= "drawing" then
 		return nil,rep.name.." of "..rep.component.name.." is not a drawing"
 	end
@@ -983,7 +983,7 @@ function openDrawing(rep,cnvobj,project)
 	end
 	local sch = setmetatable({
 		kind = "drawing",
-		project = project,
+		library = library,		-- the library it is in: its parts are found through its list
 		component = rep.component,
 		representation = rep,
 		cnvobj = cnvobj,
@@ -1107,28 +1107,29 @@ function Schematic:resolve(lib,comp,embedded)
 		if not files.isFile(files.join(folder,"component.lua")) then
 			return nil,"The embedded copy of "..lib.."/"..comp.." is missing: "..folder
 		end
-		local l = self:embeddedLibrary(lib) or (self.project and self.project:library(lib))
-		return require("rigeda.project").newComponent(l,folder,comp,true)
+		local l = self:embeddedLibrary(lib) or (self.library and self.library:library(lib))
+		return require("rigeda.library").newComponent(l,folder,comp,true)
 	end
-	if not self.project then
-		return nil,"No project"
+	if not self.library then
+		return nil,"No library"
 	end
-	local l,msg = self.project:library(lib)
+	local l,msg = self.library:library(lib)
 	if not l then
 		return nil,msg
 	end
 	return l:component(comp)
 end
 
--- The library the embedded copies of lib's components belong to: the copy of its library.lua (and its other own
--- files) embedded with them, so an embedded part needs nothing of the library it came from. nil when there is no
--- such copy (components embedded before library.lua was copied with them: they use the project's library)
+-- The library the embedded copies of lib's components belong to: the copy of its library.lua, library.data.lua (and
+-- its other own files) embedded with them, so an embedded part needs nothing of the library it came from. nil when there is no
+-- such copy (components embedded before the library's files were copied with them: they use their library of the
+-- list)
 function Schematic:embeddedLibrary(lib)
 	self._embLibs = self._embLibs or {}
 	if self._embLibs[lib] == nil then
 		local folder = files.join(self:embeddedFolder(),lib)
-		self._embLibs[lib] = files.isFile(files.join(folder,"library.lua"))
-			and require("rigeda.project").library(folder,lib) or false
+		local copied = files.isFile(files.join(folder,"library.lua")) or files.isFile(files.join(folder,"library.data.lua"))
+		self._embLibs[lib] = copied and require("rigeda.library").at(folder,lib) or false
 	end
 	return self._embLibs[lib] or nil
 end
@@ -1137,7 +1138,7 @@ end
 -- menu.lua ...: the files of its folder, not its components). The instances already placed keep their drawing until
 -- updated (Schematic:update). Returns true or nil,msg
 function Schematic:embed(lib,comp)
-	local l,msg = self.project:library(lib)
+	local l,msg = self.library:library(lib)
 	if not l then
 		return nil,msg
 	end
@@ -1215,10 +1216,10 @@ function Schematic:place(lib,comp,repName,x,y,interactive)
 	if self.kind == "drawing" then
 		return nil,"Components are placed in schematics, not in drawings"
 	end
-	if not self.project then
-		return nil,"No project"
+	if not self.library then
+		return nil,"No library"
 	end
-	local l,msg = self.project:library(lib)
+	local l,msg = self.library:library(lib)
 	if not l then
 		return nil,msg
 	end
@@ -2537,19 +2538,19 @@ function Schematic:nets()
 	return nets,buses
 end
 
--- Net styles (doc/Plan.md 19): how wires look, from the names of their nets. The rules are the project's
--- (project.lua netStyles) followed by the application's (config.netStyles), each an array of
+-- Net styles (doc/Plan.md 19): how wires look, from the names of their nets. The rules are the library's
+-- (library.data.lua netStyles) followed by the application's (config.netStyles), each an array of
 --   {match = <glob or array of globs>, bus = <true: buses only, false: plain nets only>, color = {r,g,b},
 --    width = <line width>, style = "CONTINUOUS" | "DASHED" | "DOTTED" | "DASH_DOT" | "DASH_DOT_DOT"}
 -- A rule applies to a net or a bus when one of its globs (* any text, ? one character; no match: every name) matches
 -- one of its names (a net's: its signals and its name, <netPrefix><number> without labels; a bus's: its names) and bus
--- allows it. Each attribute comes from the first rule that applies and gives it (so the project's rules come first
+-- allows it. Each attribute comes from the first rule that applies and gives it (so the library's rules come first
 -- and the application's give what they leave). The styles are only display (lua-gl setStyle): a wire's own
 -- attributes (Edit > Attributes) come first.
 
--- The net style rules for a project (default: the current one): its own, then the application's
+-- The net style rules for a library (default: the current one): its own, then the application's
 function netStyleRules(prj)
-	prj = prj or R.project()
+	prj = prj or R.library()
 	local out = {}
 	for _,list in ipairs{prj and prj.netStyles or {},R.config.netStyles or {}} do
 		for _,r in ipairs(list) do
@@ -2621,7 +2622,7 @@ end
 function Schematic:applyNetStyles(nets,buses)
 	local cnvobj = self.cnvobj
 	cnvobj:clearStyles()
-	local rules = netStyleRules(self.project)
+	local rules = netStyleRules(self.library)
 	if #rules == 0 then
 		return
 	end

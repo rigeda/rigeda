@@ -34,7 +34,7 @@ Building on rigeda (how the core works, libraries, plugins, the API):
 * [How rigeda is built](#how-rigeda-is-built)
 * [Libraries and components](#libraries-and-components)
   * [Libraries](#libraries)
-  * [Projects](#projects)
+  * [A library's list, and projects](#a-librarys-list-and-projects)
   * [Components](#components)
   * [Parts, ports and nets](#parts-ports-and-nets)
   * [Step by step: a resistor, placed and netlisted](#step-by-step-a-resistor-placed-and-netlisted)
@@ -145,7 +145,7 @@ The tests also use `tools/symbols.lua` (in this repository).
 ## Make a project
 
 Projects are made and opened in the project manager's window (the projectmanager plugin), or from the Lua terminal
-(`rigeda.newProject(folder, name)`, `rigeda.openProject(folder)`).
+(`rigeda.newLibrary(folder, name)`, `rigeda.openLibrary(folder)`): a project is the library you work on.
 
 1. Open the project manager: Tools > Project manager > Open the project manager (Ctrl+M). It also opens at start.
 2. Click **New project**, choose a folder and give the project a name.
@@ -410,14 +410,14 @@ libraries   folders of components, each describing itself (component.lua);
 | Control from an AI (Claude Code) | the mcpserver plugin |
 
 rigeda ships these plugins and its configuration loads them, but the core needs none of them. Without the project
-manager, a project is opened with `rigeda.openProject` in the Lua terminal (or given on the command line); without the
+manager, a library is opened with `rigeda.openLibrary` in the Lua terminal (or given on the command line); without the
 netlister there are no netlists.
 
 **How the pieces meet:**
 
 * Plugins use only the core API ([Use the API](#use-the-api-lua-terminal-or-plugins), and every function in the
   [API reference](https://rigeda.org/docs/API_reference.html)), the same one the Lua terminal and the tests use.
-* They hear about changes through events (`projectOpened`, `placed`, `simulationDone` ...): the
+* They hear about changes through events (`libraryOpened`, `placed`, `simulationDone` ...): the
   [list of events](https://rigeda.org/docs/API_events.html), and how a plugin listens to one in
   [Your first plugin](https://rigeda.org/docs/Your_first_plugin.html#4-init-listen-to-events).
 * A plugin can add functions to the core's classes (`rigeda.Instance.value = function(inst) ... end`); the next
@@ -435,35 +435,50 @@ plugins.
 
 ## Libraries and components
 
-The core works with five things, each inside the one before: **libraries**, **projects** (a project is a library),
-**components** (folders in a library), their **representations** (the drawings and schematics in a component's
-folder), and the **parts** placed from them. This section goes through them in that order.
+The core works with four things, each inside the one before: **libraries**, **components** (folders in a library),
+their **representations** (the drawings and schematics in a component's folder), and the **parts** placed from them.
+There are no projects in the core: a project is the library you work on. This section goes through them in that
+order.
 
 ### Libraries
 
-A **library** is a folder of components, with its code, `library.lua` (optional):
+A **library** is a folder of components, with two optional files: its data and its code.
 
 ```
 mylib/
+  library.data.lua     the library's data: a plain table, no code; rigeda reads and writes it
   library.lua          the library's code: runs once, when the library is first used
   R/                   a component: a folder that describes itself (see Components)
   C/
+```
+
+`library.data.lua` is a table and nothing else: no `return`, no code. rigeda checks that before reading it (only
+braces, keys, strings, numbers, `true`, `false` and `nil` are allowed), so it can rewrite the file safely: adding a
+library to the list, net styles.
+
+```lua
+-- libs/basic/library.data.lua
+{
+	name = "basic",
+	description = "Basic circuit elements: R, C, L, diode, sources, controlled sources, ground",
+	version = "0.3",
+	pinTypes = {"passive", "input", "output", "bidirectional", "power", "unspecified"},
+	libraries = {},      -- the libraries its schematics use (see A library's list, and projects)
+}
 ```
 
 How the core uses a library:
 
 * **It finds the library's components** by name: the component `R` is the folder `R` (with a `component.lua`).
 * **It runs `library.lua` once**, with the library and rigeda as its arguments (`...`). The file returns the
-  library's data and its event handlers. What it defines is the environment its components' files run in, so a
-  `component.lua` can use the library's functions to work out its fields.
+  library's event handlers. What it defines is the environment its components' files run in, so a `component.lua` can
+  use the library's functions to work out its fields.
 * **It gives the library the events of its parts** (`placed`, `contextMenu`, `netsComputed` ...).
 
 ```lua
 -- libs/basic/library.lua (shortened)
 local lib = ...                    -- library.lua gets the library (and rigeda)
 return {
-	name = "basic", version = "0.3",
-	pinTypes = {"passive", "input", "output", "bidirectional", "power", "unspecified"},
 	events = {
 		netsComputed = function(_, nets) ... end,   -- the net of a GND pin is the net 0
 	},
@@ -487,23 +502,30 @@ A library does not need code: its components describe themselves. Library code r
 library from a source you trust. (With the configuration's `askLibraryTrust = true`, rigeda asks before running the
 code of a library outside its own folder; a library you do not trust works without its code.)
 
-### Projects
+### A library's list, and projects
 
-A **project** is a folder with a `project.lua`. The folder is itself a library, named after the project: its
-components are the project's schematics and blocks (a new project gets a `library.lua` with its pin types).
-`project.lua` lists the other libraries the project uses, each with how it is kept:
+A library's schematics place parts from the library itself and from the libraries its list names. The list is in its
+`library.data.lua`, each library with how it is kept:
 
 * its path **relative** or **absolute**;
 * its parts **linked** (read from the library's folder) or **embedded** (copied into the schematic's `embedded`
-  folder with the library's own `library.lua`, so an embedded part needs nothing of the library it came from).
+  folder with the library's own files, so an embedded part needs nothing of the library it came from).
 
-Adding a library to a project says both (`prj:addLibrary{name =, path =, pathMode =, componentMode =}`): the core
-chooses neither. Placing a part may say linked or embedded for that part (`sch:place(lib, comp, rep, x, y,
-{embedded = true})`); else the library's choice applies.
+A part records only its library's name and its component's (`lib = "basic"`, `comp = "R"`), and it is found through
+the list of the library its schematic is in. So a library of blocks carries its own list: its blocks work in any
+library that uses it.
+
+Adding a library to a list says both (`lib:addLibrary{name =, path =, pathMode =, componentMode =}`, then
+`lib:save()`): the core chooses neither. Placing a part may say linked or embedded for that part
+(`sch:place(lib, comp, rep, x, y, {embedded = true})`); else the list's choice applies.
+
+**Projects are libraries.** The library you work on is opened with `rigeda.openLibrary(folder)` (`rigeda.newLibrary
+(folder, name)` makes one); `rigeda.library()` is it. The project manager calls it the project: its schematics and
+blocks are its components, and the libraries of its list are its libraries. Any library opens the same way, to edit
+it. (A `project.lua` of an earlier rigeda is read as the library's data and replaced by `library.data.lua`.)
 
 The application's libraries (the configuration's: basic, sheets and ngspice, and the ones you add) are offered in
-every project; placing a part from one adds it to the project, and the project manager asks how it is kept. A library
-folder without a `project.lua` opens as a project too, to edit the library.
+every project; placing a part from one adds it to the list, and the project manager asks how it is kept.
 
 ### Components
 
@@ -577,24 +599,24 @@ Without the project manager, from the Lua terminal or a plugin. The basic librar
 rigeda's folder; its resistor is the folder `libs/basic/R`.
 
 ```lua
-prj = rigeda.openProject("C:/work/amp")
-prj:addLibrary{name = "basic", path = "C:/rigeda/libs/basic", pathMode = "absolute", componentMode = "linked"}
-prj:save()
+amp = rigeda.openLibrary("C:/work/amp")       -- the library worked on (the project)
+amp:addLibrary{name = "basic", path = "C:/rigeda/libs/basic", pathMode = "absolute", componentMode = "linked"}
+amp:save()
 sch = rigeda.openSchematic("top")
 r = sch:place("basic", "R", nil, 100, 100)   -- library, component, representation (nil: the default), x, y
 r:setRef("R1")
 ```
 
 1. **The library.** Parts name their library by name, `"basic"`, never by folder. `addLibrary` adds the name and its
-   folder to the project's list (`project.lua`); `sch:place("basic", ...)` looks the name up in the list of the
-   schematic's project. A part can only come from a library its project lists.
+   folder to amp's list (its `library.data.lua`); `sch:place("basic", ...)` looks the name up in the list of the
+   library the schematic is in, amp. A part can only come from a library that list names.
 2. **The component.** A component is a folder of its library with a `component.lua`: `"R"` is `libs/basic/R`. The
    core runs the basic library's `library.lua` (the first time the library is used), then reads `R/component.lua` in
    its environment.
 3. **What is placed.** `R/component.lua` says `default = "symbol"`: the core draws `symbol.dia` with its ports `1`
    and `2`.
 4. **The part.** The schematic file records `lib = "basic"`, `comp = "R"`, its reference and properties, not the
-   folder: opened on another computer, the part is found again through that project's list.
+   folder: opened on another computer, the part is found again through that library's list.
 5. **Placed.** From `R/component.lua` the core gives the part the default VALUE `1k` (`properties`) and the reference
    `R?` (`prefix`), then sends the `placed` event (to the basic library too, which has nothing to do for it).
 6. **The netlist.** The netlister runs the component's `netlist.ngspice.lua` (`comp:run("netlist.ngspice.lua")`):
@@ -623,7 +645,7 @@ wires off it.
 Making parts and blocks and editing a library with the project manager's window is in
 [Make a part](#make-a-part-a-component-with-a-symbol), [Make a block](#make-a-block-a-component-with-a-schematic-and-a-symbol),
 [Keep files with a component](#keep-files-with-a-component) and [Edit a library](#edit-a-library). Everything they do is also in the
-API: the `Project`, `Library` and `Component` classes.
+API: the `Library` and `Component` classes.
 
 ## Tutorials
 
@@ -729,7 +751,7 @@ add is in help when it has a comment above it; the tests check that every functi
 are also in the API section of its README (`tools/pluginreadme.lua` writes it; run it after changing their comments).
 
 ```lua
-prj = rigeda.openProject("C:/work/amp")
+prj = rigeda.openLibrary("C:/work/amp")        -- the library worked on (the project)
 prj:addLibrary{name = "basic", path = "C:/libs/basic", pathMode = "relative", componentMode = "embedded"}
 prj:save()
 sch = rigeda.openSchematic("top")              -- a schematic component of the project

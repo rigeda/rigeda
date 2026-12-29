@@ -580,7 +580,7 @@ function P.netlist(target,modeName)
 		return lines
 	end
 
-	local where = (top.project and (top.project.name.."/") or "")..top.component.name
+	local where = (top.library and (top.library.name.."/") or "")..top.component.name
 	local main = schematicLines(top,top.component.name)
 	local blocks = {}
 	while #queue > 0 do

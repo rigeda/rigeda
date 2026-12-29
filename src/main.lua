@@ -1,4 +1,4 @@
--- rigeda application: lua <rigeda>/src/main.lua [-c <config file>] [project folder]
+-- rigeda application: lua <rigeda>/src/main.lua [-c <config file>] [library folder]
 -- The configuration (the startup file) is the first of:
 --   the file given with -c
 --   config.lua in the folder rigeda is launched from
@@ -34,8 +34,8 @@ logger = assert(logger,"rigeda cannot write its log file rigeda.log")
 logger:info("===== rigeda started =====")
 rigeda.logger = logger
 
--- Arguments: -c <config file>, then the project folder
-local configArg,projectArg
+-- Arguments: -c <config file>, then the folder of the library to work on
+local configArg,libraryArg
 do
 	local i = 1
 	while arg and arg[i] do
@@ -43,7 +43,7 @@ do
 			configArg = arg[i+1]
 			i = i + 2
 		else
-			projectArg = projectArg or arg[i]
+			libraryArg = libraryArg or arg[i]
 			i = i + 1
 		end
 	end
@@ -90,9 +90,9 @@ if #failed > 0 then
 		wx.wxOK + wx.wxICON_WARNING,wxgui.frame)
 end
 
-if projectArg then
-	if splash then splash.status("Opening the project "..(projectArg:match("([^/\\]+)[/\\]*$") or projectArg)) end
-	local prj,err = rigeda.openProject(projectArg)
+if libraryArg then
+	if splash then splash.status("Opening "..(libraryArg:match("([^/\\]+)[/\\]*$") or libraryArg)) end
+	local prj,err = rigeda.openLibrary(libraryArg)
 	if not prj then
 		rigeda.report("error",err)
 	end

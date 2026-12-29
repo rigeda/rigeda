@@ -2,8 +2,10 @@
 -- A listener that errors is reported and the other listeners still run.
 --
 -- Events sent by the core (arguments after the name):
---   projectOpened(project)               a project was opened (it is rigeda.project())
---   projectClosed(project)               the project was closed (before another opens)
+--   libraryOpened(library)               a library is worked on now (it is rigeda.library(); the project manager's
+--                                        project)
+--   libraryClosed(library)               the library worked on was closed (rigeda.library() is nil; before another
+--                                        opens)
 --   schematicOpened(schematic)           a schematic or drawing was opened on the canvas
 --   schematicClosed(schematic)           the open schematic or drawing was closed
 --   saving(schematic)                    before the file is written (schematic.modified is the new date)
@@ -36,7 +38,7 @@
 --   annotatorChanged(name)               another annotator fills the slots (nil: none) (rigeda.annotators)
 --   annotationsChanged(schematic)        the back annotation values changed (the waves plugin): new results, another
 --                                        annotation point, reset
---   libraryAdded(project, library)       the project manager added a library to the project
+--   libraryAdded(owner, library)         the project manager added a library to owner's list
 --   libraryChanged(library)              the project manager changed a library's components
 --
 -- emitEach(name, after, ...) sends an event like emit and calls after(owner) after each listener (rigeda.gui marks

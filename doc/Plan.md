@@ -764,3 +764,19 @@ or properties.
   project manager asks, also when placing from an offered library adds it. Embedding copies the library's own files
   (its `library.lua`) with the component, so an embedded part needs nothing of its library.
 * **Shipped libraries**: the installation's configuration offers basic, sheets and ngspice with paths relative to it.
+
+## 25. Only libraries: no projects in the core (Dec 2026, decided with the user)
+
+A project was a library with a list of the libraries it uses and some settings, in a file of its own (`project.lua`).
+Every library can need that list (a library of blocks uses parts from basic), so the core has only libraries.
+
+* **library.data.lua**: a library's data, written by rigeda: name, description, version, pinTypes, `libraries` (its
+  list: name, path, pathMode, componentMode), data, netStyles. A table file: a table constructor and nothing else,
+  checked before it is read (`data.checkTable`: braces, keys, literals), so it holds no code and rigeda rewrites it
+  safely. `library.lua` stays the library's code (written by people): its events and its components' environment.
+* **Resolution**: a part names its library; the name is looked up in the list of the library its schematic is in
+  (`sch.library`), so a library's blocks work wherever it is used. A library finds itself under its own name.
+* **The library worked on**: `rigeda.openLibrary(folder)`, `rigeda.newLibrary(folder, name)`, `rigeda.library()`,
+  `rigeda.closeLibrary()`, the events `libraryOpened` and `libraryClosed`. The project names are gone from the API (not
+  kept as aliases). The project manager calls the library worked on the project, in its window only.
+* **Before**: a `project.lua` is read as the library's data and replaced by `library.data.lua`.

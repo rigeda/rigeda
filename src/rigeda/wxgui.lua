@@ -1,8 +1,8 @@
 -- The wx main window of rigeda: the document (a schematic, or a drawing such as a symbol) on the lua-gl canvas, a side
 -- notebook for the plugins' panels (the properties of the selection), menus, tool bars of 16 pixel buttons (as LuaAMS:
 -- file, edit and view on top, the drawing tools on the left, the plugins' tools on the right),
--- the drawing functions of the lua-gl Demo, the status bar, the Lua terminal and the plugin manager. Projects and
--- libraries are not here: a plugin (the project manager) opens the documents. It builds the GUI extension points
+-- the drawing functions of the lua-gl Demo, the status bar, the Lua terminal and the plugin manager. Libraries are
+-- not here: a plugin (the project manager) opens the documents. It builds the GUI extension points
 -- recorded in rigeda.gui.
 --
 --   local wxgui = require("rigeda.wxgui")
@@ -1145,7 +1145,7 @@ end
 
 -- Preferences: a notebook of pages, each {name=, panel=, apply=function()}; OK applies every page.
 --   Colors: the drawing's colors (config.colors, saved in the user configuration), with Light and Dark schemes
---   Net styles: the rules of the project (project.lua) or of the application (the user configuration)
+--   Net styles: the rules of the library worked on (library.data.lua) or of the application (the user configuration)
 local COLORNAMES = {{"background","Background"},{"grid","Grid"},{"wire","Wires"},{"component","Component lines"},
 	{"componentFill","Component fill"},{"port","Port markers"},{"text","Texts"},{"selection","Selection"}}
 local SCHEMES = {
@@ -1212,7 +1212,7 @@ local function colorsPage(book)
 	local s = wx.wxBoxSizer(wx.wxVERTICAL)
 	s:Add(schemes,0,wx.wxALL,8)
 	s:Add(grid,0,wx.wxALL,8)
-	s:Add(wx.wxStaticText(panel,wx.wxID_ANY,"The colors are the application's, for all projects. Shapes and wires "..
+	s:Add(wx.wxStaticText(panel,wx.wxID_ANY,"The colors are the application's, for all libraries. Shapes and wires "..
 		"with their own\nattributes (Edit > Attributes) and net styles keep theirs."),0,wx.wxALL,8)
 	panel:SetSizer(s)
 	return {name = "Colors",panel = panel,apply = function()
@@ -1260,7 +1260,7 @@ local function netsPage(book)
 end
 
 local function netStylesPage(book)
-	local prj = R.project()
+	local prj = R.library()
 	local panel = wx.wxPanel(book,wx.wxID_ANY)
 	local STYLES = {{"None"},{"Solid","CONTINUOUS"},{"Dashed","DASHED"},{"Dotted","DOTTED"},{"Dash dot","DASH_DOT"},
 		{"Dash dot dot","DASH_DOT_DOT"}}
@@ -1276,14 +1276,14 @@ local function netStylesPage(book)
 		end
 		return out
 	end
-	-- the two lists being edited; the project's only when it has its own rules
+	-- the two lists being edited; the library's only when it has its own rules
 	local appRules = copyRules(R.config.netStyles)
 	local prjRules = copyRules(prj and prj.netStyles)
 	local prjOwn = prj and prj.netStyles ~= nil
-	local scope = prj and "project" or "application"
-	-- the list shown: a project without rules of its own shows the application's (they apply), not editable
+	local scope = prj and "library" or "application"
+	-- the list shown: a library without rules of its own shows the application's (they apply), not editable
 	local function rules()
-		if scope == "project" then
+		if scope == "library" then
 			return prjOwn and prjRules or appRules
 		end
 		return appRules
@@ -1306,9 +1306,9 @@ local function netStylesPage(book)
 	end
 
 	local scopeBox = wx.wxRadioBox(panel,wx.wxID_ANY,"Rules of",wx.wxDefaultPosition,wx.wxDefaultSize,
-		{prj and ("this project ("..prj.name..", saved in project.lua)") or "this project (none is open)",
-		"the application (all projects without rules of their own)"},1,wx.wxRA_SPECIFY_COLS)
-	local ownBox = wx.wxCheckBox(panel,wx.wxID_ANY,"The project has rules of its own (they come before the application's)")
+		{prj and ("this library ("..prj.name..", saved in library.data.lua)") or "this library (none is open)",
+		"the application (all libraries without rules of their own)"},1,wx.wxRA_SPECIFY_COLS)
+	local ownBox = wx.wxCheckBox(panel,wx.wxID_ANY,"The library has rules of its own (they come before the application's)")
 	local list = wx.wxListBox(panel,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(360,150))
 	local addB = wx.wxButton(panel,wx.wxID_ANY,"Add")
 	local updateB = wx.wxButton(panel,wx.wxID_ANY,"Update")
@@ -1366,10 +1366,10 @@ local function netStylesPage(book)
 			style = STYLES[style:GetSelection()+1][2],
 		}
 	end
-	-- what can be used: the project's list only with its own rules
+	-- what can be used: the library's list only with its own rules
 	local function enable()
 		local editable = scope == "application" or prjOwn
-		ownBox:Show(scope == "project")
+		ownBox:Show(scope == "library")
 		ownBox:SetValue(prjOwn and true or false)
 		for _,w in ipairs{list,addB,updateB,removeB,upB,downB,names,kind,colorOn,colorB,width,style} do
 			w:Enable(editable)
@@ -1422,7 +1422,7 @@ local function netStylesPage(book)
 	upB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function() move(-1) end)
 	downB:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function() move(1) end)
 	scopeBox:Connect(wx.wxEVT_COMMAND_RADIOBOX_SELECTED,function()
-		scope = scopeBox:GetSelection() == 0 and "project" or "application"
+		scope = scopeBox:GetSelection() == 0 and "library" or "application"
 		fill(1)
 		local i = selected()
 		if i then load(rules()[i]) end
@@ -1463,7 +1463,7 @@ local function netStylesPage(book)
 		"Each of color, width and style comes from the first rule that matches and gives it.\n"..
 		"A wire's own attributes (Edit > Attributes) come before its net style."),0,wx.wxALL,8)
 	panel:SetSizer(s)
-	scopeBox:SetSelection(scope == "project" and 0 or 1)
+	scopeBox:SetSelection(scope == "library" and 0 or 1)
 	scopeBox:Enable(0,prj ~= nil)
 	fill(1)
 	if selected() then load(rules()[selected()]) end
@@ -1484,12 +1484,12 @@ local function netStylesPage(book)
 			ok,msg = prj:save()
 			if not ok then
 				prj.netStyles = old
-				result(nil,"Could not save the project: "..tostring(msg))
+				result(nil,"Could not save the library: "..tostring(msg))
 			end
 		end
 	end,
 	-- for scripts and tests: the state of the page
-	state = function() return {scope = scope,own = prjOwn,app = appRules,project = prjRules,
+	state = function() return {scope = scope,own = prjOwn,app = appRules,library = prjRules,
 		widgets = {list = list,names = names,width = width,ownBox = ownBox,scopeBox = scopeBox,add = addB,
 		update = updateB,remove = removeB}} end}
 end
@@ -1591,7 +1591,7 @@ end
 ------------------------------------------------------------------------------------------------------------------------
 
 local function updateTitle()
-	local prj,sch = R.project(),R.schematic()
+	local prj,sch = R.library(),R.schematic()
 	local t = "rigeda"
 	if prj then
 		t = t.." - "..prj.name
@@ -2038,8 +2038,8 @@ function build()
 	end,"wxgui")
 
 	-- Core events
-	R.events.subscribe("projectOpened",updateTitle,"wxgui")
-	R.events.subscribe("projectClosed",updateTitle,"wxgui")
+	R.events.subscribe("libraryOpened",updateTitle,"wxgui")
+	R.events.subscribe("libraryClosed",updateTitle,"wxgui")
 	R.events.subscribe("schematicOpened",function() zoomFit() updateTitle() end,"wxgui")
 	R.events.subscribe("message",function(level,text)
 		statusBar:SetStatusText((level == "info" and "" or (level..": "))..tostring(text):match("[^\n]*"),0)

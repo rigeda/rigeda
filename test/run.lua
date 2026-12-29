@@ -375,9 +375,9 @@ test("API help",function()
 	scan(files.abs("../plugins"))
 	eq(#unlisted,0,"every event sent is in the events list: "..table.concat(unlisted,", "))
 	check(H.text("events"):find("simulationDone(schematic, results)",1,true),"help(\"events\")")
-	local pe = H.text("projectOpened")
-	check(pe:find("^event projectOpened%(project%)") and pe:find("rigeda.events.subscribe(\"projectOpened\", "
-		.."function(project) ... end, <owner>)",1,true),"help for one event: "..pe)
+	local pe = H.text("libraryOpened")
+	check(pe:find("^event libraryOpened%(library%)") and pe:find("rigeda.events.subscribe(\"libraryOpened\", "
+		.."function(library) ... end, <owner>)",1,true),"help for one event: "..pe)
 	check(H.text("editorMode"):find("function(mode, detail)",1,true),"an event's optional arguments in the listener")
 	local msg = H.text("message")
 	check(msg:find("rigeda.gui.message(text)",1,true) and msg:find("event message(level, text)",1,true),
@@ -398,8 +398,8 @@ local PRJ = OUT.."/proj"
 local LIBDIR = files.abs("libs/basic")
 
 test("project",function()
-	local prj = assert(rigeda.newProject(PRJ,"proj"))
-	check(not rigeda.newProject(PRJ,"again"),"no second project in a folder")
+	local prj = assert(rigeda.newLibrary(PRJ,"proj"))
+	check(not rigeda.newLibrary(PRJ,"again"),"no second project in a folder")
 	local lib,w = assert(prj:addLibrary{name = "basic",path = "libs/basic",pathMode = "relative",componentMode = "linked"})
 	eq(lib.storedPath,"../../libs/basic","relative path stored")
 	eq(w,nil,"no warning")
@@ -413,7 +413,7 @@ test("project",function()
 	check(not prj:addLibrary{name = "proj",path = "libs/basic",
 		pathMode = "relative",componentMode = "linked"},"a library cannot have the project's name")
 	assert(prj:save())
-	prj = assert(rigeda.openProject(PRJ))
+	prj = assert(rigeda.openLibrary(PRJ))
 	eq(names(prj:libraries()),"proj,basic,basicE","libraries after reopening")
 	eq(prj:library("basicE").componentMode,"embedded","componentMode kept")
 	eq(prj:library("basic").folder,LIBDIR,"relative path resolved")
@@ -434,7 +434,7 @@ test("project",function()
 	eq(names(rep:ports()),"A,B","port names from the drawing")
 	eq(table.concat(r:files(),","),"component.lua,datasheet.bin,symbol.dia","component files")
 	eq(lib:info().name,"basic","library.lua")
-	eq(rigeda.project(),prj,"current project")
+	eq(rigeda.library(),prj,"current project")
 end)
 
 -- A symbol for the schematic amp of the project: amp/symbol.dia beside amp/schematic.sch
@@ -449,12 +449,12 @@ local function addAmpSymbol(prj)
 	m.representations[#m.representations + 1] = {name = "symbol",file = "symbol.dia"}
 	m.default = "symbol"
 	assert(data.save(comp:path("component.lua"),m))
-	prj:ownLibrary():refresh()
-	return prj:ownLibrary():component("amp")
+	prj:refresh()
+	return prj:component("amp")
 end
 
 test("schematic",function()
-	local prj = assert(rigeda.openProject(PRJ))
+	local prj = assert(rigeda.openLibrary(PRJ))
 	local top = assert(prj:newSchematic("top"))
 	check(not prj:newSchematic("top"),"no second top")
 	eq(top:representation("schematic"):kind(),"schematic","new schematic representation")
@@ -578,7 +578,7 @@ test("schematic",function()
 end)
 
 test("hierarchy",function()
-	local prj = assert(rigeda.openProject(PRJ))
+	local prj = assert(rigeda.openLibrary(PRJ))
 	local amp = addAmpSymbol(prj)
 	eq(names(amp:representations()),"schematic,symbol","amp representations")
 	local sym = amp:representation("symbol")
@@ -600,7 +600,7 @@ test("hierarchy",function()
 end)
 
 test("context menu control",function()
-	assert(rigeda.openProject(PRJ))
+	assert(rigeda.openLibrary(PRJ))
 	local sch = assert(rigeda.openSchematic("top"))
 	rigeda.events.subscribe("contextMenu",function(inst,items)
 		if inst.comp == "R" then
@@ -656,7 +656,7 @@ test("menus: paths, a submenu for each plugin, right click submenus",function()
 	for _,sp in ipairs(gui.menus) do if sp.owner == "mt" then mine = sp end end
 	eq(table.concat(gui.placeOf(mine),">"),"Tools>Menu test","its item in Tools > Menu test")
 	-- right click: the plugin's items are marked as its own
-	assert(rigeda.openProject(PRJ))
+	assert(rigeda.openLibrary(PRJ))
 	local sch = assert(rigeda.openSchematic("top"))
 	local items = sch:contextMenu(sch:instances()[1])
 	local byLabel = {}
@@ -730,8 +730,8 @@ local function joined(sch,i1,p1,i2,p2)
 end
 
 local function freshSchematic(name)
-	local prj = assert(rigeda.openProject(PRJ))
-	if not prj:ownLibrary():component(name) then
+	local prj = assert(rigeda.openLibrary(PRJ))
+	if not prj:component(name) then
 		assert(prj:newSchematic(name))
 	end
 	return assert(rigeda.openSchematic(name)),prj
@@ -803,7 +803,7 @@ test("linked update",function()
 	local LC = OUT.."/libcopy"
 	files.removeTree(LC)
 	assert(files.copyTree(LIBDIR,LC))
-	local prj = assert(rigeda.openProject(PRJ))
+	local prj = assert(rigeda.openLibrary(PRJ))
 	if not prj:library("lc") then
 		assert(prj:addLibrary{name = "lc",path = LC,pathMode = "relative",componentMode = "linked"})
 		assert(prj:save())
@@ -1158,7 +1158,7 @@ test("editor mouse",function()
 	check(shown and #shown.items >= 2,"with items")
 	-- right click ends a wire without a menu; the wire gets its net style at once (a redraw after the change)
 	shown = nil
-	local prj = rigeda.project()
+	local prj = rigeda.library()
 	local oldStyles = prj.netStyles
 	prj.netStyles = {{match = "*",bus = false,color = {1,2,3}}}
 	local wcv = sch.cnvobj
@@ -1388,7 +1388,7 @@ end
 
 -- A project with the basic library as "std"
 local function stdProject()
-	local prj = assert(rigeda.openProject(PRJ))
+	local prj = assert(rigeda.openLibrary(PRJ))
 	if not prj:library("std") then
 		assert(prj:addLibrary{name = "std",path = STDLIB,pathMode = "relative",componentMode = "linked"})
 		assert(prj:save())
@@ -1538,7 +1538,8 @@ test("library code",function()
 	local c = assert(L.place("offered","C",nil,{pathMode = "relative",componentMode = "linked"}))
 	click(400,0)
 	check(prj:library("offered"),"library added to the project")
-	eq(assert(data.load(files.join(PRJ,"project.lua"))).libraries[#prj:libraries()-1].name,"offered","project saved")
+	eq(assert(data.loadTable(files.join(PRJ,"library.data.lua"))).libraries[#prj:libraries()-1].name,"offered",
+		"saved in the library's data file")
 	eq(c.ref,"C?","placed from the offered library")
 	eq(L.component("offered","R"):description(),"Resistor","an offered library's component describes itself")
 	-- right click menus from menu.lua
@@ -1601,7 +1602,8 @@ return {name = "envlib", events = {placed = function(sch, inst) inst:setProperty
 	eq(ur.properties.VALUE,"1k","its defaults")
 	eq(#ur:pins(),2,"its pins")
 	eq(ut:component("R"):description(),"Resistor","its description")
-	eq(ut:pinTypes()[1],nil,"but not the library's data: its code did not run")
+	eq(ut:pinTypes()[1],"passive","its data file is read (data, not code)")
+	eq(next(ut:code()),nil,"its code did not run")
 	check(not tu.inArray(rigeda.config.trustedLibraries or {},files.norm(UT)),"not remembered")
 	prj:removeLibrary("ut")
 	assert(prj:save())
@@ -1725,7 +1727,7 @@ test("properties plugin: pins, texts, shapes, groups",function()
 	editor.select({})
 	d.dirty = false
 	-- a symbol's pin: its number and type edited (in the component's component.lua), undone
-	local own = prj:ownLibrary()
+	local own = prj
 	if own:component("pinpart") then files.removeTree(files.join(own.folder,"pinpart")) own:refresh() end
 	local _,PMGp = loadPhase3Plugins()
 	local pc = assert(PMGp.newComponent(own.name,"pinpart"))
@@ -1799,7 +1801,7 @@ end)
 test("annotation slots and annotators",function()
 	local _,PMG = loadPhase3Plugins()
 	local prj = stdProject()
-	local own = prj:ownLibrary()
+	local own = prj
 	if own:component("slotpart") then files.removeTree(files.join(own.folder,"slotpart")) own:refresh() end
 	local comp = assert(PMG.newComponent(own.name,"slotpart",{prefix = "X"}))
 	local function writeSymbol(pinY)
@@ -1888,8 +1890,8 @@ test("annotation slots and annotators",function()
 end)
 
 test("drawing a symbol",function()
-	local prj = assert(rigeda.openProject(PRJ))
-	local own = prj:ownLibrary()
+	local prj = assert(rigeda.openLibrary(PRJ))
+	local own = prj
 	if own:component("buf") then
 		files.removeTree(files.join(own.folder,"buf"))
 		own:refresh()
@@ -2146,7 +2148,7 @@ end)
 
 test("application libraries (project manager)",function()
 	local _,PMG = loadPhase3Plugins({libraries = {}})
-	rigeda.closeProject()
+	rigeda.closeLibrary()
 	local keepUser = rigeda.config._USERFILE
 	local udir = OUT.."/applibuser"
 	files.removeTree(udir)
@@ -2181,8 +2183,8 @@ end)
 test("component settings",function()
 	local _,PMG = loadPhase3Plugins()
 	stdProject()
-	local prj = rigeda.project()
-	local own = prj:ownLibrary()
+	local prj = rigeda.library()
+	local own = prj
 	if own:component("cset") then files.removeTree(files.join(own.folder,"cset")) own:refresh() end
 	local c = assert(PMG.newComponent(own.name,"cset",{description = "first"}))
 	local fd = PMG.componentFields(c)
@@ -2217,8 +2219,8 @@ end)
 test("project manager functions",function()
 	local _,PMG = loadPhase3Plugins()
 	stdProject()
-	local prj = rigeda.project()
-	local own = prj:ownLibrary()
+	local prj = rigeda.library()
+	local own = prj
 	for _,n in ipairs{"blk","sym1"} do
 		if own:component(n) then files.removeTree(files.join(own.folder,n)) end
 	end
@@ -2230,7 +2232,7 @@ test("project manager functions",function()
 	local usedNames = {}
 	for _,l in ipairs(PMG.usedLibraries()) do
 		usedNames[#usedNames + 1] = l.name
-		check(l.library and l.library.componentMode == "linked" and not l.library.isProject,l.name.." is linked")
+		check(l.library and l.library.componentMode == "linked" and not (l.library == rigeda.library()),l.name.." is linked")
 	end
 	check(#usedNames > 0,"the project links some")
 	local first = usedNames[1]
@@ -2501,8 +2503,8 @@ end)
 test("symbol made from the schematic's ports",function()
 	local _,PMG = loadPhase3Plugins()
 	stdProject()
-	local prj = rigeda.project()
-	local own = prj:ownLibrary()
+	local prj = rigeda.library()
+	local own = prj
 	if own:component("blk2") then files.removeTree(files.join(own.folder,"blk2")) own:refresh() end
 	local blk = assert(PMG.newSchematic("blk2"))
 	local sch = assert(rigeda.openSchematic(blk))
@@ -2813,8 +2815,8 @@ end)
 test("netlister: hierarchy",function()
 	local _,PMG,NL = loadPhase3Plugins()
 	stdProject()
-	local prj = rigeda.project()
-	local own = prj:ownLibrary()
+	local prj = rigeda.library()
+	local own = prj
 	for _,n in ipairs{"nlamp","nltop"} do
 		if own:component(n) then files.removeTree(files.join(own.folder,n)) end
 	end
@@ -2886,7 +2888,7 @@ end)
 test("netlister: bus ports",function()
 	local _,PMG,NL = loadPhase3Plugins()
 	stdProject()
-	local own = rigeda.project():ownLibrary()
+	local own = rigeda.library()
 	for _,n in ipairs{"nlbblk","nlbtop"} do
 		if own:component(n) then files.removeTree(files.join(own.folder,n)) end
 	end
@@ -3345,8 +3347,8 @@ test("back annotation: device and pin values from ngspice",function()
 	local NGPATH = os.getenv("NGSPICE") or "G:/Milind/Documents/Programs/Spice64/bin/ngspice_con.exe"
 	NG.init(rigeda,{ngspice = NGPATH})
 	stdProject()
-	local prj = rigeda.project()
-	local own = prj:ownLibrary()
+	local prj = rigeda.library()
+	local own = prj
 	for _,n in ipairs{"baamp","batop"} do
 		if own:component(n) then files.removeTree(files.join(own.folder,n)) end
 	end
@@ -3462,7 +3464,7 @@ test("back annotation: the waves annotator fills the slots",function()
 	local getPlugin = rigeda.plugins.get
 	rigeda.plugins.get = function(n) if n == "ngspice" then return NG end return getPlugin(n) end
 	stdProject()
-	local own = rigeda.project():ownLibrary()
+	local own = rigeda.library()
 	-- the circuit of the test before: a block with a MOS, twice, and a MOS (with slots: the basic library) at the top
 	local amp = own:component("baamp")
 	check(amp,"the block of the test before")
@@ -3587,8 +3589,8 @@ end)
 test("hierarchy: the tree, going up, opening an instance",function()
 	local _,PMG = loadPhase3Plugins()
 	stdProject()
-	local prj = rigeda.project()
-	local own = prj:ownLibrary()
+	local prj = rigeda.library()
+	local own = prj
 	for _,n in ipairs{"hinner","hmid","htop"} do
 		if own:component(n) then files.removeTree(files.join(own.folder,n)) end
 	end
@@ -3694,19 +3696,19 @@ test("hierarchy: the tree, going up, opening an instance",function()
 	back:instance("A1"):setProperty("NOTE",nil)
 	assert(back:save())
 	-- closing the project: with changes the asker is asked (staying keeps it open); the listeners see no project
-	local prjNow = rigeda.project()
+	local prjNow = rigeda.library()
 	back:instance("A1"):setProperty("NOTE","y")
 	rigeda.leaveAsker = function() return false end
 	local cl,clwhy = PMG.closeProject()
-	check(not cl and clwhy == "Cancelled" and rigeda.project() == prjNow and rigeda.schematic() == back,
+	check(not cl and clwhy == "Cancelled" and rigeda.library() == prjNow and rigeda.schematic() == back,
 		"close with changes, the asker says stay: still open")
 	rigeda.leaveAsker = function() return true end		-- drop the change
 	local heard
-	rigeda.events.subscribe("projectClosed",function(p) heard = {p,rigeda.project()} end,"closetest")
+	rigeda.events.subscribe("libraryClosed",function(p) heard = {p,rigeda.library()} end,"closetest")
 	check(PMG.closeProject() == true,"closed")
 	rigeda.leaveAsker = nil
-	check(rigeda.project() == nil and rigeda.schematic() == nil,"no project, no schematic")
-	check(heard and heard[1] == prjNow and heard[2] == nil,"projectClosed gives the project; rigeda.project() is nil then")
+	check(rigeda.library() == nil and rigeda.schematic() == nil,"no project, no schematic")
+	check(heard and heard[1] == prjNow and heard[2] == nil,"projectClosed gives the project; rigeda.library() is nil then")
 	local again,awhy = PMG.closeProject()
 	check(not again and awhy == "No project is open","closing again: "..tostring(awhy))
 end)
@@ -4191,7 +4193,7 @@ test("sheets library",function()
 		assert(prj:save())
 	end
 	local paper = require("rigeda.paper")
-	local own = prj:ownLibrary()
+	local own = prj
 	if own:component("sheet1") then files.removeTree(files.join(own.folder,"sheet1")) own:refresh() end
 	local sch = freshSchematic("sheet1")
 	check(sch.created and os.date("%Y-%m-%d",sch.created) == os.date("%Y-%m-%d"),"a new schematic has its creation date")
@@ -4238,29 +4240,62 @@ test("a library opens as a project",function()
 	local LIB = OUT.."/libedit"
 	files.removeTree(LIB)
 	assert(files.copyTree(files.abs("../libs/basic"),LIB))
-	check(not files.isFile(LIB.."/project.lua"),"the library has no project.lua")
-	local prj = assert(rigeda.openProject(LIB))
-	eq(prj.name,"libedit","named after the folder")
+	local before = files.readFile(LIB.."/library.data.lua")
+	local prj = assert(rigeda.openLibrary(LIB))
+	eq(prj.name,"basic","named by its data file")
 	eq(#prj:libraries(),1,"only its own library")
-	local own = prj:ownLibrary()
-	check(own.isProject,"the library is the project's own library")
+	local own = prj
+	check((own == rigeda.library()),"the library is the project's own library")
 	local r = assert(own:component("R"))
 	eq(r:prefix(),"R","its library.lua answers")
 	local sym = assert(rigeda.openSchematic(r:representation("symbol")))
 	eq(sym.kind,"drawing","the symbol opens to edit")
-	check(not files.isFile(LIB.."/project.lua"),"opening writes nothing")
+	eq(files.readFile(LIB.."/library.data.lua"),before,"opening writes nothing")
 	local c = assert(own:newComponent("RX"))
 	check(files.isFile(LIB.."/RX/component.lua"),"a new component goes in the library")
 	eq(c.library,own,"of the library")
 	local empty = OUT.."/notalib"
 	files.removeTree(empty)
 	assert(files.mkdirs(empty))
-	check(not rigeda.openProject(empty),"an empty folder is not a project")
+	check(not rigeda.openLibrary(empty),"an empty folder is not a project")
+end)
+
+test("a project of before: project.lua becomes library.data.lua",function()
+	local OLD = OUT.."/oldproject"
+	files.removeTree(OLD)
+	assert(files.mkdirs(OLD))
+	assert(data.save(OLD.."/project.lua",{name = "old",data = {k = 1},libraries = {
+		{name = "basic",path = files.rel(STDLIB,OLD),pathMode = "relative",componentMode = "linked"}}},"rigeda project"))
+	files.writeFile(OLD.."/library.lua",require("rigeda.library").OLDCODE[1])	-- the one rigeda wrote
+	local lib = assert(rigeda.openLibrary(OLD))
+	eq(lib.name,"old","its name")
+	eq(names(lib:libraries()),"old,basic","its list")
+	eq(lib.data.k,1,"its data")
+	check(not files.isFile(OLD.."/project.lua"),"project.lua is gone")
+	check(not files.isFile(OLD.."/library.lua"),"the library.lua rigeda wrote is gone")
+	local t = assert(data.loadTable(OLD.."/library.data.lua"))
+	check(t.name == "old" and t.libraries[1].name == "basic" and t.pinTypes[1] == "passive","library.data.lua has it all")
+	eq(lib:pinTypes()[2],"input","the pin types")
+	-- a library.lua of its own stays
+	rigeda.closeLibrary()
+	local OWN = OUT.."/oldproject2"
+	files.removeTree(OWN)
+	assert(files.mkdirs(OWN))
+	assert(data.save(OWN.."/project.lua",{name = "old2",libraries = {}},"rigeda project"))
+	files.writeFile(OWN.."/library.lua","return {events = {}}\n")
+	assert(rigeda.openLibrary(OWN))
+	check(files.isFile(OWN.."/library.lua") and files.isFile(OWN.."/library.data.lua"),"its own library.lua stays")
+	-- the data file holds no code
+	files.writeFile(OWN.."/library.data.lua","{name = os.getenv('HOME')}\n")
+	local bad = rigeda.library()
+	bad:refresh()
+	check(not data.loadTable(OWN.."/library.data.lua"),"a data file with code is refused")
+	rigeda.closeLibrary()
 end)
 
 test("update a symbol with shapes after its property texts",function()
-	local prj = assert(rigeda.openProject(PRJ))
-	local own = prj:ownLibrary()
+	local prj = assert(rigeda.openLibrary(PRJ))
+	local own = prj
 	if own:component("tb") then files.removeTree(files.join(own.folder,"tb")) own:refresh() end
 	local c = assert(own:newComponent("tb",{prefix = "X"}))
 	local doc = assert(rigeda.openSchematic(c:defaultRepresentation()))
@@ -4316,8 +4351,8 @@ test("bad junctions are repaired",function()
 end)
 
 test("rectangles with no width or height",function()
-	local prj = assert(rigeda.openProject(PRJ))
-	local own = prj:ownLibrary()
+	local prj = assert(rigeda.openLibrary(PRJ))
+	local own = prj
 	if own:component("flat") then files.removeTree(files.join(own.folder,"flat")) own:refresh() end
 	local c = assert(own:newComponent("flat",{prefix = "X"}))
 	local doc = assert(rigeda.openSchematic(c:defaultRepresentation()))
@@ -4343,8 +4378,8 @@ end)
 test("ports are pins, in schematics and symbols",function()
 	local pinConfig = rigeda.config.pin
 	rigeda.config.pin = {graphic = "line",length = 20,direction = "right"}
-	local prj = rigeda.project() or assert(rigeda.openProject(PRJ))
-	local own = prj:ownLibrary()
+	local prj = rigeda.library() or assert(rigeda.openLibrary(PRJ))
+	local own = prj
 	if own:component("pblk") then files.removeTree(files.join(own.folder,"pblk")) own:refresh() end
 	local c = assert(prj:newSchematic("pblk"))
 	local sch = assert(rigeda.openSchematic(c))
@@ -4459,7 +4494,7 @@ test("library blocking rectangles keep wires off the parts",function()
 		assert(prj:addLibrary{name = "sheets",path = SHEETS,pathMode = "relative",componentMode = "linked"})
 		assert(prj:save())
 	end
-	local own = prj:ownLibrary()
+	local own = prj
 	if own:component("blk1") then files.removeTree(files.join(own.folder,"blk1")) own:refresh() end
 	local sch = freshSchematic("blk1")
 	editor.detach()
@@ -4578,8 +4613,8 @@ test("move and drag tools",function()
 end)
 
 test("pin graphic of selected pins",function()
-	local prj = rigeda.project() or assert(rigeda.openProject(PRJ))
-	local own = prj:ownLibrary()
+	local prj = rigeda.library() or assert(rigeda.openLibrary(PRJ))
+	local own = prj
 	if own:component("pgsym") then files.removeTree(files.join(own.folder,"pgsym")) own:refresh() end
 	local c = assert(own:newComponent("pgsym",{prefix = "X"}))
 	local doc = assert(rigeda.openSchematic(c:defaultRepresentation()))
