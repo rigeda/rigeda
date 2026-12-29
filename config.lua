@@ -47,8 +47,6 @@ return {
 	-- The log: level = what is recorded in the log panel and rigeda.log (DEBUG, INFO, WARN, ERROR), lines = how many
 	-- lines the panel keeps, panel = shown under the drawing (View > Log panel), height = its height in pixels
 	log = {level = "INFO", lines = 5000, panel = true, height = 160},
-	defaults = {pathMode = "relative", componentMode = "linked"},	-- for libraries added to a project
-	-- trustedLibraries = {"C:/libs/mylib"},	-- folders whose library.lua (the library's code) runs without asking;
-	--											the libraries under the rigeda folder always run. The GUI asks and adds
-	--											to this list in the user file
+	-- askLibraryTrust = true,						-- ask before running a library's code (library.lua, component.lua); the libraries
+	--											under the rigeda folder and those in trustedLibraries run without asking
 }
