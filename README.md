@@ -568,6 +568,9 @@ sense) is for plugins: the core does not check it.
 * **libs/sheets**: drawing sheets with zones and a title block, SheetA (ANSI A, 11 x 8.5 in) and SheetB (ANSI B,
   17 x 11 in). Its code fills in the names and dates, puts the ruler origin on the paper's corner and sets the paper
   for printing. Made by `tools/makesheets.lua`.
+* **plugins/ngspice/library**: the library **ngspice**, with the ngspice plugin: ngspice parts the basic library does
+  not have, such as SWCLK (a switch closed by its own clock). See the
+  [ngspice plugin](plugins/ngspice/README.md).
 
 Every part has a blocking rectangle over its body (View > Show > Blocking rectangles): the guided and auto routers keep
 wires off it.

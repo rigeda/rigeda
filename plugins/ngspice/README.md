@@ -17,6 +17,19 @@ The netlist, the results and ngspice's log go to `sim/` in the schematic's folde
 ngspice ends without an error code even when the deck has errors, so its errors and warnings are read from its log
 and reported.
 
+## The ngspice library
+
+`library/` (beside this README) is the library **ngspice**: parts for ngspice that the basic library does not have.
+rigeda's configuration offers it in every project, as basic and sheets; placing a part from it adds it to the project.
+Parts are added to it as they are needed.
+
+| Part | What it is | Properties |
+|---|---|---|
+| **SWCLK** | a switch closed by its own clock: closed for DUTY of each period 1/FS, starting at DELAY (an ngspice voltage controlled switch, its clock source and its `.model` line) | FS (1meg), DUTY (0.05), DELAY (0), RON (100 ohm) |
+
+Its parts are made like any library's (see Components and libraries in rigeda's documentation): a folder with a
+`component.lua`, a symbol and a `netlist.ngspice.lua`.
+
 ## Settings
 
 | Setting | What it is |

@@ -10,6 +10,7 @@ return {
 			libraries = {								-- offered to every project; placing from one adds it
 				{name = "basic", path = "libs/basic"},
 				{name = "sheets", path = "libs/sheets"},
+				{name = "ngspice", path = "plugins/ngspice/library"},	-- ngspice parts basic does not have
 			},
 		}},
 		{name = "netlister", path = "plugins/netlister", settings = {}},
