@@ -113,6 +113,9 @@ The configuration lists the plugins to load (in order, with their settings), the
 the print scale; set `splash = false` to leave out the splash screen. Paths in it are relative to its own folder, else
 to the rigeda folder.
 
+In a clone of the repository, `git update-index --skip-worktree userconfig.lua` keeps your own `userconfig.lua` out
+of commits; the Windows package takes the committed one (the Linux one is made from `git archive`).
+
 With `-c <file>` rigeda loads that file instead of `userconfig.lua`, and writes `config.lua` beside it. When the rigeda
 folder cannot be written (the AppImage, rigeda installed for all users in Program Files), both files are in
 `<home>/.rigeda/config`: rigeda copies the shipped ones there the first time.

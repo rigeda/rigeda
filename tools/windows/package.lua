@@ -113,7 +113,15 @@ for _,r in ipairs(REPOLIST) do
 		if not rel:match("%.orig$") then copy(src.."/"..rel,APP.."/lua/"..r.."/src/"..rel) end
 	end
 end
-for _,f in ipairs(RIGEDA) do copy(files.abs(f),APP.."/"..f) end
+for _,f in ipairs(RIGEDA) do
+	if f ~= "userconfig.lua" then copy(files.abs(f),APP.."/"..f) end
+end
+-- userconfig.lua as committed: the working copy may be someone's own (git update-index --skip-worktree userconfig.lua)
+local h = assert(io.popen('git -c safe.directory=* show HEAD:userconfig.lua',"r"))
+local shipped = h:read("a")
+h:close()
+assert(shipped:find('return dofile(DIR.."/config.lua")',1,true),"userconfig.lua of HEAD is not the shipped one")
+assert(files.writeFile(APP.."/userconfig.lua",shipped))
 for _,f in ipairs(SWITCHCAP) do copy(REPOS.."/switchcap/"..f,APP.."/switchcap/"..f) end
 
 -- config.lua: the shipped one (tools/shipconfig.lua), with switchcap and the ngspice that come in the package
