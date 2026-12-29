@@ -11,9 +11,10 @@
 --   <library>/<component>/*.dia           drawings (lua-gl save strings); *.sch schematics (see schematic.lua);
 --                                          any other files (datasheets, models, spreadsheets ...) belong to it too
 -- There are only libraries: the one opened (rigeda.openLibrary) is the one being worked on, which the project manager
--- calls the project. A library's schematics place parts from it and from the libraries its list names, each with how
--- it is kept (path relative or absolute, parts linked or embedded); a part's library is found through the list of the
--- library its schematic is in. A project.lua of before is read as a library's data and replaced by library.data.lua.
+-- calls the project. A library's schematics place parts from it and from the other libraries it uses: its list of the
+-- libraries it uses (in its data file: by name, where each one is and how it is kept: path relative or absolute,
+-- parts linked or embedded). A part records its library's name only; the name is looked up in the list of the
+-- library its schematic (a component) belongs to. A project.lua of before is read as a library's data and replaced by library.data.lua.
 -- A component is its folder: every file in it describes the same component. Its representations are its drawings
 -- and schematics (any of them can be placed or opened); default says which one is placed. What a placed part's
 -- details are (a schematic, a model) is for the netlisters to find in the folder (their traversal lists).

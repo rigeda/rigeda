@@ -34,7 +34,7 @@ Building on rigeda (how the core works, libraries, plugins, the API):
 * [How rigeda is built](#how-rigeda-is-built)
 * [Libraries and components](#libraries-and-components)
   * [Libraries](#libraries)
-  * [A library's list, and projects](#a-librarys-list-and-projects)
+  * [The libraries a library uses, and projects](#the-libraries-a-library-uses-and-projects)
   * [Components](#components)
   * [Parts, ports and nets](#parts-ports-and-nets)
   * [Step by step: a resistor, placed and netlisted](#step-by-step-a-resistor-placed-and-netlisted)
@@ -463,7 +463,7 @@ library to the list, net styles.
 	description = "Basic circuit elements: R, C, L, diode, sources, controlled sources, ground",
 	version = "0.3",
 	pinTypes = {"passive", "input", "output", "bidirectional", "power", "unspecified"},
-	libraries = {},      -- the libraries its schematics use (see A library's list, and projects)
+	libraries = {},      -- the libraries it uses (see The libraries a library uses, and projects)
 }
 ```
 
@@ -502,26 +502,46 @@ A library does not need code: its components describe themselves. Library code r
 library from a source you trust. (With the configuration's `askLibraryTrust = true`, rigeda asks before running the
 code of a library outside its own folder; a library you do not trust works without its code.)
 
-### A library's list, and projects
+### The libraries a library uses, and projects
 
-A library's schematics place parts from the library itself and from the libraries its list names. The list is in its
-`library.data.lua`, each library with how it is kept:
+A library's schematics place parts from the library itself and from other libraries. Which other libraries, and where
+they are, is the library's **list of the libraries it uses**, in its `library.data.lua` (it is not a list of its
+components: those are its folders):
+
+```lua
+-- amp/library.data.lua   (a library you work on: your project "amp")
+{
+	name = "amp",
+	libraries = {      -- the libraries amp uses: by the name its schematics call them, where each one is
+		{name = "basic", path = "C:/rigeda/libs/basic", pathMode = "absolute", componentMode = "linked"},
+	},
+}
+```
+
+Each library of the list has how it is kept:
 
 * its path **relative** or **absolute**;
 * its parts **linked** (read from the library's folder) or **embedded** (copied into the schematic's `embedded`
   folder with the library's own files, so an embedded part needs nothing of the library it came from).
 
-A part records only its library's name and its component's (`lib = "basic"`, `comp = "R"`), and it is found through
-the list of the library its schematic is in. So a library of blocks carries its own list: its blocks work in any
-library that uses it.
+**How a part finds its library.** A part placed in a schematic records two names, not a folder: `lib = "basic"`,
+`comp = "R"`. To draw it or netlist it, rigeda turns the name `basic` into a folder by looking it up in a list: the
+list of the library the schematic belongs to (a schematic is a component, and a component is in a library).
 
-Adding a library to a list says both (`lib:addLibrary{name =, path =, pathMode =, componentMode =}`, then
+* The schematic `top` of amp is a component of amp. A part in it says `lib = "basic"`: rigeda looks `basic` up in
+  amp's list and finds `C:/rigeda/libs/basic`. A part placed from amp itself (a block of amp) needs no look up.
+* You make a library `blocks` with an amplifier whose schematic uses resistors from basic: blocks lists basic too.
+  amp lists blocks and places the amplifier in `top`. Go down into the amplifier: its schematic belongs to blocks,
+  so its resistors (`lib = "basic"`) are looked up in **blocks'** list. blocks carries its own list, so its
+  amplifier works in any library that uses it, whatever that library calls its own libraries.
+
+Adding a library to the list says both (`lib:addLibrary{name =, path =, pathMode =, componentMode =}`, then
 `lib:save()`): the core chooses neither. Placing a part may say linked or embedded for that part
-(`sch:place(lib, comp, rep, x, y, {embedded = true})`); else the list's choice applies.
+(`sch:place(lib, comp, rep, x, y, {embedded = true})`); else the choice in the list applies.
 
 **Projects are libraries.** The library you work on is opened with `rigeda.openLibrary(folder)` (`rigeda.newLibrary
 (folder, name)` makes one); `rigeda.library()` is it. The project manager calls it the project: its schematics and
-blocks are its components, and the libraries of its list are its libraries. Any library opens the same way, to edit
+blocks are its components, and the libraries it uses are its libraries. Any library opens the same way, to edit
 it. (A `project.lua` of an earlier rigeda is read as the library's data and replaced by `library.data.lua`.)
 
 The application's libraries (the configuration's: basic, sheets and ngspice, and the ones you add) are offered in
@@ -616,7 +636,7 @@ r:setRef("R1")
 3. **What is placed.** `R/component.lua` says `default = "symbol"`: the core draws `symbol.dia` with its ports `1`
    and `2`.
 4. **The part.** The schematic file records `lib = "basic"`, `comp = "R"`, its reference and properties, not the
-   folder: opened on another computer, the part is found again through that library's list.
+   folder: opened on another computer, the part is found again through amp's list of the libraries it uses.
 5. **Placed.** From `R/component.lua` the core gives the part the default VALUE `1k` (`properties`) and the reference
    `R?` (`prefix`), then sends the `placed` event (to the basic library too, which has nothing to do for it).
 6. **The netlist.** The netlister runs the component's `netlist.ngspice.lua` (`comp:run("netlist.ngspice.lua")`):
