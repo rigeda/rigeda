@@ -233,7 +233,7 @@ function catalog()
 		return g
 	end
 	group("rigeda","rigeda: the core API","core",R,".",false,sourceOf(R))
-	-- the modules of src/rigeda not loaded yet (rigeda.libkit is loaded by the code of a library that uses it) are
+	-- the modules of src/rigeda not loaded yet (rigeda.editor and rigeda.paper headless) are
 	-- loaded here, so that they are listed; the window's (wxgui, splash) only when wx is there
 	local here = R.files.dir((debug.getinfo(1,"S").source:gsub("^@","")))
 	for _,f in ipairs(R.files.list(here,"file")) do

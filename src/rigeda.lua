@@ -30,10 +30,12 @@
 --                                           (rigeda/log.lua); rigeda.logger is its LuaLogging logger
 --   rigeda.help                             API help from the source: rigeda.help.text(x), rigeda.help.find(text)
 --                                           (the Lua terminal has help(x) and find(text))
---   rigeda.trustLibrary(lib), rigeda.trust(folder), rigeda.trustAsker   whether a library's code (library.lua) runs
+--   rigeda.trustLibrary(lib), rigeda.trust(folder), rigeda.trustAsker   whether a library's code runs (it does,
+--                                           unless the configuration's askLibraryTrust is set)
 --
--- Libraries carry their own meaning: a library's library.lua is its code (see project.lua). The core passes questions
--- (Component:pins() ...) and the events of an instance or a schematic to it; it knows nothing of what a library means.
+-- A component describes itself in its component.lua (see project.lua). A library's library.lua runs once: it gives
+-- its components the environment their files run in, and gets the events of its instances and of the schematics
+-- that use it.
 
 local require = require
 local tostring = tostring
@@ -198,8 +200,13 @@ function trust(folder)
 	return true
 end
 
--- Whether the code of lib may run: libraries shipped with the application, the trusted ones, else the user is asked
+-- Whether the code of lib may run (library.lua, and its components' files). It runs without asking: whoever adds a
+-- library takes it from a source they trust. With the configuration's askLibraryTrust set, only the libraries shipped
+-- with the application and the trusted ones run; for the others the user is asked (trustAsker)
 function trustLibrary(lib)
+	if not config.askLibraryTrust then
+		return true
+	end
 	local folder = files.norm(lib.folder)
 	if config._APPDIR then
 		local r = files.rel(folder,config._APPDIR)
@@ -224,8 +231,13 @@ function trustLibrary(lib)
 	return false
 end
 
--- The library of an instance in the project, or nil
+-- The library of an instance: of an embedded one, the copy embedded with it (Schematic:embeddedLibrary); else the
+-- project's. nil without one
 local function libraryOf(inst)
+	if inst.embedded and inst.schematic then
+		local l = inst.schematic:embeddedLibrary(inst.lib)
+		if l then return l end
+	end
 	local prj = inst.schematic and inst.schematic.project
 	return prj and (prj:library(inst.lib))
 end

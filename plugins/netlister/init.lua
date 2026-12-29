@@ -1,7 +1,7 @@
 -- Netlister plugin: writes a netlist of a schematic and the blocks below it (doc/Plan.md 6 and 7).
 --
--- Each component's library gives its netlist guidance for a mode: Component:ask("netlist", mode) (the standard
--- format reads the component's netlist.<mode>.lua). The guidance is a table:
+-- A component's netlist guidance for a mode is the file netlist.<mode>.lua of its folder (netlist.ngspice.lua), run in
+-- its library's environment (Component:run). The guidance is a table:
 --   template = "$(ref) %(1) %(2) $(VALUE)?( TC1=$(TC1))",  the instance's lines (several lines with \n)
 --   top = {{priority = 10, text = ".include $(COMPDIR)/models.lib"}, ...},  lines for the top of the netlist
 --   bottom = {{priority = 50, text = ".tran 1u 1m"}, ...},                    lines for the bottom
@@ -86,7 +86,8 @@ function P.resolve(inst,modeName,warn)
 	local placed = inst:representation()
 	local placedName = placed and placed:fileName()
 	local list = (settings.traversal or {})[modeName] or DEFAULT_TRAVERSAL
-	local guide = comp:ask("netlist",modeName)
+	local guide,gerr = comp:run("netlist."..modeName..".lua")
+	if gerr and warn then warn(comp.name..": netlist."..modeName..".lua: "..tostring(gerr)) end
 	local function covered(f)
 		if type(guide) ~= "table" then return false end
 		if type(guide.files) ~= "table" then return f == placedName end

@@ -68,7 +68,7 @@ local projectmanager = rigeda.plugins.get("projectmanager")
 
 * `projectmanager.addAppLibrary(libName, path)`: add a library to the application's libraries (the settings; saved in the user configuration): offered in every project, and without one
 * `projectmanager.addSymbol(cname)`: A symbol for a schematic of the project: a drawing beside the schematic, made the default representation. It is made from the schematic's ports (P.symbolDrawing) when it has some. Returns the representation (open it to change the symbol)
-* `projectmanager.addToProject(libName)`: add an offered library to the project (and save the project)
+* `projectmanager.addToProject(lname, opts)`: How a library is kept in a project is the user's choice, never assumed: opts = {pathMode=, componentMode=}; without them the window asks (P.modeAsker), and without a window it is an error
 * `projectmanager.annotate(sch[, opts])`: references for the instances without a number; opts.all renumbers all, opts.only = {inst, ...} numbers only those. One undo step. Returns the number set
 * `projectmanager.appLibrary(lname)`: The application's libraries: the settings' list (the plugin's entry in the configuration, saved in the user file)
 * `projectmanager.children(rep)`: the parts of a schematic (representation), by reference: {{id=, ref=, comp=, lib=, sub = <the schematic of a block> or nil}, ...} (not the ones whose reference starts with #: directives, grounds)
@@ -84,7 +84,7 @@ local projectmanager = rigeda.plugins.get("projectmanager")
 * `projectmanager.newSchematic(sname)`: A new schematic in the project's own library (a component with a schematic). The component, or nil and why
 * `projectmanager.offeredLibrary(l)`: The library of an entry of the application's libraries ({name =, path =}), read once and kept: it is not in the project
 * `projectmanager.openInstance(entry)`: opens a block of the tree inside (as that copy: its path), or for a part the schematic it is in with the part selected; returns the schematic, the instance
-* `projectmanager.place(libName, compName[, rep])`: place interactively (adds an offered library first)
+* `projectmanager.place(libName, compName[, rep[, opts]])`: place interactively (adds an offered library first: opts as addToProject)
 * `projectmanager.removeAppLibrary(lname)`: Take a library out of the application's libraries (the settings, saved); its folder stays. true, or nil and why
 * `projectmanager.repeatedReferences(sch)`: {[ref] = {inst, ...}} of the references more than one instance has
 * `projectmanager.sameReference(inst)`: the other instances of the schematic with inst's reference

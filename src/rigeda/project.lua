@@ -17,18 +17,22 @@
 -- the file without its extension (with the extension when that name is taken).
 -- component.lua, project.lua and schematics are data: they run without globals.
 --
--- Library code. library.lua runs (only when rigeda.trustLibrary allows it) with the library
--- and rigeda as its arguments (...), and returns a table with the library's data (name, description, version, ...) and
--- its answers. The core knows only the questions, not what any answer means:
---   description(comp)      a text                    prefix(comp)          the reference prefix ("R")
---   pins(comp)             {{number=, name=, type=, port=<port name in the drawings>}, ...}
---   propertyDefs(comp)     {{name=, default=, visible=, format=, description=}, ...}
---   pinTypes               an array, or a function returning one
---   netlist(comp, mode)    the netlist guidance of the component for a netlister mode ("ngspice"), see the netlister
+-- A component describes itself: its component.lua gives what the core and the plugins ask (Component:description(),
+-- prefix(), pins(), propertyDefs()), read by the core:
+--   description = "Resistor", prefix = "R",
+--   pins = {{number=, name=, type=, port=<the port that draws it>}, ...}  (without pins: one per port of the default
+--          representation, numbered in port order)
+--   properties = {{name=, default=, visible=, format=, description=}, ...}
+-- Other files of its folder are read by whoever needs them (Component:run: netlist.<mode>.lua for the netlister,
+-- menu.lua for the right click menu).
+-- Library code. library.lua (optional) runs once, when the library is first used, with the library and rigeda as its
+-- arguments (...). What it defines is the environment its components' files run in (component.lua can use its
+-- functions to work out its fields); it returns the library's data and hooks:
+--   name=, description=, version=, pinTypes = {...} (or a function returning one),
 --   events = {<event name> = function(...)}   the events of the library's instances and of the schematics that use
 --                          the library (rigeda.lua); e.g. placed(sch, inst, info), contextMenu(inst, items),
 --                          netsComputed(sch, nets, buses)
--- rigeda.libkit has helpers for library code (a standard reading of the component.lua fields).
+-- Library code runs without asking, unless the configuration's askLibraryTrust is set (rigeda.trustLibrary).
 
 local setmetatable = setmetatable
 local type = type
@@ -38,6 +42,8 @@ local tostring = tostring
 local table = table
 local require = require
 local pcall = pcall
+local loadfile = loadfile
+local _G = _G
 
 local files = require("rigeda.files")
 local data = require("rigeda.data")
@@ -146,7 +152,7 @@ function newComponent(lib,folder,name,embedded)
 		name = name or files.name(folder),
 		embedded = embedded or false,
 	},R.meta.Component)
-	local manifest,msg = data.load(files.join(folder,"component.lua"))
+	local manifest,msg = data.load(files.join(folder,"component.lua"),lib and lib:env() or nil)
 	if not manifest then
 		comp.error = msg
 		manifest = {}
@@ -391,24 +397,45 @@ function Component:setFields(fields)
 	return true
 end
 
--- The table returned by library.lua (its data and code), or {}. {} also when the library is not trusted: its
--- library.lua does not run, and its components are placed and connected without what it says about them
-function Library:code()
+-- Run library.lua once (when the library is first used): the table it returns (its data and hooks) and the environment
+-- it ran in, which its components' files run in. {} without a library.lua, when it fails (reported), and when its code
+-- may not run (rigeda.trustLibrary)
+local function runLibrary(self)
 	if self._code then
-		return self._code
+		return
 	end
+	self._code,self._env = {},setmetatable({},{__index = _G})
 	local file = files.join(self.folder,"library.lua")
-	local t = {}
-	if files.isFile(file) and R.trustLibrary(self) then
-		local res,msg = data.load(file,true,self,R)
-		if res then
-			t = res
-		else
-			R.report("error","Library "..self.name..": "..tostring(msg))
-		end
+	if not files.isFile(file) or not R.trustLibrary(self) then
+		return
 	end
-	self._code = t
-	return t
+	local env = setmetatable({},{__index = _G})
+	local chunk,msg = loadfile(file,"t",env)
+	local ok,res
+	if chunk then
+		ok,res = pcall(chunk,self,R)
+	else
+		res = msg
+	end
+	if not ok then
+		R.report("error","Library "..self.name..": "..tostring(res))
+		return
+	end
+	self._code = type(res) == "table" and res or {}
+	self._env = env
+end
+
+-- The table library.lua returned: the library's data (name, description, version, pinTypes) and its events, or {}
+function Library:code()
+	runLibrary(self)
+	return self._code
+end
+
+-- The environment library.lua ran in: its components' files (component.lua, netlist.<mode>.lua, menu.lua) run in it,
+-- so they can use what it defines
+function Library:env()
+	runLibrary(self)
+	return self._env
 end
 
 -- The data of library.lua (its table), or {}
@@ -426,38 +453,47 @@ function Library:pinTypes()
 	return type(t) == "table" and t or {}
 end
 
--- Ask the component's library a question (see Library code above). Returns its answer or nil
-function Component:ask(question,...)
-	local lib = self.library
-	local f = lib and lib:code()[question]
-	if type(f) ~= "function" then
+-- Run a Lua file of the component's folder (netlist.ngspice.lua, menu.lua ...) in its library's environment, with the
+-- component and rigeda as its arguments: the table it returns. nil without the file; nil,msg when it fails
+function Component:run(file)
+	local path = files.join(self.folder,file)
+	if not files.isFile(path) then
 		return nil
 	end
-	local ok,res = pcall(f,self,...)
-	if not ok then
-		R.report("error","Library "..lib.name.." ("..question.."): "..tostring(res))
-		return nil
-	end
-	return res
+	return data.load(path,self.library and self.library:env() or true,self,R)
 end
 
+-- Its description (component.lua: description), or nil
 function Component:description()
-	return self:ask("description")
+	return self.manifest.description
 end
 
+-- Its reference prefix (component.lua: prefix: "R" places R?), or nil: a part without references (a sheet, a ground)
 function Component:prefix()
-	return self:ask("prefix")
+	return self.manifest.prefix
 end
 
--- {} when the library does not say
+-- Its pins (component.lua: pins): {{number=, name=, type=, port=}, ...}. Without pins: one pin per port of the default
+-- representation, numbered in port order
 function Component:pins()
-	local t = self:ask("pins")
-	return type(t) == "table" and t or {}
+	local out = {}
+	if type(self.manifest.pins) == "table" then
+		for _,p in ipairs(self.manifest.pins) do
+			out[#out + 1] = {number = tostring(p.number),name = p.name or tostring(p.number),type = p.type,
+				port = p.port or p.name}
+		end
+		return out
+	end
+	local rep = self:defaultRepresentation()
+	for k,p in ipairs(rep and rep:ports() or {}) do
+		out[#out + 1] = {number = tostring(k),name = p.name,port = p.name}
+	end
+	return out
 end
 
+-- Its properties (component.lua: properties): {{name=, default=, visible=, format=, description=}, ...}
 function Component:propertyDefs()
-	local t = self:ask("propertyDefs")
-	return type(t) == "table" and t or {}
+	return type(self.manifest.properties) == "table" and self.manifest.properties or {}
 end
 
 -- The definition of a property ({name =, default =, description =, ...}), or nil
@@ -474,14 +510,12 @@ end
 
 local PROJECTFILE = "project.lua"
 
--- library.lua of a new project
-LIBRARYCODE = [==[-- The code of the project's library: what its components mean. It reads the component.lua fields in the
--- standard way (rigeda.libkit); change or add to it for the project's own needs.
-local lib = ...		-- the library (the second argument is rigeda, the API, for code you add)
-local kit = require("rigeda.libkit")
-return kit.standard(lib, {
+-- library.lua of a new project: the data of the project's library (its components describe themselves)
+LIBRARYCODE = [==[-- The project's library: its data, and any code its components' files can use (what this file defines is their
+-- environment). Each component describes itself in its component.lua.
+return {
 	pinTypes = {"passive", "input", "output", "bidirectional", "power", "unspecified"},
-})
+}
 ]==]
 
 -- Make a new project in folder (made if needed). Returns the project or nil,msg
@@ -498,7 +532,6 @@ function newProject(folder,name)
 	if not ok then
 		return nil,msg
 	end
-	-- The project is a library: its code reads the component.lua fields the standard way (rigeda.libkit)
 	local lf = files.join(folder,"library.lua")
 	if not files.isFile(lf) then
 		ok,msg = files.writeFile(lf,LIBRARYCODE)
@@ -585,7 +618,9 @@ local function storePath(prj,abs,pathMode)
 end
 
 -- Add a library: spec = {name=, path=, pathMode=, componentMode=}. path is absolute or relative to the current folder.
--- pathMode and componentMode default to the configuration's defaults. Returns the library (and a warning) or nil,msg.
+-- pathMode ("relative" or "absolute": how the path is kept) and componentMode ("linked" or "embedded": how parts are
+-- placed from it, unless the placing says) must be given: the core chooses neither. Returns the library (and a
+-- warning) or nil,msg.
 function Project:addLibrary(spec)
 	if type(spec) ~= "table" or type(spec.name) ~= "string" or type(spec.path) ~= "string" then
 		return nil,"addLibrary needs {name=, path=}"
@@ -593,13 +628,11 @@ function Project:addLibrary(spec)
 	if self:library(spec.name) then
 		return nil,"The project already has a library "..spec.name
 	end
-	local def = R.config and R.config.defaults or {}
 	local abs = files.abs(spec.path)
 	if not files.isDir(abs) then
 		return nil,"No folder "..abs
 	end
-	local pathMode = spec.pathMode or def.pathMode or "relative"
-	local componentMode = spec.componentMode or def.componentMode or "linked"
+	local pathMode,componentMode = spec.pathMode,spec.componentMode
 	if pathMode ~= "relative" and pathMode ~= "absolute" then
 		return nil,"pathMode must be relative or absolute"
 	end

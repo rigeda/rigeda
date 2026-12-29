@@ -16,8 +16,8 @@
 --  * Every file of a component's folder is listed under it (the one placed marked): drawings and schematics open in
 --    rigeda, any file opens in the system's program (right click), Add a file copies files in (datasheets, models).
 --  * Search, a preview of the selected component (property texts with the default values), its pins and properties
---    (what its library's code says), Place. Right click a component > Component settings: its description, reference
---    prefix, placed representation, properties and pins (the component.lua fields rigeda.libkit reads).
+--    (what its component.lua says), Place. Right click a component > Component settings: its description, reference
+--    prefix, placed representation, properties and pins (the fields of its component.lua).
 --  * Numbering, a convenience (the user normally gives references): Tools > Project manager > Number the references
 --    gives the instances without a number one (R? -> R3), Number all the references again renumbers all, Check the
 --    references lists the repeated ones. A reference set that another instance of the schematic has (typed, or
@@ -33,7 +33,9 @@
 --   usedLibraries()                  the linked libraries of the project (first under Libraries)
 --   components(libName)              the components of one of them
 --   component(libName, compName)
---   addToProject(libName)            add an offered library to the project (and save the project)
+--   addToProject(libName[, opts])    add an offered library to the project (and save the project): opts =
+--                                    {pathMode = "relative"|"absolute", componentMode = "linked"|"embedded"}; the
+--                                    window asks when they are not given, else it is an error
 --   addAppLibrary(libName, path)     add a library to the application's libraries (the settings; saved in the user
 --                                    configuration): offered in every project, and without one
 --   removeAppLibrary(libName)        take it out of them (its folder stays)
@@ -44,7 +46,7 @@
 --                                    ok = function() -> true or nil,msg (checks and writes)}; right click a component
 --                                    > Component settings
 --   appLibrary(libName)              its settings entry {name=, path=}, or nil
---   place(libName, compName[, rep])  place interactively (adds an offered library first)
+--   place(libName, compName[, rep[, opts]])  place interactively (adds an offered library first: opts as addToProject)
 --   newSchematic(name), newComponent(libName, name[, spec]), addSymbol(compName)   (project components)
 --   annotate(sch[, opts])            references for the instances without a number; opts.all renumbers all, opts.only
 --                                    = {inst, ...} numbers only those. One undo step. Returns the number set
@@ -394,7 +396,9 @@ function P.component(lname,cname)
 	return nil,"No component "..tostring(cname).." in "..tostring(lname)
 end
 
-function P.addToProject(lname)
+-- How a library is kept in a project is the user's choice, never assumed: opts = {pathMode=, componentMode=}; without
+-- them the window asks (P.modeAsker), and without a window it is an error
+function P.addToProject(lname,opts)
 	local prj = R.project()
 	if not prj then
 		return nil,"No project is open"
@@ -406,7 +410,19 @@ function P.addToProject(lname)
 	if not l then
 		return nil,"No library "..tostring(lname)
 	end
-	local lib,msg = prj:addLibrary{name = l.name,path = l.path}
+	opts = opts or {}
+	local pm,cm = opts.pathMode,opts.componentMode
+	if not (pm and cm) then
+		if not P.modeAsker then
+			return nil,"Adding the library "..lname.." to the project needs pathMode (relative or absolute) and "..
+				"componentMode (linked or embedded)"
+		end
+		pm,cm = P.modeAsker(lname,pm,cm)
+		if not (pm and cm) then
+			return nil,"Cancelled"
+		end
+	end
+	local lib,msg = prj:addLibrary{name = l.name,path = l.path,pathMode = pm,componentMode = cm}
 	if not lib then
 		return nil,msg
 	end
@@ -421,8 +437,8 @@ function P.addToProject(lname)
 	return lib
 end
 
-function P.place(lname,cname,rep)
-	local ok,msg = P.addToProject(lname)
+function P.place(lname,cname,rep,opts)
+	local ok,msg = P.addToProject(lname,opts)
 	if not ok then
 		return nil,msg
 	end
@@ -437,6 +453,7 @@ function P.newSchematic(sname)
 	end
 	local c,msg = prj:newSchematic(sname)
 	if c then
+		if c.manifest.prefix == nil then c:setFields({prefix = "U"}) end	-- placed as a block it is U?
 		R.events.emit("libraryChanged",prj:ownLibrary())
 	end
 	return c,msg
@@ -453,6 +470,9 @@ function P.newComponent(lname,cname,spec)
 	if not lib then
 		return nil,msg
 	end
+	-- its reference prefix, written in its component.lua: U unless spec gives one (prefix = false: none)
+	spec = require("tableUtils").copyTable(spec or {},{},true)
+	if spec.prefix == nil then spec.prefix = "U" elseif spec.prefix == false then spec.prefix = nil end
 	local c
 	c,msg = lib:newComponent(cname,spec)
 	if c then
@@ -669,6 +689,7 @@ function P.addSymbol(cname)
 		return nil,msg
 	end
 	comp.manifest.default = "symbol"
+	if comp.manifest.prefix == nil then comp.manifest.prefix = "U" end		-- placed, it is U?
 	local ok,err = R.data.save(comp:path("component.lua"),comp.manifest,"rigeda component")
 	if not ok then
 		return nil,err
@@ -691,7 +712,7 @@ end
 local frame
 
 ------------------------------------------------------------------------------------------------------------------------
--- Component settings: the component.lua fields the standard library code (rigeda.libkit) reads
+-- Component settings: the fields of a component's component.lua (how a component describes itself)
 
 local function copyList(list)
 	local out = {}
@@ -887,7 +908,7 @@ function P.settingsDialog(comp,parent)
 		pinL:SetSelection(i - 1)
 	end)
 	local note = label("Pin names come from the symbol (Edit > Pin: rename). Placed parts take the changes with right "..
-		"click > Update from library. These are the fields the standard library code (rigeda.libkit) reads.")
+		"click > Update from library. They are written to the component's component.lua.")
 	note:Wrap(520)
 	top:Add(note,0,wx.wxALL,8)
 	local okSizer = dlg:CreateButtonSizer(wx.wxOK + wx.wxCANCEL)
@@ -1696,6 +1717,16 @@ function P.init(rigeda,s)
 		end
 	end,name)
 	if wx then
+		-- Placing from an offered library adds it to the project: how it is kept is asked
+		P.modeAsker = function(lname,pm,cm)
+			local parent = frame or require("rigeda.wxgui").frame or wx.NULL
+			pm = pm or wx.wxGetSingleChoice("Placing adds the library "..lname.." to the project.\nStore its path",
+				"Add library",{"relative","absolute"},parent)
+			if pm == "" then return end
+			cm = cm or wx.wxGetSingleChoice("Components of "..lname.." are","Add library",{"linked","embedded"},parent)
+			if cm == "" then return end
+			return pm,cm
+		end
 		R.gui.addMenu(nil,"&Open the project manager",function() P.show() end,"Ctrl+M")
 		R.gui.addMenu(nil,"C&lose the project",function() P.closeProject() end)
 		R.gui.addTool("Project manager","addcomponent","Project manager (Ctrl+M): projects, libraries, components",function() P.show() end)

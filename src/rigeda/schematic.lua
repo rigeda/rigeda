@@ -54,6 +54,8 @@ local next = next
 local math = math
 local os = os
 local pcall = pcall
+local loadfile = loadfile
+local _G = _G
 
 local files = require("rigeda.files")
 local data = require("rigeda.data")
@@ -1100,7 +1102,7 @@ function Schematic:resolve(lib,comp,embedded)
 		if not files.isFile(files.join(folder,"component.lua")) then
 			return nil,"The embedded copy of "..lib.."/"..comp.." is missing: "..folder
 		end
-		local l = self.project and self.project:library(lib)
+		local l = self:embeddedLibrary(lib) or (self.project and self.project:library(lib))
 		return require("rigeda.project").newComponent(l,folder,comp,true)
 	end
 	if not self.project then
@@ -1113,8 +1115,22 @@ function Schematic:resolve(lib,comp,embedded)
 	return l:component(comp)
 end
 
--- Copy the library's component into the embedded folder (all its files). The instances already placed keep their
--- drawing until updated (Schematic:update). Returns true or nil,msg
+-- The library the embedded copies of lib's components belong to: the copy of its library.lua (and its other own
+-- files) embedded with them, so an embedded part needs nothing of the library it came from. nil when there is no
+-- such copy (components embedded before library.lua was copied with them: they use the project's library)
+function Schematic:embeddedLibrary(lib)
+	self._embLibs = self._embLibs or {}
+	if self._embLibs[lib] == nil then
+		local folder = files.join(self:embeddedFolder(),lib)
+		self._embLibs[lib] = files.isFile(files.join(folder,"library.lua"))
+			and require("rigeda.project").library(folder,lib) or false
+	end
+	return self._embLibs[lib] or nil
+end
+
+-- Copy the library's component into the embedded folder (all its files), with the library's own files (library.lua,
+-- menu.lua ...: the files of its folder, not its components). The instances already placed keep their drawing until
+-- updated (Schematic:update). Returns true or nil,msg
 function Schematic:embed(lib,comp)
 	local l,msg = self.project:library(lib)
 	if not l then
@@ -1125,7 +1141,20 @@ function Schematic:embed(lib,comp)
 	if not c then
 		return nil,msg
 	end
-	local dst = files.join(self:embeddedFolder(),lib,comp)
+	local libDst = files.join(self:embeddedFolder(),lib)
+	local ok
+	ok,msg = files.mkdirs(libDst)
+	if not ok then
+		return nil,msg
+	end
+	for _,f in ipairs(files.list(l.folder,"file")) do
+		ok,msg = files.writeFile(files.join(libDst,f),files.readFile(files.join(l.folder,f)))
+		if not ok then
+			return nil,msg
+		end
+	end
+	if self._embLibs then self._embLibs[lib] = nil end		-- made again from the copy
+	local dst = files.join(libDst,comp)
 	files.removeTree(dst)
 	return files.copyTree(c.folder,dst)
 end
@@ -1174,6 +1203,10 @@ end
 -- copied into the embedded folder first (once; Schematic:embed updates the copy).
 -- Returns the instance or nil,msg
 function Schematic:place(lib,comp,repName,x,y,interactive)
+	local opts = {}
+	if type(interactive) == "table" then
+		opts,interactive = interactive,interactive.interactive
+	end
 	if self.kind == "drawing" then
 		return nil,"Components are placed in schematics, not in drawings"
 	end
@@ -1184,7 +1217,12 @@ function Schematic:place(lib,comp,repName,x,y,interactive)
 	if not l then
 		return nil,msg
 	end
-	local embedded = l.componentMode == "embedded"
+	local embedded
+	if opts.embedded ~= nil then
+		embedded = opts.embedded and true or false
+	else
+		embedded = l.componentMode == "embedded"
+	end
 	if embedded and not files.isFile(files.join(self:embeddedFolder(),lib,comp,"component.lua")) then
 		local ok
 		ok,msg = self:embed(lib,comp)
@@ -1241,6 +1279,15 @@ function Schematic:place(lib,comp,repName,x,y,interactive)
 		local inst = newInstance(self,rec)
 		register(self,inst)
 		recordRegister(self,inst,true)
+		-- what the component says a new part has: its properties' default values and the reference <prefix>?
+		for _,d in ipairs(c:propertyDefs()) do
+			if d.default ~= nil and d.default ~= "" and inst.properties[d.name] == nil then
+				inst:setProperty(d.name,d.default)
+			end
+		end
+		if not inst.ref and c:prefix() then
+			inst:setRef(c:prefix().."?")
+		end
 		inst:updateTexts()
 		R.events.emit("placed",self,inst)
 		cnvobj:refresh()
@@ -2711,6 +2758,26 @@ function Schematic:contextMenu(inst)
 			local s,msg = R.descend(i)
 			if not s and msg ~= "Cancelled" then R.report("error",tostring(msg)) end
 		end})
+	end
+	-- menu.lua of the part's library folder, then of its component's folder: function(inst, items, rigeda) changes the
+	-- items (run in the library's environment)
+	local c = inst:component()
+	if c then
+		local libFolder = c.library and c.library.folder
+		for _,file in ipairs{libFolder and files.join(libFolder,"menu.lua") or false,files.join(c.folder,"menu.lua")} do
+			if file and files.isFile(file) then
+				local env = setmetatable({},{__index = c.library and c.library:env() or _G})
+				local chunk,msg = loadfile(file,"t",env)
+				local ok,f = false,msg
+				if chunk then ok,f = pcall(chunk) end
+				if ok and type(f) == "function" then
+					ok,msg = pcall(f,inst,items,R)
+					if not ok then R.report("error",file..": "..tostring(msg)) end
+				elseif not ok then
+					R.report("error",file..": "..tostring(f))
+				end
+			end
+		end
 	end
 	return R.gui.collectItems("contextMenu",items,inst,items)
 end

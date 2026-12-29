@@ -22,13 +22,19 @@ local M = {}
 package.loaded[...] = M
 _ENV = M
 
--- Run a data file and return the table it returns, or nil,msg. globals: the file reads the globals (it is code).
+-- Run a data file and return the table it returns, or nil,msg. globals: true, the file reads the globals (it is
+-- code); a table, the file reads that table's keys (an environment: a library's for its components); else none.
 -- The arguments after globals are given to the chunk (its ...)
 function load(file,globals,...)
 	if not files.isFile(file) then
 		return nil,"File not found: "..file
 	end
-	local env = globals and setmetatable({},{__index = _G}) or {}
+	local env
+	if type(globals) == "table" then
+		env = setmetatable({},{__index = globals})
+	else
+		env = globals and setmetatable({},{__index = _G}) or {}
+	end
 	local chunk,msg = loadfile(file,"t",env)
 	if not chunk then
 		return nil,msg

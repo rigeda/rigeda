@@ -34,10 +34,10 @@ Building on rigeda (how the core works, libraries, plugins, the API):
 * [How rigeda is built](#how-rigeda-is-built)
 * [Libraries and components](#libraries-and-components)
   * [Libraries](#libraries)
-  * [The standard library code: rigeda.libkit](#the-standard-library-code-rigedalibkit)
   * [Projects](#projects)
   * [Components](#components)
   * [Parts, ports and nets](#parts-ports-and-nets)
+  * [Step by step: a resistor, placed and netlisted](#step-by-step-a-resistor-placed-and-netlisted)
   * [The libraries rigeda ships](#the-libraries-rigeda-ships)
 * [Tutorials](#tutorials)
 * [Plugins](#plugins)
@@ -109,7 +109,7 @@ scale. Paths in it are relative to its own folder, else to the rigeda folder.
 
 Your own changes go to the user file `<home>/.rigeda/config.lua`, which overrides the keys it has. rigeda writes it
 for you: the plugin list (Plugin manager), the colors and net styles (Preferences), the application's libraries
-(Project manager) and the libraries you trust. Set `splash = false` there to leave out the splash screen.
+(Project manager) and, with `askLibraryTrust` set, the libraries you trust. Set `splash = false` there to leave out the splash screen.
 
 ## Dependencies
 
@@ -155,7 +155,8 @@ Projects are made and opened in the project manager's window (the projectmanager
    library) or embedded (copied into the project).
 
 The application's libraries (basic and sheets, and the ones you add to them) are listed under Libraries in the project
-manager's tree, with or without a project. Placing a part from one adds the library to the project.
+manager's tree, with or without a project. Placing a part from one adds the library to the project: you are asked
+whether its path is kept relative or absolute and its parts linked or embedded.
 
 **Add a library for every project:**
 
@@ -381,8 +382,8 @@ lua-gl      the drawing engine: shapes, ports, connectors, routing, zoom, print
 plugins     the project manager, the Properties page, the netlister, ngspice,
             the waveform viewer, the MCP server, switchcap ...
             (each in its own folder; the configuration says which ones load)
-libraries   folders of components; each library's code (library.lua) says
-            what its components mean
+libraries   folders of components, each describing itself (component.lua);
+            a library's code (library.lua) adds what its components share
 ```
 
 **What the core does:**
@@ -390,7 +391,8 @@ libraries   folders of components; each library's code (library.lua) says
 * reads and writes projects, libraries, components and schematics (folders and files: see
   [Libraries and components](#libraries-and-components));
 * places parts, draws wires, works out the nets and their names, buses and arrays; undo, copy and paste, printing;
-* asks a component's library what the component means, and tells the library what happens to its parts;
+* reads what each component says about itself (its `component.lua`), runs each library's code once and tells the
+  library what happens to its parts;
 * loads the plugins the configuration lists, and gives them its API, its events and places in the window (menus,
   bar buttons, side panels);
 * runs long work in the background (`rigeda.jobs`) and keeps the log.
@@ -399,7 +401,7 @@ libraries   folders of components; each library's code (library.lua) says
 
 | Feature | Who gives it |
 |---|---|
-| What a component is: its description, reference prefix, pins, properties | its library's code (`library.lua`; most libraries use the standard one, `rigeda.libkit`) |
+| What a component is: its description, reference prefix, pins, properties | the component itself: its `component.lua`, read by the core |
 | The Project manager window: projects, libraries, components, placing, numbering the references, the hierarchy | the projectmanager plugin |
 | The Properties page | the properties plugin |
 | Netlists | the netlister plugin, from the libraries' netlist guidance |
@@ -421,8 +423,8 @@ netlister there are no netlists.
 * A plugin can add functions to the core's classes (`rigeda.Instance.value = function(inst) ... end`); the next
   plugin uses them as if they were the core's. How, in
   [Your first plugin](https://rigeda.org/docs/Your_first_plugin.html#8-add-a-function-to-rigedas-classes).
-* What a component means stays in its library: a plugin finds out by asking the core (`comp:description()`,
-  `inst:pins()`), and the core asks the library.
+* A component describes itself: a plugin asks the core (`comp:description()`, `inst:pins()`), which answers from
+  the component's `component.lua`.
 
 The documentation follows that split. [Run rigeda](#run-rigeda) to [Keys and mouse](#keys-and-mouse) are for
 using rigeda (where a step needs the project manager, it says so). This section, [Libraries and
@@ -443,34 +445,94 @@ A **library** is a folder of components, with its code, `library.lua` (optional)
 
 ```
 mylib/
-  library.lua          the library's code: what its components mean
-  R/                   a component: a folder (see Components)
+  library.lua          the library's code: runs once, when the library is first used
+  R/                   a component: a folder that describes itself (see Components)
   C/
 ```
 
-**A library speaks for its components.** The core keeps a component's files: it loads its `component.lua` (as data:
-it cannot hold code), reads from it which file is placed (`default`), places and opens the component's drawings and
-schematics, and connects their ports. What a component says about itself (its description, reference prefix, pins and
-properties) is in its files too, with the standard library code in its `component.lua`, but the core does not read
-it there. Whoever wants it asks the component (`comp:pins()`, `inst:prefix()` ...); the component passes the question
-to its library's code, with itself as the argument; the library's code reads the component's files and answers. The
-library is the single point of contact for its components because:
+How the core uses a library:
 
-* **code runs only from `library.lua`.** `component.lua` is data. Anything worked out rather than written down (pins
-  from a model file, or from a bus width) can only be in the library's code;
-* **the library decides the format.** The standard code reads the fields of `component.lua` (`rigeda.libkit`, below);
-  another library may keep them elsewhere, and neither the core nor the plugins change.
+* **It finds the library's components** by name: the component `R` is the folder `R` (with a `component.lua`).
+* **It runs `library.lua` once**, with the library and rigeda as its arguments (`...`). The file returns the
+  library's data and its event handlers. What it defines is the environment its components' files run in, so a
+  `component.lua` can use the library's functions to work out its fields.
+* **It gives the library the events of its parts** (`placed`, `contextMenu`, `netsComputed` ...).
 
-`library.lua` returns a table; the questions are functions in it, each given the component (all optional):
+```lua
+-- libs/basic/library.lua (shortened)
+local lib = ...                    -- library.lua gets the library (and rigeda)
+return {
+	name = "basic", version = "0.3",
+	pinTypes = {"passive", "input", "output", "bidirectional", "power", "unspecified"},
+	events = {
+		netsComputed = function(_, nets) ... end,   -- the net of a GND pin is the net 0
+	},
+}
+```
 
-| The library's function | Its answer | Who asks, and what for |
+A library that wants its components to share code defines it in `library.lua`, and the components use it:
+
+```lua
+-- mylib/library.lua
+function twoPins(a, b)           -- in the environment of mylib's components
+	return {{number = "1", name = a, port = "1"}, {number = "2", name = b, port = "2"}}
+end
+return {name = "mylib"}
+
+-- mylib/R/component.lua
+return {description = "Resistor", prefix = "R", pins = twoPins("A", "B"), ...}
+```
+
+A library does not need code: its components describe themselves. Library code runs without asking: you take a
+library from a source you trust. (With the configuration's `askLibraryTrust = true`, rigeda asks before running the
+code of a library outside its own folder; a library you do not trust works without its code.)
+
+### Projects
+
+A **project** is a folder with a `project.lua`. The folder is itself a library, named after the project: its
+components are the project's schematics and blocks (a new project gets a `library.lua` with its pin types).
+`project.lua` lists the other libraries the project uses, each with how it is kept:
+
+* its path **relative** or **absolute**;
+* its parts **linked** (read from the library's folder) or **embedded** (copied into the schematic's `embedded`
+  folder with the library's own `library.lua`, so an embedded part needs nothing of the library it came from).
+
+Adding a library to a project says both (`prj:addLibrary{name =, path =, pathMode =, componentMode =}`): the core
+chooses neither. Placing a part may say linked or embedded for that part (`sch:place(lib, comp, rep, x, y,
+{embedded = true})`); else the library's choice applies.
+
+The application's libraries (the configuration's: basic, sheets and ngspice, and the ones you add) are offered in
+every project; placing a part from one adds it to the project, and the project manager asks how it is kept. A library
+folder without a `project.lua` opens as a project too, to edit the library.
+
+### Components
+
+A **component** is a folder in a library; its name is the component's name. Its `component.lua` describes it
+completely: the core reads it (as Lua, in its library's environment) and answers everything about it from it.
+
+| Field of component.lua | What it is | Who uses it |
 |---|---|---|
-| `description(comp)` | a text | the project manager and the Properties page show it |
-| `prefix(comp)` | the reference letter: `"R"` | the standard code makes a placed part `R?`; the project manager's numbering numbers the parts that have one (R? to R3); the netlister reports those without a number |
-| `pins(comp)` | `{{number =, name =, type =, port =}, ...}`: each pin's number, name and type, and the port that draws it | the netlister (`%(1)` in a netlist line is pin 1's net), the Properties page and the project manager's Component settings |
-| `propertyDefs(comp)` | `{{name =, default =, visible =, format =, description =}, ...}` | the standard code gives a placed part the defaults; the Properties page lists them |
-| `pinTypes` | the pin types the library uses | the choices for a pin's type (Properties page, Component settings) |
-| `netlist(comp, mode)` | the netlist guidance for a netlister mode (`"ngspice"`) | the netlister |
+| `default` | the representation placed (`"symbol"`) | the core, when placing |
+| `representations` | names for its files (optional) | the core |
+| `description` | a text | the project manager and the Properties page show it |
+| `prefix` | the reference letter: `"R"` | the core places the part as `R?`; the project manager's numbering numbers the parts that have one (R? to R3); the netlister reports those without a number. Without it, a part has no reference (a sheet) |
+| `pins` | `{{number =, name =, type =, port =}, ...}`: each pin's number, name and type, and the port that draws it. Without it, one pin per port of the placed drawing, numbered in order | the netlister (`%(1)` in a netlist line is pin 1's net), the Properties page and the project manager's Component settings |
+| `properties` | `{{name =, default =, visible =, format =, description =}, ...}` | the core gives a placed part the defaults; the Properties page lists them |
+
+Everyone asks the component through the core (`comp:pins()`, `inst:prefix()`, `comp:propertyDefs()` ...), whatever
+its library.
+
+```lua
+-- libs/basic/R/component.lua (shortened)
+return {
+	default = "symbol",
+	description = "Resistor",
+	prefix = "R",
+	pins = {{number = "1", name = "1", type = "passive", port = "1"},
+		{number = "2", name = "2", type = "passive", port = "2"}},
+	properties = {{name = "VALUE", default = "1k", visible = true, description = "Resistance"}},
+}
+```
 
 A **port** and a **pin** are not the same: a port is a connection point drawn in one drawing (a name and a place,
 where wires end); a pin belongs to the component (a number, a name and a type) and names the port that draws it. A
@@ -478,78 +540,13 @@ component with several drawings has one list of pins. The netlist refers to pins
 (D G S B for a MOSFET) does not depend on how a drawing names its ports. In the basic library each pin has its port's
 name.
 
-The core also gives the library the events of its parts, in `events = {placed = ..., contextMenu = ...,
-netsComputed = ...}`: the basic library names the net of a GND pin `0` when the nets are worked out.
+The other files of the folder:
 
-The core uses none of these answers itself: it passes the questions on. They are for the plugins (and the standard
-code), which ask every component the same way, whatever its library, and never read a component's files.
-
-A library without code still works: its parts are placed and connected, but they get no reference prefix, no default
-property values and no pins.
-
-`library.lua` is code, so rigeda asks before running it the first time (libraries in the rigeda folder are trusted).
-Your answer is kept in the user file; a library you do not trust works as one without code. All other files
-(`component.lua`, `project.lua`, schematics) are read as data only.
-
-### The standard library code: rigeda.libkit
-
-Most libraries keep their answers in each component's `component.lua`. `rigeda.libkit` is the code that reads them
-from there, so a library's `library.lua` is a few lines:
-
-```lua
--- libs/basic/library.lua (shortened)
-local lib = ...                    -- library.lua gets the library (and rigeda)
-local kit = require("rigeda.libkit")
-local L = kit.standard(lib, {name = "basic", version = "0.2",
-	pinTypes = {"passive", "input", ...}})
--- the library's own addition: the net of a GND pin is the net 0
-function L.events.netsComputed(_, nets)
-	...
-end
-return L
-```
-
-`kit.standard` answers `description`, `prefix`, `pins` and `propertyDefs` from `component.lua` (see
-[Components](#components)) and `netlist` from the component's `netlist.<mode>.lua`. It gives a placed part its default
-property values and the reference `<prefix>?`, and the right click items of `menu.lua` files (in the library's folder,
-then in the component's). A library changes or adds to the table before returning it. A new project's `library.lua`
-uses it, and so do the basic and sheets libraries. The project manager's Component settings edits the fields it reads.
-
-### Projects
-
-A **project** is a folder with a `project.lua`. The folder is itself a library, named after the project, with its own
-`library.lua`: its components are the project's schematics and blocks. `project.lua` lists the other libraries the
-project uses, each with how it is kept:
-
-* **linked** (its components are read from the library's folder) or **embedded** (copied into the project);
-* its path **relative** or **absolute**.
-
-The application's libraries (the configuration's: basic and sheets, and the ones you add) are offered in every
-project; placing a part from one adds it to the project. A library folder without a `project.lua` opens as a project
-too, to edit the library.
-
-### Components
-
-A **component** is a folder in a library; its name is the component's name. Everything in it describes the same
-component:
-
-* `component.lua`: data. The core reads only `default` (the file placed) and `representations` (optional: names for
-  the files); the rest is for the library's code (with `rigeda.libkit`: description, prefix, pins, properties);
 * **drawings** (`.dia`), such as its symbol: shapes, texts and ports;
 * **schematics** (`.sch`): parts placed from components, wires and net names;
-* any other files: a datasheet PDF, a SPICE model, netlist guidance (`netlist.ngspice.lua`), a spreadsheet ...
-
-```lua
--- R/component.lua: default for the core; the standard fields for rigeda.libkit
-return {
-	default = "symbol",
-	description = "Resistor",
-	prefix = "R",
-	pins = {{number = "1", name = "A", type = "passive", port = "P1"},
-		{number = "2", name = "B", type = "passive", port = "P2"}},
-	properties = {{name = "VALUE", default = "1k", visible = true, description = "Resistance"}},
-}
-```
+* files read by whoever needs them, run in the library's environment (`comp:run(file)`): `netlist.<mode>.lua` by the
+  netlister, `menu.lua` (in the component's folder, or the library's) by the core for the right click menu;
+* any other files: a datasheet PDF, a SPICE model, a spreadsheet ...
 
 The drawings and schematics are its **representations**: any of them can be placed or opened, and `default` is the one
 placed. A placed file's ports are what connects: a symbol's pins, or a schematic's own ports. A port `D[7:0]` is one
@@ -559,7 +556,7 @@ What the folder holds decides what a placed component is:
 
 | The folder has | It is | Example |
 |---|---|---|
-| a symbol (and netlist guidance) | a **part**: its library gives its netlist line and model | a resistor, a transistor |
+| a symbol (and netlist guidance) | a **part**: its netlist line comes from its netlist guidance | a resistor, a transistor |
 | a schematic (placed as itself, or through a symbol) | a **block** (hierarchy): right click it > Descend opens the schematic; the netlist makes it a `.subckt` | an amplifier stage used twice |
 | a schematic you open, not place | a **top level schematic** | the whole circuit |
 
@@ -569,9 +566,9 @@ in the project.
 ### Parts, ports and nets
 
 Placing a representation makes a **part** (an instance): its reference, its property values, its position and
-rotation, and a port for each port of the drawing. Its pins come from the library (`inst:pins()`: number, name, type
-and the port). Wires join ports; the core works out the **nets** (the ports that wires and junctions join) and their
-names, from net labels or else automatic ones. What a pin or a net means electrically (whether a connection makes
+rotation, and a port for each port of the drawing. Its pins come from its component (`inst:pins()`: number, name,
+type and the port). Wires join ports; the core works out the **nets** (the ports that wires and junctions join) and
+their names, from net labels or else automatic ones. What a pin or a net means electrically (whether a connection makes
 sense) is for plugins: the core does not check it.
 
 ### Step by step: a resistor, placed and netlisted
@@ -581,7 +578,7 @@ rigeda's folder; its resistor is the folder `libs/basic/R`.
 
 ```lua
 prj = rigeda.openProject("C:/work/amp")
-prj:addLibrary{name = "basic", path = "C:/rigeda/libs/basic"}
+prj:addLibrary{name = "basic", path = "C:/rigeda/libs/basic", pathMode = "absolute", componentMode = "linked"}
 prj:save()
 sch = rigeda.openSchematic("top")
 r = sch:place("basic", "R", nil, 100, 100)   -- library, component, representation (nil: the default), x, y
@@ -592,20 +589,20 @@ r:setRef("R1")
    folder to the project's list (`project.lua`); `sch:place("basic", ...)` looks the name up in the list of the
    schematic's project. A part can only come from a library its project lists.
 2. **The component.** A component is a folder of its library with a `component.lua`: `"R"` is `libs/basic/R`. The
-   core loads `R/component.lua` as data.
-3. **What is placed.** The core reads `default = "symbol"` from it, the representation placed, `symbol.dia`, and draws
-   it with its ports `1` and `2`. Which files a component has and which is placed are the core's business.
+   core runs the basic library's `library.lua` (the first time the library is used), then reads `R/component.lua` in
+   its environment.
+3. **What is placed.** `R/component.lua` says `default = "symbol"`: the core draws `symbol.dia` with its ports `1`
+   and `2`.
 4. **The part.** The schematic file records `lib = "basic"`, `comp = "R"`, its reference and properties, not the
    folder: opened on another computer, the part is found again through that project's list.
-5. **Placed.** The core sends the `placed` event to the basic library's code; the standard code gives the part the
-   default VALUE `1k` (asking `propertyDefs`) and the reference `R?` (asking `prefix`).
-6. **The netlist.** The netlister asks the part's component for its netlist guidance for ngspice
-   (`comp:ask("netlist", "ngspice")`); the core passes it to the basic library's code, which reads `R/netlist.ngspice.lua`:
-   `$(ref) %(1) %(2) $(VALUE)`. For `%(1)` the netlister asks for the pins (`inst:pins()`, the same way):
-   `R/component.lua` says pin 1 is drawn by port `1`. That port's wire is the net `in`. The line: `R1 in out 1k`.
+5. **Placed.** From `R/component.lua` the core gives the part the default VALUE `1k` (`properties`) and the reference
+   `R?` (`prefix`), then sends the `placed` event (to the basic library too, which has nothing to do for it).
+6. **The netlist.** The netlister runs the component's `netlist.ngspice.lua` (`comp:run("netlist.ngspice.lua")`):
+   `$(ref) %(1) %(2) $(VALUE)`. For `%(1)` it asks the part for its pins (`inst:pins()`): `R/component.lua` says pin 1
+   is drawn by port `1`. That port's wire is the net `in`. The line: `R1 in out 1k`.
 
-So everything the core and the plugins learn about R comes from the files of `libs/basic/R`: the core reads which
-file to place; the rest is read for them by the basic library's code.
+So everything the core and the plugins learn about R comes from the files of `libs/basic/R`, above all its
+`component.lua`; the library's code only adds what is shared (here, the ground net of GND).
 
 ### The libraries rigeda ships
 
@@ -914,7 +911,8 @@ What they need:
 
 * **Core:** net names, files, data, the configuration, plugins and their reload, background jobs, the log, API help, events,
   projects, schematics, hierarchy, undo, placement, library updates, labels and ports, buses, net styles,
-  copy and paste, instance texts, library code, the paper and printing to scale.
+  copy and paste, instance texts, components describing themselves, library code and its environment, embedded
+  parts, the paper and printing to scale.
 * **Editing with the mouse:** the editor, dragging wires, moving, the selection rectangle, clicks down the group
   tree, panning, pin graphics, the wire routers and blocking rectangles.
 * **Libraries:** the basic and sheets libraries, a library opened as a project, symbols made from a schematic's

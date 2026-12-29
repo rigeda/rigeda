@@ -1,5 +1,6 @@
--- rigeda library "sheets": drawing frames with a title block. rigeda runs this file with the library and rigeda as
--- its arguments. The sheets are made by tools/makesheets.lua; this file is not.
+-- rigeda library "sheets": drawing frames with a title block. rigeda runs this file once, with the library and rigeda
+-- as its arguments; each sheet describes itself in its component.lua. The sheets are made by tools/makesheets.lua;
+-- this file is not.
 --
 -- What the library does with a sheet placed in a schematic:
 --   * fills in PROJECT, SCHEMATIC, CREATED and MODIFIED (the schematic's dates) when it is placed, when the
@@ -9,18 +10,14 @@
 --     follows the sheet when it is moved.
 -- A sheet has no reference and no pins: it is not annotated and not in the netlist.
 local lib = ...
-local kit = require("rigeda.libkit")
 local paper = require("rigeda.paper")
 
-local L = kit.standard(lib, {
+local L = {
 	name = "sheets",
 	description = "Drawing sheets with a title block: ANSI A and B",
-	version = "0.1",
-})
-
-function L.prefix()
-	return nil		-- no reference
-end
+	version = "0.2",
+	events = {},
+}
 
 local function date(t)
 	return os.date("%Y-%m-%d", t or os.time())
@@ -69,15 +66,7 @@ local function frame(sch, inst)
 	end
 end
 
-function L.events.placed(sch, inst, info)
-	local c = inst:component()
-	if c and not (info and info.pasted) then
-		for _, d in ipairs(c:propertyDefs()) do
-			if d.default ~= nil and d.default ~= "" and inst.properties[d.name] == nil then
-				inst:setProperty(d.name, d.default)
-			end
-		end
-	end
+function L.events.placed(sch, inst)
 	fill(sch, inst)
 	frame(sch, inst)
 end

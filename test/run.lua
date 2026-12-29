@@ -14,8 +14,7 @@ local OUT = files.abs("out")
 files.removeTree(OUT)
 assert(files.mkdirs(OUT))
 -- The tests' libraries are trusted (their library.lua runs); "library code" checks a library that is not
-local trustAnswer = true
-rigeda.trustAsker = function() return trustAnswer end
+rigeda.trustAsker = function() return true end
 
 local passed,failed = 0,0
 local current
@@ -401,15 +400,18 @@ local LIBDIR = files.abs("libs/basic")
 test("project",function()
 	local prj = assert(rigeda.newProject(PRJ,"proj"))
 	check(not rigeda.newProject(PRJ,"again"),"no second project in a folder")
-	local lib,w = assert(prj:addLibrary{name = "basic",path = "libs/basic"})
+	local lib,w = assert(prj:addLibrary{name = "basic",path = "libs/basic",pathMode = "relative",componentMode = "linked"})
 	eq(lib.storedPath,"../../libs/basic","relative path stored")
 	eq(w,nil,"no warning")
 	eq(lib.componentMode,"linked","default componentMode")
 	lib = assert(prj:addLibrary{name = "basicE",path = LIBDIR,pathMode = "absolute",componentMode = "embedded"})
 	eq(lib.storedPath,LIBDIR,"absolute path stored")
-	check(not prj:addLibrary{name = "basic",path = "libs/basic"},"duplicate library name refused")
-	check(not prj:addLibrary{name = "x",path = "nowhere"},"missing folder refused")
-	check(not prj:addLibrary{name = "proj",path = "libs/basic"},"a library cannot have the project's name")
+	check(not prj:addLibrary{name = "basic",path = "libs/basic",
+		pathMode = "relative",componentMode = "linked"},"duplicate library name refused")
+	check(not prj:addLibrary{name = "x",path = "nowhere",pathMode = "relative",componentMode = "linked"},
+		"missing folder refused")
+	check(not prj:addLibrary{name = "proj",path = "libs/basic",
+		pathMode = "relative",componentMode = "linked"},"a library cannot have the project's name")
 	assert(prj:save())
 	prj = assert(rigeda.openProject(PRJ))
 	eq(names(prj:libraries()),"proj,basic,basicE","libraries after reopening")
@@ -494,6 +496,17 @@ test("schematic",function()
 	local er = assert(sch:place("basicE","R",nil,300,100))
 	eq(files.readFile(files.join(top.folder,"embedded/basicE/R/datasheet.bin")),files.readFile(LIBDIR.."/R/datasheet.bin"),
 		"binary files embedded")
+	eq(files.readFile(files.join(top.folder,"embedded/basicE/library.lua")),files.readFile(LIBDIR.."/library.lua"),
+		"the library's library.lua is embedded with its components")
+	eq(er:component().library.folder,files.join(top.folder,"embedded/basicE"),
+		"an embedded part's library: the copy embedded with it")
+	-- the placing says linked or embedded, whatever the library's mode
+	local lr = assert(sch:place("basicE","R",nil,400,100,{embedded = false}))
+	eq(lr.embedded,false,"placed linked from a library whose parts are embedded")
+	local ee = assert(sch:place("basic","GND",nil,500,100,{embedded = true}))
+	eq(ee.embedded,true,"placed embedded from a linked library")
+	check(files.isFile(files.join(top.folder,"embedded/basic/GND/component.lua")),"its copy made")
+	sch:remove(lr) sch:remove(ee)
 	-- ports
 	local ax,ay = r:port("A"):position()
 	eq(ax..","..ay,"100,140","port A at its place")
@@ -726,14 +739,17 @@ end
 test("undo",function()
 	local sch = freshSchematic("undo")
 	local r = assert(sch:place("basic","R",nil,100,100))
+	-- its component.lua alone gives a new part its default values and the reference <prefix>?
+	eq(r.ref,"R?","placed: the reference R? (component.lua: prefix)")
+	eq(r.properties.VALUE,"1k","placed: the default value (component.lua: properties)")
 	r:setRef("R1")
 	r:setProperty("VALUE","22k")
 	eq(r:propertyTexts()[2].data.text,"22k","text before undo")
 	check(sch:undoLast(),"undo property")
-	eq(r.properties.VALUE,nil,"property undone")
-	eq(r:propertyTexts()[2].data.text,"","text undone")
+	eq(r.properties.VALUE,"1k","property undone: the default again")
+	eq(r:propertyTexts()[2].data.text,"1k","text undone")
 	check(sch:undoLast(),"undo ref")
-	eq(r.ref,nil,"ref undone")
+	eq(r.ref,"R?","ref undone: R? again")
 	check(sch:undoLast(),"undo placement")
 	eq(#sch:instances(),0,"placement undone")
 	eq(#sch.cnvobj.drawn.obj,0,"objects removed")
@@ -788,7 +804,7 @@ test("linked update",function()
 	assert(files.copyTree(LIBDIR,LC))
 	local prj = assert(rigeda.openProject(PRJ))
 	if not prj:library("lc") then
-		assert(prj:addLibrary{name = "lc",path = LC})
+		assert(prj:addLibrary{name = "lc",path = LC,pathMode = "relative",componentMode = "linked"})
 		assert(prj:save())
 	end
 	local sch = freshSchematic("linked")
@@ -1373,7 +1389,7 @@ end
 local function stdProject()
 	local prj = assert(rigeda.openProject(PRJ))
 	if not prj:library("std") then
-		assert(prj:addLibrary{name = "std",path = STDLIB})
+		assert(prj:addLibrary{name = "std",path = STDLIB,pathMode = "relative",componentMode = "linked"})
 		assert(prj:save())
 	end
 	return prj
@@ -1516,12 +1532,14 @@ test("library code",function()
 	editor.detach()
 	editor.attach()
 	moveTo(400,0)
-	local c = assert(L.place("offered","C"))
+	local no,nowhy = L.place("offered","C")
+	check(not no and nowhy:find("needs pathMode",1,true),"adding it without saying how it is kept: refused")
+	local c = assert(L.place("offered","C",nil,{pathMode = "relative",componentMode = "linked"}))
 	click(400,0)
 	check(prj:library("offered"),"library added to the project")
 	eq(assert(data.load(files.join(PRJ,"project.lua"))).libraries[#prj:libraries()-1].name,"offered","project saved")
 	eq(c.ref,"C?","placed from the offered library")
-	eq(L.component("offered","R"):description(),"Resistor","an offered library's code answers")
+	eq(L.component("offered","R"):description(),"Resistor","an offered library's component describes itself")
 	-- right click menus from menu.lua
 	local MC = OUT.."/menulib"
 	files.removeTree(MC)
@@ -1535,7 +1553,7 @@ test("library code",function()
 		end
 		items[#items + 1] = {id = "compitem", label = "From the component", action = function(i) i:setProperty("VALUE", "menu") end}
 	end]])
-	assert(prj:addLibrary{name = "menulib",path = MC})
+	assert(prj:addLibrary{name = "menulib",path = MC,pathMode = "relative",componentMode = "linked"})
 	local mr = assert(sch:place("menulib","R",nil,600,100))
 	local mv = assert(sch:place("menulib","V",nil,700,100))
 	eq(names(sch:contextMenu(mr),"id"),"update,libitem,compitem","library and component menus")
@@ -1546,19 +1564,43 @@ test("library code",function()
 	prj:removeLibrary("menulib")
 	prj:removeLibrary("offered")
 	assert(prj:save())
-	-- a library that is not trusted: its code does not run
+	-- a library's environment: what library.lua defines, its components' files can use
+	local EL = OUT.."/envlib"
+	files.removeTree(EL)
+	assert(files.copyTree(STDLIB,EL))
+	files.writeFile(EL.."/library.lua",[[
+function twoPins(a, b)		-- for the components' component.lua
+	return {{number = "1", name = a, port = "1", type = "passive"}, {number = "2", name = b, port = "2", type = "passive"}}
+end
+return {name = "envlib", events = {placed = function(sch, inst) inst:setProperty("TOUCHED", "yes") end}}]])
+
+			local rtext = files.readFile(EL.."/R/component.lua")
+	files.writeFile(EL.."/R/component.lua",(rtext:gsub("\n\tpins = %b{},","\n\tpins = twoPins(\"left\", \"right\"),",1)))
+	local asked = 0
+	local keepAsker = rigeda.trustAsker
+	rigeda.trustAsker = function() asked = asked + 1 return true end
+	assert(prj:addLibrary{name = "envlib",path = EL,pathMode = "relative",componentMode = "linked"})
+	local er = assert(sch:place("envlib","R",nil,800,100))
+	eq(names(er:pins()),"left,right","component.lua worked out its pins with the library's function")
+	eq(er.properties.TOUCHED,"yes","the library's placed event ran")
+	eq(asked,0,"library code runs without asking")
+	prj:removeLibrary("envlib")
+	-- askLibraryTrust set and the answer no: the library's code does not run; its components still describe themselves
 	local UT = OUT.."/untrusted"
 	files.removeTree(UT)
 	assert(files.copyTree(STDLIB,UT))
-	trustAnswer = false
-	local ut = assert(prj:addLibrary{name = "ut",path = UT})
-	local ur = assert(sch:place("ut","R",nil,800,100))
-	trustAnswer = true
-	eq(ur.ref,nil,"no reference")
-	eq(ur.properties.VALUE,nil,"no defaults")
-	eq(#ur:pins(),0,"no pins")
-	eq(ut:component("R"):description(),nil,"no description")
-	eq(#ur:ports(),2,"still placed with its ports")
+	rigeda.config.askLibraryTrust = true
+	rigeda.trustAsker = function() asked = asked + 1 return false end
+	local ut = assert(prj:addLibrary{name = "ut",path = UT,pathMode = "relative",componentMode = "linked"})
+	local ur = assert(sch:place("ut","R",nil,800,200))
+	rigeda.config.askLibraryTrust = nil
+	rigeda.trustAsker = keepAsker
+	eq(asked,1,"asked once")
+	eq(ur.ref,"R?","its reference prefix (component.lua)")
+	eq(ur.properties.VALUE,"1k","its defaults")
+	eq(#ur:pins(),2,"its pins")
+	eq(ut:component("R"):description(),"Resistor","its description")
+	eq(ut:pinTypes()[1],nil,"but not the library's data: its code did not run")
 	check(not tu.inArray(rigeda.config.trustedLibraries or {},files.norm(UT)),"not remembered")
 	prj:removeLibrary("ut")
 	assert(prj:save())
@@ -2143,8 +2185,8 @@ test("component settings",function()
 	if own:component("cset") then files.removeTree(files.join(own.folder,"cset")) own:refresh() end
 	local c = assert(PMG.newComponent(own.name,"cset",{description = "first"}))
 	local fd = PMG.componentFields(c)
-	check(fd.description == "first" and fd.prefix == "" and fd.pins == false and #fd.properties == 0,
-		"a new component's settings")
+	check(fd.description == "first" and fd.prefix == "U" and fd.pins == false and #fd.properties == 0,
+		"a new component's settings (the project manager gives it the prefix U)")
 	local changed
 	rigeda.events.subscribe("componentChanged",function(comp) changed = comp end,"csettest")
 	check(PMG.setComponentFields(c,{description = "An amplifier",prefix = "A",default = "symbol",
@@ -2155,14 +2197,14 @@ test("component settings",function()
 	local m = rigeda.data.load(files.join(c.folder,"component.lua"))
 	check(m.description == "An amplifier" and m.prefix == "A" and m.properties[1].name == "GAIN" and m.pins == nil,
 		"component.lua has them")
-	eq(c:prefix(),"A","the library code reads the prefix")
+	eq(c:prefix(),"A","its component.lua gives the prefix")
 	eq(c:propertyDef("GAIN").default,"10","and the properties")
 	check(PMG.setComponentFields(c,{description = "",prefix = "",default = "symbol",properties = {},
 		pins = {{number = "1",name = "IN",port = "IN",type = "input"}}}),"fixed pins")
 	m = rigeda.data.load(files.join(c.folder,"component.lua"))
 	check(m.description == nil and m.prefix == nil and m.properties == nil and m.pins[1].type == "input",
 		"empty fields are taken out, pins kept")
-	eq(c:pins()[1].type,"input","the pins as the library answers them")
+	eq(c:pins()[1].type,"input","the pins as component.lua gives them")
 	check(not PMG.setComponentFields(c,{properties = {{name = "bad name"}}}),"a bad property name is refused")
 	check(not PMG.setComponentFields(c,{properties = {{name = "X"},{name = "X"}}}),"a property twice is refused")
 	check(not c:setFields({default = "nosuch"}),"an unknown representation is refused")
@@ -2477,7 +2519,7 @@ test("symbol made from the schematic's ports",function()
 	local top = freshSchematic("useblk2")
 	local b = assert(top:place("proj","blk2",nil,500,500))
 	eq(names(b:ports()),"IN,CLK,OUT","the block's ports")
-	eq(b.ref,"U?","reference prefix from the project library's code (the standard default U)")
+	eq(b.ref,"U?","reference prefix U (written by the project manager with the symbol)")
 	eq(b:descend().file,blk:representation("schematic").file,"it descends into the schematic")
 	local doc = assert(rigeda.openSchematic(rep))
 	eq(#doc.cnvobj.drawn.port,3,"the symbol opens for editing")
@@ -2664,7 +2706,7 @@ test("the ngspice library (with the ngspice plugin): SWCLK",function()
 	local _,_,NL = loadPhase3Plugins()
 	local prj = stdProject()
 	if not prj:library("ngspice") then
-		assert(prj:addLibrary{name = "ngspice",path = PLUGINDIR.."/ngspice/library"})
+		assert(prj:addLibrary{name = "ngspice",path = PLUGINDIR.."/ngspice/library",pathMode = "relative",componentMode = "linked"})
 		assert(prj:save())
 	end
 	local lib = prj:library("ngspice")
@@ -3756,7 +3798,6 @@ f:close()
 	local theirs = function() return "theirs" end
 	rigeda.Instance.value = theirs
 	assert(rigeda.plugins.reload("bom"))
-	BOM = rigeda.plugins.get("bom")
 	eq(rigeda.Instance.value,theirs,"another plugin's value: bom leaves it")
 	rigeda.Instance.value = nil
 	assert(rigeda.plugins.reload("bom"))
@@ -4145,7 +4186,7 @@ test("sheets library",function()
 	local prj = stdProject()
 	local SHEETS = files.abs("../libs/sheets")
 	if not prj:library("sheets") then
-		assert(prj:addLibrary{name = "sheets",path = SHEETS})
+		assert(prj:addLibrary{name = "sheets",path = SHEETS,pathMode = "relative",componentMode = "linked"})
 		assert(prj:save())
 	end
 	local paper = require("rigeda.paper")
@@ -4414,7 +4455,7 @@ test("library blocking rectangles keep wires off the parts",function()
 
 	local SHEETS = files.abs("../libs/sheets")
 	if not prj:library("sheets") then
-		assert(prj:addLibrary{name = "sheets",path = SHEETS})
+		assert(prj:addLibrary{name = "sheets",path = SHEETS,pathMode = "relative",componentMode = "linked"})
 		assert(prj:save())
 	end
 	local own = prj:ownLibrary()

@@ -741,3 +741,26 @@ results could be shown.
 * **A connection annotator** (a plugin): a pin's first slot shows how many other pins its net reaches.
 * Gone: the `@` namespace texts, Annotate adding texts to a part, the values kept in the file. The core's format
   namespaces (`rigeda.formats`) stay for other uses.
+
+## 24. Components describe themselves (Dec 2026, decided with the user; replaces 5.1, 5.2 and 16)
+
+A component's `component.lua` defines it completely; the core reads it. Asking a library's code about each component
+(16) put the meaning of a component in another file, and a library without code gave its components no pins, prefix
+or properties.
+
+* **component.lua** (read by the core, as Lua): `default`, `representations`, `description`, `prefix`, `pins` (without
+  them, one per port of the default representation), `properties`. `Component:description()`, `prefix()`, `pins()`,
+  `propertyDefs()` answer from it. Placing gives the part the properties' defaults and the reference `<prefix>?`.
+* **library.lua** runs once, when the library is first used: it returns the library's data (name, description,
+  version, pinTypes) and its event handlers; what it defines is the environment its components' files run in
+  (component.lua, netlist.<mode>.lua, menu.lua), so components can share code. It cannot change what a component says.
+* **Other files** of a component are read by whoever needs them, in the library's environment (`Component:run`): the
+  netlister its `netlist.<mode>.lua`, the core the `menu.lua` files for the right click menu.
+* **rigeda.libkit is gone**: what it read and did is the core's now.
+* **Trust**: library code runs without asking (a library comes from a source its user trusts). The configuration's
+  `askLibraryTrust` brings the question back, for a Settings dialog later.
+* **Linked or embedded**: placing may say it for the part (`sch:place(..., {embedded = true})`); else the choice made
+  when the library was added. `Project:addLibrary` needs `pathMode` and `componentMode`: the core chooses neither; the
+  project manager asks, also when placing from an offered library adds it. Embedding copies the library's own files
+  (its `library.lua`) with the component, so an embedded part needs nothing of its library.
+* **Shipped libraries**: the installation's configuration offers basic, sheets and ngspice with paths relative to it.
