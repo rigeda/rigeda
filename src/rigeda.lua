@@ -138,17 +138,17 @@ function saveUserConfig(keys)
 			return nil,msg
 		end
 	end
+	local base = config._BASE or {}
 	for _,k in ipairs(keys) do
 		if k == "plugins" then
 			local list = {}
 			for i,e in ipairs(config.plugins or {}) do
 				list[i] = {name = e.name,path = e.path,settings = e.settings,enabled = e.enabled}
 			end
-			t.plugins = list
-		elseif k == "trustedLibraries" then
-			t.trustedLibraries = config.trustedLibraries
+			-- a plugin or a library of the configuration taken out of the list is written as removed
+			t.plugins = settings.userValue(list,base.plugins)
 		else
-			t[k] = config[k]
+			t[k] = settings.userValue(config[k],base[k])
 		end
 	end
 	local ok,msg = files.mkdirs(files.dir(file))
