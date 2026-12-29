@@ -81,7 +81,12 @@ local major,year,month,day,build = version:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)%.(
 assert(major,"the version is not major.year.month.day.build: "..version)
 print("rigeda "..version)
 
-files.removeTree(APP)
+-- The last package goes first, with rmdir: removeTree stops at ngspice's file names Lua cannot read, and a file
+-- left there (one rigeda no longer has) would be packaged again
+if files.exists(APP) then
+	run('rmdir /S /Q "'..APP:gsub("/","\\")..'"')
+end
+assert(not files.exists(APP),"the last package could not be removed: "..APP)
 files.mkdirs(APP)
 
 -- rigeda.exe
