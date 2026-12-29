@@ -110,9 +110,6 @@ scale. Paths in it are relative to its own folder, else to the rigeda folder.
 Your own changes go to the user file `<home>/.rigeda/config.lua`, which overrides the keys it has. rigeda writes it
 for you: the plugin list (Plugin manager), the colors and net styles (Preferences), the application's libraries
 (Project manager) and, with `askLibraryTrust` set, the libraries you trust. Set `splash = false` there to leave out the splash screen.
-The lists of named entries in it, the plugins and the Project manager's libraries, are merged with `config.lua` by the
-names: a plugin or a library a newer rigeda ships still shows up, and one you take out is written there as
-`{name = "...", removed = true}`.
 
 ## Dependencies
 

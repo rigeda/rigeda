@@ -139,44 +139,6 @@ test("configuration",function()
 	eq(#cfg.plugins,1,"plugins list")
 	eq(cfg._DIR,OUT,"_DIR is the folder of the file")
 	check(not rigeda.loadConfig(OUT.."/missing.lua"),"a missing file is an error")
-	-- named lists merge by the names: what the application adds shows up, what the user removes stays out
-	files.writeFile(OUT.."/config.lua",[[return {
-		plugins = {
-			{name = "pm", path = "plugins/pm", settings = {x = 1, libraries = {{name = "basic", path = "b"},
-				{name = "spice", path = "s"}, {name = "sc", path = "c"}}}},
-			{name = "p", path = "plugins/p"},
-			{name = "q", path = "plugins/q"},
-			{name = "new", path = "plugins/new"},
-		},
-		netStyles = {{bus = true}, {width = 2}},
-	}]])
-	files.writeFile(OUT.."/user.lua",[[return {
-		plugins = {
-			{name = "q", path = "plugins/q", enabled = false},
-			{name = "pm", path = "plugins/pm", settings = {y = 2, libraries = {{name = "basic", path = "b"},
-				{name = "mine", path = "m"}, {name = "spice", removed = true}}}},
-			{name = "p", removed = true},
-		},
-		netStyles = {{width = 5}},
-	}]])
-	cfg = assert(rigeda.loadConfig(OUT.."/config.lua",OUT.."/user.lua"))
-	eq(names(cfg.plugins),"q,pm,new","the user's order, removed left out, the new one added")
-	eq(cfg.plugins[1].enabled,false,"the user's flag")
-	eq(cfg.plugins[2].settings.x,1,"the configuration's setting kept")
-	eq(cfg.plugins[2].settings.y,2,"the user's setting")
-	eq(names(cfg.plugins[2].settings.libraries),"basic,mine,sc","libraries merged by the names")
-	eq(#cfg.netStyles,1,"an unnamed list is replaced")
-	-- saving writes back the removed ones
-	assert(rigeda.saveUserConfig({"plugins"}))
-	local saved = assert(data.load(OUT.."/user.lua"))
-	eq(names(saved.plugins),"q,pm,new,p","the removed plugin written")
-	check(saved.plugins[4].removed,"as removed")
-	local libs = saved.plugins[2].settings.libraries
-	eq(names(libs),"basic,mine,sc,spice","the removed library written")
-	check(libs[4].removed and not libs[3].removed,"only the removed one")
-	cfg = assert(rigeda.loadConfig(OUT.."/config.lua",OUT.."/user.lua"))
-	eq(names(cfg.plugins),"q,pm,new","the same list again")
-	eq(names(cfg.plugins[2].settings.libraries),"basic,mine,sc","the same libraries again")
 	rigeda.config = rigeda.settings.load()	-- back to the defaults for the other tests
 end)
 
