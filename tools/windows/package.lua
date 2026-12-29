@@ -3,7 +3,8 @@
 -- > lua tools/windows/package.lua            (from rigeda's folder, with the Lua 5.3 that runs rigeda)
 -- What it needs, and where (each can be changed with the environment variable named):
 --   RIGEDA_LUA      the Lua 5.3 folder (32 bit): lua53.dll, the C modules and their DLLs   ../__Lua/Lua53
---   RIGEDA_REPOS    the folder of the Lua module repositories beside rigeda (lua-gl ...)    ..
+--   RIGEDA_REPOS    the folder of the Lua module repositories beside rigeda (lua-gl ...,    ..
+--                   and switchcap)
 --   RIGEDA_MINGW    MinGW 32 bit's bin folder (gcc, windres): builds rigeda.exe
 --   RIGEDA_NGSPICE  the ngspice folder put in the package (bin/ngspice_con.exe)
 --   RIGEDA_ISCC     Inno Setup's compiler, ISCC.exe
@@ -57,6 +58,8 @@ local REPOLIST = {
 }
 -- rigeda's own files
 local RIGEDA = {"src","plugins","libs","doc/tutorials","LICENSE","README.md"}
+-- switchcap, the repository beside rigeda: its files go to switchcap/ (its plugin finds src at ../../src)
+local SWITCHCAP = {"src","rigeda/plugin","rigeda/library","rigeda/README.md","LICENSE","README.md"}
 
 local function run(cmd)
 	print("> "..cmd)
@@ -111,16 +114,11 @@ for _,r in ipairs(REPOLIST) do
 	end
 end
 for _,f in ipairs(RIGEDA) do copy(files.abs(f),APP.."/"..f) end
+for _,f in ipairs(SWITCHCAP) do copy(REPOS.."/switchcap/"..f,APP.."/switchcap/"..f) end
 
--- config.lua: the shipped one, with the ngspice that comes in the package
-do
-	local text = assert(files.readFile("config.lua"))
-	local n
-	text,n = text:gsub('{name = "ngspice", path = "plugins/ngspice", settings = {}}',
-		'{name = "ngspice", path = "plugins/ngspice", settings = {ngspice = "ngspice"}}')
-	assert(n == 1,"config.lua: the ngspice entry was not found")
-	assert(files.writeFile(APP.."/config.lua",text))
-end
+-- config.lua: the shipped one (tools/shipconfig.lua), with switchcap and the ngspice that come in the package
+assert(files.writeFile(APP.."/config.lua",dofile("tools/shipconfig.lua")(assert(files.readFile("config.lua")),
+	{ngspice = "ngspice"})))
 -- ngspice with xcopy: some of its examples have names Lua's file functions cannot read
 assert(files.isFile(NGSPICE.."/bin/ngspice_con.exe"),"no ngspice_con.exe in "..NGSPICE.."/bin")
 run('xcopy "'..NGSPICE:gsub("/","\\")..'" "'..(APP.."/ngspice"):gsub("/","\\")..'\\" /E /I /Q /Y >nul')
@@ -138,6 +136,7 @@ luagnuplot (gnuplot.dll) and gnuplot (libgnuplot.dll)  gnuplot license  http://w
 LuaLogging (lua/logging)     MIT                      https://github.com/lunarmodules/lualogging
 dkjson (lua/dkjson.lua)      MIT                      http://dkolf.de/dkjson-lua/
 lua-gl, LuaTerminal, tableUtils, subModSearcher, bit   MIT   https://github.com/aryajur
+switchcap (switchcap/)       MIT                      https://github.com/rigeda/switchcap
 ngspice (ngspice/)           BSD 3-clause and others (see ngspice/share/doc) https://ngspice.sourceforge.io
 MinGW runtime (libgcc, libstdc++, libwinpthread)  GPL with the runtime exception
 gd, fontconfig, freetype, harfbuzz, graphite2, glib, gettext (libintl), libiconv, pcre2, expat, brotli, bzip2, zlib,
@@ -148,20 +147,30 @@ licenses (the MSYS2 packages they come from)
 -- Check: every module rigeda needs loads from the package alone
 do
 	local mods = {"submodsearcher","wx","lfs","lanes","gnuplot","socket","mime","dkjson","LuaTerminal","logging",
-		"logging.file","tableUtils","bit","lua-gl","rigeda"}
+		"logging.file","tableUtils","bit","lua-gl","rigeda","switchcap"}
 	local script = OUT.."/check.lua"
 	assert(files.writeFile(script,string.format([[
 package.path = %q
 package.cpath = %q
+local APP = %q
 local bad = {}
 for _,m in ipairs{%s} do
 	local ok,err = pcall(require,m)
 	if not ok then bad[#bad + 1] = m..": "..tostring(err):match("[^\n]*") end
 end
+-- the shipped configuration: every plugin and library it names is in the package
+local cfg = dofile(APP.."/config.lua")
+local function has(f) local h = io.open(APP.."/"..f,"rb") if h then h:close() end return h ~= nil end
+for _,p in ipairs(cfg.plugins) do
+	if not has(p.path.."/init.lua") then bad[#bad + 1] = "plugin "..p.name..": no "..p.path.."/init.lua" end
+	for _,l in ipairs(p.settings and p.settings.libraries or {}) do
+		if not has(l.path.."/library.data.lua") then bad[#bad + 1] = "library "..l.name..": no "..l.path end
+	end
+end
 for _,b in ipairs(bad) do print("NOT LOADED "..b) end
 os.exit(#bad == 0 and 0 or 1)
-]],APP.."/src/?.lua;"..APP.."/src/?/init.lua;"..APP.."/lua/?.lua;"..APP.."/lua/?/init.lua;"..APP.."/lua/?/src/?.lua",
-		APP.."/?.dll;"..APP.."/lua/?.dll",'"'..table.concat(mods,'","')..'"')))
+]],APP.."/src/?.lua;"..APP.."/src/?/init.lua;"..APP.."/lua/?.lua;"..APP.."/lua/?/init.lua;"..APP.."/lua/?/src/?.lua;"
+		..APP.."/switchcap/src/?.lua",APP.."/?.dll;"..APP.."/lua/?.dll",APP,'"'..table.concat(mods,'","')..'"')))
 	-- lua.exe in the package for the check only: Windows then finds the DLLs in the package and nowhere else
 	copy(LUA.."/lua.exe",APP.."/lua.exe")
 	run('set "PATH=%SystemRoot%\\system32" && "'..APP..'/lua.exe" "'..script..'"')

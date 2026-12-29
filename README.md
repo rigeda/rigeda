@@ -73,11 +73,11 @@ Tests, packages and the source:
 
 **On Windows**, install it: run `rigeda-<version>-setup.exe` and choose to install it for all users (Program Files,
 needs admin rights) or only for you. Start it from the Start menu. Or unzip `rigeda-<version>-win32.zip` anywhere
-and run `rigeda.exe` in it. Both come with ngspice. (How they are made: [Windows package](#windows-package).)
+and run `rigeda.exe` in it. Both come with ngspice and the switchcap plugin. (How they are made: [Windows package](#windows-package).)
 
 **On Linux** (x86_64 or aarch64), download `rigeda-<version>-<arch>.AppImage`, make it executable
 (`chmod +x rigeda-*.AppImage`) and run it. Or unpack `rigeda-<version>-linux-<arch>.tar.gz` anywhere and run `rigeda` in
-its folder. They need GTK 3 (any desktop has it). For simulation install ngspice (`sudo apt install ngspice`,
+its folder. They come with the switchcap plugin, and need GTK 3 (any desktop has it). For simulation install ngspice (`sudo apt install ngspice`,
 `sudo dnf install ngspice` ...). Without FUSE (some containers and WSL), run the AppImage with
 `--appimage-extract-and-run`. (How they are made: [Linux package](#linux-package).)
 
@@ -693,7 +693,11 @@ To write one, start with the [tutorials](#tutorials).
 
 Each plugin's folder has a README: what it does, its menus and settings, and its API (that section is made from the
 comments in the source by `tools/pluginreadme.lua`, run from `src`; the tests check it is up to date). The website has
-them all, with the plugins we recommend beside rigeda's: [All plugins](https://rigeda.org/docs/All_plugins.html).
+a page for each, listed by what they are for ([Bundled plugins](https://rigeda.org/docs/Documentation.html#bundled-plugins):
+the project manager, the editor plugins, simulation, the MCP server), with the plugins we recommend beside rigeda's. To
+suggest a plugin, add it to the website's
+[plugin catalog](https://github.com/rigeda/webforRigeda/blob/master/plugins/catalog.lua) with a pull request; it should
+have a README (what it does, how to use it, its settings and functions), a license and tests.
 
 | Plugin | What it does |
 |---|---|
@@ -706,11 +710,11 @@ them all, with the plugins we recommend beside rigeda's: [All plugins](https://r
 | [connections](plugins/connections/README.md) | An annotator: a pin's annotation slot shows how many pins of other parts its net reaches. |
 | [instances](plugins/instances/README.md) | The Instances page: one line per part (reference, component, properties). Also an example of a plugin. |
 
-Recommended plugins live in their own repositories:
+Plugins in their own repositories:
 
 | Plugin | What it does |
 |---|---|
-| [switchcap](https://github.com/rigeda/switchcap) | Switched capacitor circuits analysed from their charges, AC and transient, with its own library. Add `switchcap/rigeda/plugin` in the Plugin manager. |
+| [switchcap](https://github.com/rigeda/switchcap) | Switched capacitor circuits analysed from their charges, AC and transient, with its own library. The Windows and Linux packages come with it, loaded, and its library offered to every project; from the source, add `switchcap/rigeda/plugin` in the Plugin manager and the library `switchcap/rigeda/library`. |
 
 ### Their menus
 
@@ -795,8 +799,9 @@ Simulation is not part of the core: plugins do it. rigeda ships them and its con
 * **ngspice**: runs ngspice in the background (F9);
 * **waves**: the waveform viewer, plots on the schematic and back annotation (results shown on the parts).
 
-Switched capacitor circuits have their own plugin and library, switchcap. Each plugin's page has its menus, settings
-and functions ([All plugins](https://rigeda.org/docs/All_plugins.html)).
+Switched capacitor circuits have their own plugin and library, switchcap. Each plugin's README has its menus, settings
+and functions: [netlister](plugins/netlister/README.md), [ngspice](plugins/ngspice/README.md),
+[waves](plugins/waves/README.md), [switchcap](https://github.com/rigeda/switchcap/blob/master/rigeda/README.md).
 
 **How the netlister finds a part's netlist** (its setting `traversal`, per netlist mode, default `(placed)`,
 `schematic.sch`, `*.sch`): it goes through those files of the component's folder in order. The first one the
@@ -901,7 +906,8 @@ An annotator of your own: `rigeda.annotators.register(name, {label =, text = fun
 ### Switched capacitor circuits
 
 The switchcap plugin and library ([rigeda/switchcap](https://github.com/rigeda/switchcap)) analyse switched
-capacitor circuits from their charges, AC and transient. See its `rigeda/README.md`.
+capacitor circuits from their charges, AC and transient. See its `rigeda/README.md`. The packages come with it: the
+plugin is loaded and the project manager offers its library.
 
 ## Control rigeda from Claude Code (MCP)
 
@@ -995,7 +1001,8 @@ lua tools/windows/package.lua
 ```
 It writes to `build/windows/` (git ignores it): the folder `rigeda/` (the package as it is installed),
 `rigeda-<version>-win32.zip` and `rigeda-<version>-setup.exe`. It checks that every module rigeda needs loads from
-the package alone (a Lua run with only the package's DLLs). The version is rigeda's `_VERSION`.
+the package alone (a Lua run with only the package's DLLs), and that every plugin and library the shipped
+`config.lua` names is in it. The version is rigeda's `_VERSION`.
 
 **What it needs.** Where each is (the defaults are this computer's) can be set with the environment variable named.
 
@@ -1007,6 +1014,7 @@ the package alone (a Lua run with only the package's DLLs). The version is riged
 | 7-Zip (`7z.exe`) | the zip | `RIGEDA_7ZIP` |
 | ngspice for Windows (`bin/ngspice_con.exe`) | goes in the package (`ngspice/`) | `RIGEDA_NGSPICE` |
 | The module repositories beside rigeda: lua-gl, LuaTerminal, logging (LuaLogging), tableUtils, subModSearcher, bit, dkjson | their `src` folders go in the package | `RIGEDA_REPOS` (default `..`) |
+| The switchcap repository beside rigeda | its `src`, `rigeda/plugin`, `rigeda/library`, READMEs and LICENSE go in `switchcap/` | `RIGEDA_REPOS` |
 
 From the Lua folder it takes (the lists are at the top of `package.lua`):
 
@@ -1020,7 +1028,8 @@ From the Lua folder it takes (the lists are at the top of `package.lua`):
 
 **The package** (`build/windows/rigeda`): `rigeda.exe`, the DLLs, `lua/` (the modules: a repository's `src` as
 `lua/<repository>/src`, the layout subModSearcher expects), `src/`, `plugins/`, `libs/`, `doc/tutorials/`,
-`config.lua` (the shipped one, with `ngspice = "ngspice"`), `ngspice/`, `LICENSE`, `README.md` and
+`config.lua` (the shipped one, made by `tools/shipconfig.lua`: with the switchcap plugin and its library, and
+`ngspice = "ngspice"`), `switchcap/` (its plugin finds switchcap at `../../src`), `ngspice/`, `LICENSE`, `README.md` and
 `THIRD-PARTY.txt` (the licenses of what comes with it).
 
 **rigeda.exe** (`tools/rigeda.c`, its icon and version in `rigeda.rc`) runs `src/main.lua` with Lua and the
@@ -1049,7 +1058,7 @@ so the next builds take minutes (`docker volume rm rigeda-linux-cache-<arch>` bu
 package, it checks that every module loads from the package alone, and lists what the package needs from the system.
 
 **What it needs:** Docker, the module repositories beside rigeda (lua-gl, LuaTerminal, logging, tableUtils,
-subModSearcher, bit, dkjson: `RIGEDA_REPOS`, default `..`) and luagnuplot's source (`RIGEDA_LUAGNUPLOT`, default
+subModSearcher, bit, dkjson, and switchcap: `RIGEDA_REPOS`, default `..`) and luagnuplot's source (`RIGEDA_LUAGNUPLOT`, default
 `../../C_C++/luagnuplot`). The rest it downloads, the versions of the Windows package:
 
 | What | Version | Built as |
@@ -1089,6 +1098,7 @@ doc/Plan.md              the plan
 doc/Tasks.md             the task stack (what is next)
 doc/tutorials/           the tutorials' plugins (bom, xyce; the tutorials are on the website)
 tools/rigeda.c           the program of the packages (rigeda.exe, rigeda)
+tools/shipconfig.lua     the packages' config.lua, made from config.lua (adds switchcap)
 tools/windows/           the Windows package: package.lua, rigeda.rc, rigeda.iss
 tools/linux/             the Linux package: package.sh, Dockerfile, build.sh, THIRD-PARTY.txt
 build/                   what the packages are made in (not in git)

@@ -52,7 +52,7 @@ mcp.call("get_schematic", {})         -- a tool, without a client
 ```
 
 Every function: the [API](#api) below. More:
-[Connecting an AI](https://rigeda.org/docs/Connecting_an_AI.html).
+[MCP server](https://rigeda.org/docs/MCP_server.html).
 
 <!-- API -->
 

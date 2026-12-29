@@ -153,7 +153,13 @@ done
 mv "$APP/lua/subModSearcher/src/subModSearcher.lua" "$APP/lua/subModSearcher/src/submodsearcher.lua"
 mv "$APP/lua/subModSearcher" "$APP/lua/submodsearcher"
 # rigeda's files
-for f in src plugins libs LICENSE README.md config.lua; do cp -r "$R/$f" "$APP/"; done
+for f in src plugins libs LICENSE README.md; do cp -r "$R/$f" "$APP/"; done
+# switchcap, the repository beside rigeda, as switchcap/ (its plugin finds src at ../../src)
+for f in src rigeda/plugin rigeda/library rigeda/README.md LICENSE README.md; do
+	mkdir -p "$(dirname "$APP/switchcap/$f")" && cp -r "/src/Lua/switchcap/$f" "$APP/switchcap/$f"
+done
+# config.lua: the shipped one, with switchcap (ngspice: the system's, on the PATH)
+LD_LIBRARY_PATH="$PREFIX/lib" "$PREFIX/bin/lua" "$R/tools/shipconfig.lua" "$R/config.lua" "$APP/config.lua"
 mkdir -p "$APP/doc" && cp -r "$R/doc/tutorials" "$APP/doc/"
 cp "$R/tools/linux/THIRD-PARTY.txt" "$APP/"
 
@@ -162,16 +168,27 @@ log "check"
 cp "$PREFIX/bin/lua" "$APP/lua-check" && patchelf --set-rpath '$ORIGIN' "$APP/lua-check"
 cat > /tmp/check.lua <<CHECK
 package.path = "$APP/src/?.lua;$APP/src/?/init.lua;$APP/lua/?.lua;$APP/lua/?/init.lua;$APP/lua/?/src/?.lua"
+	.. ";$APP/switchcap/src/?.lua"
+local APP = "$APP"
 package.cpath = "$APP/?.so;$APP/lua/?.so"
 local bad = {}
 for _,m in ipairs{"submodsearcher","lfs","lanes","gnuplot","socket","mime","dkjson","LuaTerminal","logging",
-		"logging.file","tableUtils","bit","rigeda"} do
+		"logging.file","tableUtils","bit","rigeda","switchcap"} do
 	local ok,err = pcall(require,m)
 	if not ok then bad[#bad + 1] = m..": "..tostring(err):match("[^\n]*") end
 end
 -- wx needs a display: here it only has to load its library
 local f,err = package.loadlib("$APP/wx.so","luaopen_wx")
 if not f then bad[#bad + 1] = "wx: "..tostring(err) end
+-- the shipped configuration: every plugin and library it names is in the package
+local cfg = dofile(APP.."/config.lua")
+local function has(f) local h = io.open(APP.."/"..f,"rb") if h then h:close() end return h ~= nil end
+for _,p in ipairs(cfg.plugins) do
+	if not has(p.path.."/init.lua") then bad[#bad + 1] = "plugin "..p.name..": no "..p.path.."/init.lua" end
+	for _,l in ipairs(p.settings and p.settings.libraries or {}) do
+		if not has(l.path.."/library.data.lua") then bad[#bad + 1] = "library "..l.name..": no "..l.path end
+	end
+end
 for _,b in ipairs(bad) do print("NOT LOADED "..b) end
 os.exit(#bad == 0 and 0 or 1)
 CHECK

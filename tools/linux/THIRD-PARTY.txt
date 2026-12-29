@@ -10,6 +10,7 @@ luagnuplot (gnuplot.so) and gnuplot (libgnuplot.so)  gnuplot license  http://www
 LuaLogging (lua/logging)     MIT                      https://github.com/lunarmodules/lualogging
 dkjson (lua/dkjson)          MIT                      http://dkolf.de/dkjson-lua/
 lua-gl, LuaTerminal, tableUtils, subModSearcher, bit   MIT   https://github.com/aryajur
+switchcap (switchcap/)       MIT                      https://github.com/rigeda/switchcap
 
 It uses the system's GTK 3 and C libraries. Simulation uses the system's ngspice (install it with the package
 manager, such as: sudo apt install ngspice).
