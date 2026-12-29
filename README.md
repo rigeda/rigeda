@@ -448,26 +448,41 @@ mylib/
   C/
 ```
 
-To the core a component is files: drawings it can place, schematics it can open, ports to connect. What a component
-is (its description, its reference prefix, which port is which pin, what properties it has) the core does not know.
-It asks the component's library. `library.lua` returns a table, and the core's questions are functions in it (all
-optional):
+**A library speaks for its components.** The core keeps a component's files: it loads its `component.lua` (as data:
+it cannot hold code), reads from it which file is placed (`default`), places and opens the component's drawings and
+schematics, and connects their ports. What a component says about itself (its description, reference prefix, pins and
+properties) is in its files too, with the standard library code in its `component.lua`, but the core does not read
+it there. Whoever wants it asks the component (`comp:pins()`, `inst:prefix()` ...); the component passes the question
+to its library's code, with itself as the argument; the library's code reads the component's files and answers. The
+library is the single point of contact for its components because:
 
-| The core asks | The library answers | Used for |
+* **code runs only from `library.lua`.** `component.lua` is data. Anything worked out rather than written down (pins
+  from a model file, or from a bus width) can only be in the library's code;
+* **the library decides the format.** The standard code reads the fields of `component.lua` (`rigeda.libkit`, below);
+  another library may keep them elsewhere, and neither the core nor the plugins change.
+
+`library.lua` returns a table; the questions are functions in it, each given the component (all optional):
+
+| The library's function | Its answer | Who asks, and what for |
 |---|---|---|
-| `description(comp)` | a text | the project manager, the Properties page |
-| `prefix(comp)` | `"R"` | a placed part's reference, `R?` |
-| `pins(comp)` | `{{number =, name =, type =, port =}, ...}`: the pins and which port of the drawing each one is | pin numbers and types, the netlist |
-| `propertyDefs(comp)` | `{{name =, default =, visible =, format =, description =}, ...}` | the properties of its parts and their default values |
-| `pinTypes` | the pin types the library uses | the choices for a pin's type |
-| `netlist(comp, mode)` | the netlist guidance for a netlister mode (`"ngspice"`) | the netlister plugin |
+| `description(comp)` | a text | the project manager and the Properties page show it |
+| `prefix(comp)` | the reference letter: `"R"` | the standard code makes a placed part `R?`; the project manager's numbering numbers the parts that have one (R? to R3); the netlister reports those without a number |
+| `pins(comp)` | `{{number =, name =, type =, port =}, ...}`: each pin's number, name and type, and the port that draws it | the netlister (`%(1)` in a netlist line is pin 1's net), the Properties page and the project manager's Component settings |
+| `propertyDefs(comp)` | `{{name =, default =, visible =, format =, description =}, ...}` | the standard code gives a placed part the defaults; the Properties page lists them |
+| `pinTypes` | the pin types the library uses | the choices for a pin's type (Properties page, Component settings) |
+| `netlist(comp, mode)` | the netlist guidance for a netlister mode (`"ngspice"`) | the netlister |
+
+A **port** and a **pin** are not the same: a port is a connection point drawn in one drawing (a name and a place,
+where wires end); a pin belongs to the component (a number, a name and a type) and names the port that draws it. A
+component with several drawings has one list of pins. The netlist refers to pins by number, so the order SPICE wants
+(D G S B for a MOSFET) does not depend on how a drawing names its ports. In the basic library each pin has its port's
+name.
 
 The core also gives the library the events of its parts, in `events = {placed = ..., contextMenu = ...,
 netsComputed = ...}`: the basic library names the net of a GND pin `0` when the nets are worked out.
 
-Everything that wants these answers asks the core (`comp:description()`, `comp:pins()`, `inst:pins()` ...), and the
-core asks the library. So a library may keep its information anywhere and mean anything by it, and no plugin reads a
-component's files to find out.
+The core uses none of these answers itself: it passes the questions on. They are for the plugins (and the standard
+code), which ask every component the same way, whatever its library, and never read a component's files.
 
 A library without code still works: its parts are placed and connected, but they get no reference prefix, no default
 property values and no pins.
@@ -558,6 +573,39 @@ rotation, and a port for each port of the drawing. Its pins come from the librar
 and the port). Wires join ports; the core works out the **nets** (the ports that wires and junctions join) and their
 names, from net labels or else automatic ones. What a pin or a net means electrically (whether a connection makes
 sense) is for plugins: the core does not check it.
+
+### Step by step: a resistor, placed and netlisted
+
+Without the project manager, from the Lua terminal or a plugin. The basic library is the folder `libs/basic` in
+rigeda's folder; its resistor is the folder `libs/basic/R`.
+
+```lua
+prj = rigeda.openProject("C:/work/amp")
+prj:addLibrary{name = "basic", path = "C:/rigeda/libs/basic"}
+prj:save()
+sch = rigeda.openSchematic("top")
+r = sch:place("basic", "R", nil, 100, 100)   -- library, component, representation (nil: the default), x, y
+r:setRef("R1")
+```
+
+1. **The library.** Parts name their library by name, `"basic"`, never by folder. `addLibrary` adds the name and its
+   folder to the project's list (`project.lua`); `sch:place("basic", ...)` looks the name up in the list of the
+   schematic's project. A part can only come from a library its project lists.
+2. **The component.** A component is a folder of its library with a `component.lua`: `"R"` is `libs/basic/R`. The
+   core loads `R/component.lua` as data.
+3. **What is placed.** The core reads `default = "symbol"` from it, the representation placed, `symbol.dia`, and draws
+   it with its ports `1` and `2`. Which files a component has and which is placed are the core's business.
+4. **The part.** The schematic file records `lib = "basic"`, `comp = "R"`, its reference and properties, not the
+   folder: opened on another computer, the part is found again through that project's list.
+5. **Placed.** The core sends the `placed` event to the basic library's code; the standard code gives the part the
+   default VALUE `1k` (asking `propertyDefs`) and the reference `R?` (asking `prefix`).
+6. **The netlist.** The netlister asks the part's component for its netlist guidance for ngspice
+   (`comp:ask("netlist", "ngspice")`); the core passes it to the basic library's code, which reads `R/netlist.ngspice.lua`:
+   `$(ref) %(1) %(2) $(VALUE)`. For `%(1)` the netlister asks for the pins (`inst:pins()`, the same way):
+   `R/component.lua` says pin 1 is drawn by port `1`. That port's wire is the net `in`. The line: `R1 in out 1k`.
+
+So everything the core and the plugins learn about R comes from the files of `libs/basic/R`: the core reads which
+file to place; the rest is read for them by the basic library's code.
 
 ### The libraries rigeda ships
 
