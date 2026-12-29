@@ -1,6 +1,5 @@
--- Plugin manager: the plugin list of the configuration, changed and saved to the user configuration file
--- (<home>/.rigeda/config.lua, see rigeda.saveUserConfig). The application's config.lua is not changed; deleting the
--- plugins key of the user file goes back to its list.
+-- Plugin manager: the plugin list of the configuration, changed and saved to config.lua, the file rigeda writes (see
+-- rigeda.saveConfig)
 --
 -- Functions (usable from the Lua terminal and tests; each saves the list):
 --   list()                        plugins.describe(): name, path, enabled, state, version, description, requires,
@@ -50,7 +49,7 @@ local function find(name)
 end
 
 local function save()
-	local ok,msg = R.saveUserConfig()
+	local ok,msg = R.saveConfig()
 	if not ok then
 		return nil,"Not saved: "..tostring(msg)
 	end
@@ -266,7 +265,7 @@ function show(parent)
 	listCtrl:InsertColumn(3,"Description",wx.wxLIST_FORMAT_LEFT,480)
 	local details = wx.wxTextCtrl(panel,wx.wxID_ANY,"",wx.wxDefaultPosition,wx.wxSize(-1,120),
 		wx.wxTE_MULTILINE + wx.wxTE_READONLY + wx.wxTE_DONTWRAP)
-	local note = wx.wxStaticText(panel,wx.wxID_ANY,"The list is saved in "..tostring(R.config._USERFILE)..
+	local note = wx.wxStaticText(panel,wx.wxID_ANY,"The list is saved in "..tostring(R.config._SAVEFILE)..
 		". Changes to loaded plugins take effect at the next start.")
 	local buttons = wx.wxBoxSizer(wx.wxHORIZONTAL)
 	local rows = {}

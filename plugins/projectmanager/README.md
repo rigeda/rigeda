@@ -70,7 +70,7 @@ local projectmanager = rigeda.plugins.get("projectmanager")
 * `projectmanager.addSymbol(cname)`: A symbol for a schematic of the project: a drawing beside the schematic, made the default representation. It is made from the schematic's ports (P.symbolDrawing) when it has some. Returns the representation (open it to change the symbol)
 * `projectmanager.addToProject(lname, opts)`: How a library is kept is the user's choice, never assumed: opts = {pathMode=, componentMode=}; without them the window asks (P.modeAsker), and without a window it is an error. opts.into: the library whose list it goes in (default: the project, the library worked on)
 * `projectmanager.annotate(sch[, opts])`: references for the instances without a number; opts.all renumbers all, opts.only = {inst, ...} numbers only those. One undo step. Returns the number set
-* `projectmanager.appLibrary(lname)`: The application's libraries: the settings' list (the plugin's entry in the configuration, saved in the user file)
+* `projectmanager.appLibrary(lname)`: The application's libraries: the settings' list (the plugin's entry in the configuration, saved in config.lua)
 * `projectmanager.children(rep)`: the parts of a schematic (representation), by reference: {{id=, ref=, comp=, lib=, sub = <the schematic of a block> or nil}, ...} (not the ones whose reference starts with #: directives, grounds)
 * `projectmanager.closeProject()`: Close the project: the open schematic with changes asks first (rigeda.leaveAsker: save, drop or stay)
 * `projectmanager.component(lname, cname)`: A component of a library (as components gives them), or nil and why

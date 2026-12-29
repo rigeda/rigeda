@@ -133,7 +133,8 @@ The exact API is designed in phase 1 together with the first plugins that use it
 
 ### 3.1 Application configuration
 
-A Lua file loaded at startup, `config.lua` next to the application, with an optional user file that overrides it:
+A Lua file loaded at startup, `userconfig.lua` next to the application, which loads `config.lua` (the file rigeda
+writes) and can change it:
 
 ```lua
 return {

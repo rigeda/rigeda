@@ -102,7 +102,7 @@ function P.libraries()
 	return out
 end
 
--- The application's libraries: the settings' list (the plugin's entry in the configuration, saved in the user file)
+-- The application's libraries: the settings' list (the plugin's entry in the configuration, saved in config.lua)
 function P.appLibrary(lname)
 	for _,spec in ipairs(settings.libraries or {}) do
 		if spec.name == lname then return spec end
@@ -114,7 +114,7 @@ local function saveSettings()
 	for _,e in ipairs(R.config.plugins or {}) do
 		if e.name == name and e.settings ~= settings then e.settings = settings end
 	end
-	return R.saveUserConfig({"plugins"})
+	return R.saveConfig({"plugins"})
 end
 
 function P.addAppLibrary(lname,path)

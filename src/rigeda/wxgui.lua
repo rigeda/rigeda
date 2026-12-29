@@ -209,12 +209,12 @@ local function setBlockingVisible(on)
 	cnvobj:refresh()
 end
 
--- The port markers (a small square on every port, on screen only): a setting kept in the user file
+-- The port markers (a small square on every port, on screen only): a setting kept in config.lua
 local function setPortsVisible(on)
 	R.config.ports = R.config.ports or {}
 	if R.config.ports.visible ~= on then
 		R.config.ports.visible = on
-		R.saveUserConfig({"ports"})
+		R.saveConfig({"ports"})
 	end
 	cnvobj.viewOptions.showPorts = on
 	if toggles.ports then
@@ -223,7 +223,7 @@ local function setPortsVisible(on)
 	cnvobj:refresh()
 end
 
--- The pin graphic dialog: the graphic new pins come with (rigeda.config.pin, kept in the user file). The selected
+-- The pin graphic dialog: the graphic new pins come with (rigeda.config.pin, kept in config.lua). The selected
 -- pins, if there are any, get it too (their names, name texts and wires stay)
 local function pinGraphic()
 	local selected = #editor.selectedPorts() > 0
@@ -274,7 +274,7 @@ local function pinGraphic()
 		spec.onShape = onShape:GetValue()
 		spec.showName = showName:GetValue()
 		R.config.pin = spec
-		result(R.saveUserConfig({"pin"}))
+		result(R.saveConfig({"pin"}))
 		if selected and spec.graphic ~= "none" then
 			result(editor.changePinGraphic(spec))
 		end
@@ -455,7 +455,7 @@ local function makeLogPanel(parent)
 			R.log.setLevel(l)
 			R.config.log = R.config.log or {}
 			R.config.log.level = l
-			R.saveUserConfig({"log"})
+			R.saveConfig({"log"})
 			R.log.add("INFO","The log records "..l.." and above")
 		end)
 	end)
@@ -505,7 +505,7 @@ function showLogPanel(on)
 	R.config.log = R.config.log or {}
 	if R.config.log.panel ~= on then
 		R.config.log.panel = on
-		R.saveUserConfig({"log"})
+		R.saveConfig({"log"})
 	end
 	if toggles.log then toggles.log:SetValue(on) end
 end
@@ -785,7 +785,7 @@ R.leaveAsker = function() return askSave() end
 R.trustAsker = function(lib)
 	local ans = wx.wxMessageBox("The library "..lib.name.." has code (library.lua) that gives its components their "..
 		"meaning:\n\n"..lib.folder.."\n\nRun it? Answer No for a library you do not trust: its components can still be "..
-		"placed, but without what its code adds.\nYes is remembered in your user configuration.",
+		"placed, but without what its code adds.\nYes is remembered in config.lua.",
 		"rigeda: run library code?",wx.wxYES_NO + wx.wxICON_QUESTION,frame)
 	return ans == wx.wxYES
 end
@@ -1144,8 +1144,8 @@ local function attributes()
 end
 
 -- Preferences: a notebook of pages, each {name=, panel=, apply=function()}; OK applies every page.
---   Colors: the drawing's colors (config.colors, saved in the user configuration), with Light and Dark schemes
---   Net styles: the rules of the library worked on (library.data.lua) or of the application (the user configuration)
+--   Colors: the drawing's colors (config.colors, saved in config.lua), with Light and Dark schemes
+--   Net styles: the rules of the library worked on (library.data.lua) or of the application (config.lua)
 local COLORNAMES = {{"background","Background"},{"grid","Grid"},{"wire","Wires"},{"component","Component lines"},
 	{"componentFill","Component fill"},{"port","Port markers"},{"text","Texts"},{"selection","Selection"}}
 local SCHEMES = {
@@ -1222,7 +1222,7 @@ local function colorsPage(book)
 			R.config.colors[e[1]] = getters[e[1]]()
 		end
 		if R.data.serialize(R.config.colors) ~= old then
-			local ok,msg = R.saveUserConfig({"colors"})
+			local ok,msg = R.saveConfig({"colors"})
 			if not ok then
 				result(nil,"Colors not saved: "..tostring(msg))
 			end
@@ -1251,7 +1251,7 @@ local function netsPage(book)
 		end
 		if v ~= R.config.netPrefix then
 			R.config.netPrefix = v
-			local ok,msg = R.saveUserConfig({"netPrefix"})
+			local ok,msg = R.saveConfig({"netPrefix"})
 			if not ok then
 				result(nil,"The net prefix is not saved: "..tostring(msg))
 			end
@@ -1472,7 +1472,7 @@ local function netStylesPage(book)
 		local ok,msg
 		if R.data.serialize(appRules) ~= R.data.serialize(copyRules(R.config.netStyles)) then
 			R.config.netStyles = appRules
-			ok,msg = R.saveUserConfig({"netStyles"})
+			ok,msg = R.saveConfig({"netStyles"})
 			if not ok then
 				result(nil,"The application's net styles not saved: "..tostring(msg))
 			end

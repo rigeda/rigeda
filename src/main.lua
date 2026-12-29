@@ -1,10 +1,10 @@
 -- rigeda application: lua <rigeda>/src/main.lua [-c <config file>] [library folder]
--- The configuration (the startup file) is the first of:
---   the file given with -c
---   config.lua in the folder rigeda is launched from
---   config.lua of the application (next to src/): the shipped one
--- overridden by the user's <home>/.rigeda/config.lua when it exists. Paths in it (plugins, libraries) are relative to
--- its folder, else to the application's folder.
+-- The configuration: the startup file userconfig.lua, Lua code that returns it (the shipped one loads config.lua, the
+-- file rigeda writes, from its own folder). It is the file given with -c, else userconfig.lua of the application (next
+-- to src/); when the application's folder cannot be written (an AppImage, Program Files), userconfig.lua of
+-- <home>/.rigeda/config, which the shipped userconfig.lua and config.lua are copied to the first time. rigeda writes
+-- config.lua beside the startup file. Paths in them (plugins, libraries) are relative to their folder, else to the
+-- application's folder.
 
 -- The modules of rigeda are next to this file, wherever it is launched from
 local srcDir = (arg and arg[0] or "main.lua"):match("^(.*)[/\\][^/\\]*$") or "."
@@ -50,22 +50,40 @@ do
 end
 
 local appDir = files.dir(files.dir(files.abs(arg and arg[0] or "main.lua")))	-- the folder above src
+-- Whether rigeda can write files in folder
+local function writable(folder)
+	local probe = files.join(folder,".rigeda-write-test")
+	local f = io.open(probe,"w")
+	if not f then
+		return false
+	end
+	f:close()
+	os.remove(probe)
+	return true
+end
 local configFile
 if configArg then
 	configFile = files.abs(configArg)
-elseif files.isFile(files.join(files.cwd(),"config.lua")) then
-	configFile = files.join(files.cwd(),"config.lua")
 else
-	configFile = files.join(appDir,"config.lua")
+	local dir = appDir
+	local home = os.getenv("USERPROFILE") or os.getenv("HOME")
+	if not writable(appDir) and home then
+		dir = files.join(home,".rigeda/config")
+		files.mkdirs(dir)
+		for _,name in ipairs({"userconfig.lua","config.lua"}) do
+			if not files.isFile(files.join(dir,name)) and files.isFile(files.join(appDir,name)) then
+				files.copyFile(files.join(appDir,name),files.join(dir,name))
+			end
+		end
+	end
+	configFile = files.join(dir,"userconfig.lua")
 end
-local home = os.getenv("USERPROFILE") or os.getenv("HOME")
-local userFile = home and files.join(home,".rigeda/config.lua")
-local ok,msg = rigeda.loadConfig(configFile,userFile)
+local ok,msg = rigeda.loadConfig(configFile)
 if not ok then
 	wx.wxMessageBox(msg,"rigeda configuration",wx.wxOK + wx.wxICON_ERROR)
 end
 rigeda.config._APPDIR = appDir
-logger:info("Configuration "..configFile..(userFile and files.isFile(userFile) and (", user file "..userFile) or ""))
+logger:info("Configuration "..configFile..", rigeda writes "..tostring(rigeda.config._SAVEFILE))
 
 -- The splash screen while rigeda starts (rigeda.splash), with what is being done
 local splash

@@ -98,18 +98,24 @@ cannot write in that folder. `rigeda.log.file` is its name, and the log panel un
 
 ### The configuration
 
-rigeda reads the first of these files:
+Two files in the rigeda folder make the configuration:
 
-1. the file given with `-c`;
-2. `config.lua` in the folder rigeda is started from;
-3. `config.lua` in the rigeda folder (the shipped one).
+* **`userconfig.lua`** is the file rigeda loads at the start: Lua code that returns the configuration, run with
+  `DIR`, its own folder. The one that comes with rigeda has a single statement, `return dofile(DIR.."/config.lua")`.
+  It is yours: change the configuration after loading it, load another file, or build it all in code. An update of
+  the installed rigeda does not replace it.
+* **`config.lua`** is the file rigeda writes: the plugin list (Plugin manager), the colors and net styles
+  (Preferences), the application's libraries (Project manager), the log level and, with `askLibraryTrust` set, the
+  libraries you trust. rigeda writes it as data, so comments and code in it are not kept: those go in
+  `userconfig.lua`. A new rigeda comes with a new `config.lua` (its plugins and libraries).
 
-It lists the plugins to load (in order, with their settings), the colors, the grid, the text style and the print
-scale. Paths in it are relative to its own folder, else to the rigeda folder.
+The configuration lists the plugins to load (in order, with their settings), the colors, the grid, the text style and
+the print scale; set `splash = false` to leave out the splash screen. Paths in it are relative to its own folder, else
+to the rigeda folder.
 
-Your own changes go to the user file `<home>/.rigeda/config.lua`, which overrides the keys it has. rigeda writes it
-for you: the plugin list (Plugin manager), the colors and net styles (Preferences), the application's libraries
-(Project manager) and, with `askLibraryTrust` set, the libraries you trust. Set `splash = false` there to leave out the splash screen.
+With `-c <file>` rigeda loads that file instead of `userconfig.lua`, and writes `config.lua` beside it. When the rigeda
+folder cannot be written (the AppImage, rigeda installed for all users in Program Files), both files are in
+`<home>/.rigeda/config`: rigeda copies the shipped ones there the first time.
 
 ## Dependencies
 
@@ -314,7 +320,7 @@ and source. Errors are red, warnings orange, debug lines grey.
 2. Show only some levels: tick or untick **Errors**, **Warnings**, **Info**, **Debug**.
 3. Find lines: type in **Find** (any case; the source counts, so `ngspice` shows ngspice's lines).
 4. **Record** sets the lowest level kept, in the panel and in `rigeda.log` (DEBUG shows the simulators' progress too).
-   It is saved in your user file.
+   It is saved in `config.lua`.
 5. **Clear** empties the panel (`rigeda.log` keeps its lines), **Copy** copies the selected text or every line shown,
    **Save...** writes the lines shown to a text file.
 
@@ -1027,7 +1033,7 @@ From the Lua folder it takes (the lists are at the top of `package.lua`):
   readline, termcap. A new DLL in a module means a new line in `DLLS`; the check finds a missing one.
 
 **The package** (`build/windows/rigeda`): `rigeda.exe`, the DLLs, `lua/` (the modules: a repository's `src` as
-`lua/<repository>/src`, the layout subModSearcher expects), `src/`, `plugins/`, `libs/`, `doc/tutorials/`,
+`lua/<repository>/src`, the layout subModSearcher expects), `src/`, `plugins/`, `libs/`, `doc/tutorials/`, `userconfig.lua`,
 `config.lua` (the shipped one, made by `tools/shipconfig.lua`: with the switchcap plugin and its library, and
 `ngspice = "ngspice"`), `switchcap/` (its plugin finds switchcap at `../../src`), `ngspice/`, `LICENSE`, `README.md` and
 `THIRD-PARTY.txt` (the licenses of what comes with it).
@@ -1039,8 +1045,8 @@ so help() has its comments, plugins and background jobs load modules as they do 
 rigeda can be changed like the source.
 
 **The installer** (`tools/windows/rigeda.iss`) asks whether to install for all users or only for the user, adds a
-Start menu entry (and a desktop one if chosen) and an uninstaller. An update replaces `src/` and `lua/` as a whole.
-The user's files are in `<home>/.rigeda` (the configuration, the log) and stay.
+Start menu entry (and a desktop one if chosen) and an uninstaller. An update replaces `src/` and `lua/` as a whole,
+and `config.lua`; it keeps `userconfig.lua`. The log is in `<home>/.rigeda` and stays.
 
 ## Linux package
 
@@ -1076,14 +1082,15 @@ subModSearcher, bit, dkjson, and switchcap: `RIGEDA_REPOS`, default `..`) and lu
 program as `rigeda.exe`: it runs `src/main.lua` with the package's modules only), the `.so` files (each finds
 `liblua53.so` beside it: their RPATH is `$ORIGIN`), `lua/` (the module repositories as `lua/<repository>/src`;
 subModSearcher as `lua/submodsearcher/src/submodsearcher.lua`, the name `require` uses), `src/`, `plugins/`, `libs/`,
-`doc/tutorials/`, `config.lua`, `LICENSE`, `README.md` and `THIRD-PARTY.txt`. The AppImage adds `AppRun`, the desktop
+`doc/tutorials/`, `userconfig.lua`, `config.lua`, `LICENSE`, `README.md` and `THIRD-PARTY.txt`. The AppImage adds `AppRun`, the desktop
 entry and the icon. **From the system** it needs GTK 3 and the libraries GTK uses, readline 8 and the C and C++
 libraries: what every desktop Linux has.
 
 ## Layout
 
 ```
-config.lua               the application's configuration
+userconfig.lua           the startup file: loads config.lua; the user's own changes
+config.lua               the application's configuration, written by rigeda
 src/main.lua             the application
 src/rigeda.lua           the core API (require("rigeda"))
 src/rigeda/              core modules; wxgui.lua is the main window, jobs.lua the background jobs, log.lua the log

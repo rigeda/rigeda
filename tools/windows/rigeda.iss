@@ -38,7 +38,9 @@ Type: filesandordirs; Name: "{app}\src"
 Type: filesandordirs; Name: "{app}\lua"
 
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+; userconfig.lua, the startup file, is the user's: an update does not replace it (config.lua, which rigeda writes, it does)
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "\userconfig.lua"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#SourceDir}\userconfig.lua"; DestDir: "{app}"; Flags: onlyifdoesntexist uninsneveruninstall
 
 [Icons]
 Name: "{autoprograms}\rigeda"; Filename: "{app}\rigeda.exe"; WorkingDir: "{app}"

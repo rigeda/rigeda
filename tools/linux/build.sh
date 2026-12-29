@@ -153,7 +153,7 @@ done
 mv "$APP/lua/subModSearcher/src/subModSearcher.lua" "$APP/lua/subModSearcher/src/submodsearcher.lua"
 mv "$APP/lua/subModSearcher" "$APP/lua/submodsearcher"
 # rigeda's files
-for f in src plugins libs LICENSE README.md; do cp -r "$R/$f" "$APP/"; done
+for f in src plugins libs userconfig.lua LICENSE README.md; do cp -r "$R/$f" "$APP/"; done
 # switchcap, the repository beside rigeda, as switchcap/ (its plugin finds src at ../../src)
 for f in src rigeda/plugin rigeda/library rigeda/README.md LICENSE README.md; do
 	mkdir -p "$(dirname "$APP/switchcap/$f")" && cp -r "/src/Lua/switchcap/$f" "$APP/switchcap/$f"
@@ -180,8 +180,8 @@ end
 -- wx needs a display: here it only has to load its library
 local f,err = package.loadlib("$APP/wx.so","luaopen_wx")
 if not f then bad[#bad + 1] = "wx: "..tostring(err) end
--- the shipped configuration: every plugin and library it names is in the package
-local cfg = dofile(APP.."/config.lua")
+-- the shipped configuration, as rigeda loads it (userconfig.lua): every plugin and library it names is in the package
+local cfg = loadfile(APP.."/userconfig.lua","t",setmetatable({DIR = APP},{__index = _G}))()
 local function has(f) local h = io.open(APP.."/"..f,"rb") if h then h:close() end return h ~= nil end
 for _,p in ipairs(cfg.plugins) do
 	if not has(p.path.."/init.lua") then bad[#bad + 1] = "plugin "..p.name..": no "..p.path.."/init.lua" end

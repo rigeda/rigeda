@@ -1,9 +1,12 @@
--- The application configuration: defaults, the configuration file and an optional user file that overrides it.
+-- The application configuration: the defaults and the startup file (userconfig.lua) over them. The startup file is
+-- Lua code that returns the configuration; the shipped one returns dofile(DIR.."/config.lua"), the file rigeda writes.
 -- Tables are merged key by key; arrays (plugins) are replaced as a whole.
 
 local type = type
 local pairs = pairs
 local next = next
+local setmetatable = setmetatable
+local _G = _G
 
 local data = require("rigeda.data")
 local files = require("rigeda.files")
@@ -84,25 +87,20 @@ function merge(dst,src)
 	return dst
 end
 
--- Load the configuration. file and userFile are optional. Returns the configuration table, or nil,msg.
--- The table gets the field _DIR: the folder of file, which plugin paths are relative to.
-function load(file,userFile)
+-- Load the configuration from file (optional): Lua code that returns a table, run with the global DIR, the folder of
+-- file. Returns the configuration table, or nil,msg. The table gets the field _DIR: the folder of file, which plugin
+-- paths are relative to.
+function load(file)
 	local cfg = copy(defaults)
 	cfg._DIR = files.cwd()
 	if file then
-		local t,msg = data.load(file,true)
+		local dir = files.dir(files.abs(file))
+		local t,msg = data.load(file,setmetatable({DIR = dir},{__index = _G}))
 		if not t then
 			return nil,"Configuration "..file..": "..msg
 		end
 		merge(cfg,t)
-		cfg._DIR = files.dir(files.abs(file))
-	end
-	if userFile and files.isFile(userFile) then
-		local t,msg = data.load(userFile,true)
-		if not t then
-			return nil,"User configuration "..userFile..": "..msg
-		end
-		merge(cfg,t)
+		cfg._DIR = dir
 	end
 	return cfg
 end

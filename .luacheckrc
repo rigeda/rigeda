@@ -17,3 +17,5 @@ files["src/main.lua"] = {globals = {"rigeda", "logger"}, read_globals = {"wx", "
 files["plugins/"] = {read_globals = {"wx"}}
 files["tools/"] = {read_globals = {"wx"}}
 files["test/"] = {read_globals = {"wx"}}
+-- The startup file runs with DIR, its folder (rigeda.settings.load)
+files["userconfig.lua"] = {read_globals = {"DIR"}}

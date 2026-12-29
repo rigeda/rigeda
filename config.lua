@@ -1,7 +1,7 @@
 -- rigeda application configuration: the startup file. It lists the plugins to load (in this order) with their settings,
 -- the colors and the other application settings.
--- Plugin paths are relative to this file. A user file <home>/.rigeda/config.lua overrides any of these keys; the plugin
--- manager (Plugins > Plugin manager) writes its plugin list there, so this file stays as shipped.
+-- Plugin paths are relative to this file. userconfig.lua loads it at the start: put your own changes there. rigeda
+-- writes this file (Plugin manager, Preferences, Project manager) as data, without these comments.
 return {
 	plugins = {											-- loaded in this order (after their requires)
 		{name = "projectmanager", path = "plugins/projectmanager", settings = {

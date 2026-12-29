@@ -1,7 +1,7 @@
 -- rigeda core API
 --
 --   local rigeda = require("rigeda")
---   rigeda.loadConfig(file[, userFile])     the application configuration (rigeda.config)
+--   rigeda.loadConfig(file[, saveFile])     the application configuration (rigeda.config)
 --   rigeda.loadPlugins()                    the plugins of the configuration; returns the failures
 --   rigeda.newLibrary(folder, name), rigeda.openLibrary(folder), rigeda.library(), rigeda.closeLibrary()
 --                                           the library being worked on (the project manager calls it the project)
@@ -21,7 +21,7 @@
 --   rigeda.formats.register(prefix, resolver), .unregister(prefix), .prefixes()   namespaces of the property texts:
 --                                           $(<prefix><key>) is resolver(inst, key) (value[, unit]), not a property
 --                                           (schematic.lua: Property texts); rigeda.formats.eng(v) 1.5m, 2.2k
---   rigeda.saveUserConfig([keys])           write the plugin list (or keys) to the user configuration file
+--   rigeda.saveConfig([keys])               write the plugin list (or keys) to config.lua, the file rigeda writes
 --   rigeda.Library, Component, Representation, Schematic, Instance, Port, Net
 --                                           the classes: every object finds the keys of its class table, so a
 --                                           plugin adds methods by adding keys (rigeda.Port.type = function...)
@@ -109,26 +109,31 @@ function report(level,text)
 end
 events.setReporter(report)
 
-function loadConfig(file,userFile)
-	local cfg,msg = settings.load(file,userFile)
+-- Load the configuration from file (the startup file, userconfig.lua). saveFile: the file saveConfig writes; default
+-- config.lua beside file; false: none (a tool that only reads the configuration)
+function loadConfig(file,saveFile)
+	local cfg,msg = settings.load(file)
 	if not cfg then
 		return nil,msg
 	end
 	cfg._FILE = file
-	cfg._USERFILE = userFile
+	if saveFile ~= false then
+		cfg._SAVEFILE = saveFile or (file and files.join(files.dir(files.abs(file)),"config.lua"))
+	end
 	config = cfg
 	applyLogConfig(cfg)
 	return cfg
 end
 
--- Write keys of the configuration to the user configuration file, keeping its other keys. keys: an array of
--- "plugins" (the plugin list with the entries' enabled flags and settings) and "trustedLibraries"; default: plugins.
--- The application's config.lua is not changed. Returns true or nil,msg
-function saveUserConfig(keys)
+-- Write keys of the configuration to the file rigeda writes (config._SAVEFILE: config.lua beside the startup file
+-- userconfig.lua), keeping its other keys. keys: an array of "plugins" (the plugin list with the entries' enabled flags
+-- and settings), "trustedLibraries" or other keys of the configuration; default: plugins. The file is written as data:
+-- comments and code in it are not kept (those go in userconfig.lua). Returns true or nil,msg
+function saveConfig(keys)
 	keys = keys or {"plugins"}
-	local file = config._USERFILE
+	local file = config._SAVEFILE
 	if not file then
-		return nil,"There is no user configuration file"
+		return nil,"There is no configuration file to write"
 	end
 	local t = {}
 	if files.isFile(file) then
@@ -155,7 +160,8 @@ function saveUserConfig(keys)
 	if not ok then
 		return nil,msg
 	end
-	return data.save(file,t,"rigeda user configuration (the plugin list is written by the plugin manager)")
+	return data.save(file,t,"rigeda configuration, written by rigeda (Plugin manager, Preferences, Project manager): "..
+		"userconfig.lua loads it; your own changes go there")
 end
 
 -- The absolute path of a path of the configuration (a plugin, a library): relative to the configuration file's
@@ -185,7 +191,7 @@ trustAsker = nil
 leaveAsker = nil
 local declined = {}	-- folder -> true: the user said no in this session
 
--- Trust the code of the library in folder from now on (kept in the user configuration file)
+-- Trust the code of the library in folder from now on (kept in config.lua)
 function trust(folder)
 	folder = files.norm(folder)
 	config.trustedLibraries = config.trustedLibraries or {}
@@ -196,8 +202,8 @@ function trust(folder)
 	end
 	table.insert(config.trustedLibraries,folder)
 	declined[folder] = nil
-	if config._USERFILE then
-		return saveUserConfig({"trustedLibraries"})
+	if config._SAVEFILE then
+		return saveConfig({"trustedLibraries"})
 	end
 	return true
 end

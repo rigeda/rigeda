@@ -129,15 +129,32 @@ test("configuration",function()
 		grid = {x = 5},
 		plugins = {{name = "p", path = "plugins/p"}},
 	}]])
-	files.writeFile(OUT.."/user.lua",[[return {grid = {visible = false}}]])
-	local cfg = assert(rigeda.loadConfig(OUT.."/config.lua",OUT.."/user.lua"))
+	-- the startup file: code that loads config.lua from its folder (DIR) and changes it
+	files.writeFile(OUT.."/userconfig.lua",[[local cfg = dofile(DIR.."/config.lua")
+		cfg.grid.visible = false
+		return cfg]])
+	local cfg = assert(rigeda.loadConfig(OUT.."/userconfig.lua"))
 	eq(cfg.colors.wire[3],3,"file overrides a color")
 	eq(cfg.colors.text[1],230,"other colors keep the default")
 	eq(cfg.grid.x,5,"grid x from the file")
 	eq(cfg.grid.y,10,"grid y default")
-	eq(cfg.grid.visible,false,"user file overrides")
+	eq(cfg.grid.visible,false,"the startup file's change")
 	eq(#cfg.plugins,1,"plugins list")
 	eq(cfg._DIR,OUT,"_DIR is the folder of the file")
+	eq(cfg._SAVEFILE,OUT.."/config.lua","rigeda writes config.lua beside it")
+	-- saving writes config.lua, keeping its other keys; the startup file stays
+	cfg.colors.wire = {7,8,9}
+	assert(rigeda.saveConfig({"colors"}))
+	local saved = assert(data.load(OUT.."/config.lua"))
+	eq(saved.colors.wire[1],7,"saved to config.lua")
+	eq(saved.grid.x,5,"its other keys kept")
+	check(files.readFile(OUT.."/userconfig.lua"):find("visible = false",1,true),"the startup file untouched")
+	-- the shipped startup file loads the shipped config.lua
+	cfg = assert(rigeda.loadConfig("../userconfig.lua"))
+	eq(cfg._SAVEFILE,files.abs("../config.lua"),"the shipped config.lua is written")
+	cfg = assert(rigeda.loadConfig("../userconfig.lua",false))
+	check(not cfg._SAVEFILE and not rigeda.saveConfig(),"false: nothing is written")
+	check(#cfg.plugins > 3,"the shipped plugins")
 	check(not rigeda.loadConfig(OUT.."/missing.lua"),"a missing file is an error")
 	rigeda.config = rigeda.settings.load()	-- back to the defaults for the other tests
 end)
@@ -1618,13 +1635,13 @@ end]])
 	assert(prj:save())
 	-- trusting writes only the trusted list to the user file
 	local uf = OUT.."/trustuser.lua"
-	local keep = rigeda.config._USERFILE
-	rigeda.config._USERFILE = uf
+	local keep = rigeda.config._SAVEFILE
+	rigeda.config._SAVEFILE = uf
 	assert(rigeda.trust(UT))
 	local saved = assert(data.load(uf))
 	check(tu.inArray(saved.trustedLibraries,files.norm(UT)),"trusted folder saved")
 	eq(saved.plugins,nil,"the plugin list is not written")
-	rigeda.config._USERFILE = keep
+	rigeda.config._SAVEFILE = keep
 end)
 
 test("properties plugin",function()
@@ -2095,7 +2112,7 @@ test("plugin manager",function()
 		{name = "pc",path = "plugins/pc",enabled = false},
 	}
 	rigeda.config._DIR = OUT
-	rigeda.config._USERFILE = USER
+	rigeda.config._SAVEFILE = USER
 	eq(#rigeda.loadPlugins(),0,"no failures")
 	eq(table.concat(trace,","),"pa:1,pb","the disabled plugin is not loaded")
 	local l = PM.list()
@@ -2145,9 +2162,9 @@ test("plugin manager",function()
 	e = assert(PM.add(OUT.."/plugins/pd","mine"))
 	eq(e.name,"mine","added with its own name")
 	assert(PM.remove("mine"))
-	-- a new start with the user file: its list wins
-	local cfg = assert(rigeda.settings.load(nil,USER))
-	eq(names(cfg.plugins),"pc,pa,pb","the user file's list")
+	-- a new start with the saved file: its list
+	local cfg = assert(rigeda.settings.load(USER))
+	eq(names(cfg.plugins),"pc,pa,pb","the saved list")
 	eq(cfg.plugins[2].settings.x,5,"its settings")
 	-- a plugin whose requires are not loaded cannot load now
 	rigeda.plugins.reset()
@@ -2158,10 +2175,10 @@ end)
 test("application libraries (project manager)",function()
 	local _,PMG = loadPhase3Plugins({libraries = {}})
 	rigeda.closeLibrary()
-	local keepUser = rigeda.config._USERFILE
+	local keepUser = rigeda.config._SAVEFILE
 	local udir = OUT.."/applibuser"
 	files.removeTree(udir)
-	rigeda.config._USERFILE = udir.."/config.lua"
+	rigeda.config._SAVEFILE = udir.."/config.lua"
 	files.removeTree(OFFERED)
 	assert(files.copyTree(STDLIB,OFFERED))
 	-- without a project
@@ -2170,7 +2187,7 @@ test("application libraries (project manager)",function()
 	for _,l in ipairs(PMG.libraries()) do libNames[#libNames + 1] = l.name end
 	eq(table.concat(libNames,","),"mine","it is offered (no project)")
 	check(#PMG.components("mine") > 0,"its components")
-	local saved = rigeda.data.load(rigeda.config._USERFILE)
+	local saved = rigeda.data.load(rigeda.config._SAVEFILE)
 	local entry
 	for _,e in ipairs(saved and saved.plugins or {}) do if e.name == "projectmanager" then entry = e end end
 	check(entry and entry.settings.libraries[1].name == "mine","saved in the user configuration")
@@ -2183,10 +2200,10 @@ test("application libraries (project manager)",function()
 	for _,l in ipairs(PMG.libraries()) do if l.name == "mine" then offered = not l.inProject end end
 	check(offered,"offered in a project")
 	check(PMG.removeAppLibrary("mine") and not PMG.appLibrary("mine"),"removed")
-	saved = rigeda.data.load(rigeda.config._USERFILE)
+	saved = rigeda.data.load(rigeda.config._SAVEFILE)
 	for _,e in ipairs(saved.plugins) do if e.name == "projectmanager" then entry = e end end
 	eq(#entry.settings.libraries,0,"and saved")
-	rigeda.config._USERFILE = keepUser
+	rigeda.config._SAVEFILE = keepUser
 end)
 
 test("component settings",function()
@@ -3863,7 +3880,7 @@ end)
 test("plugin reload",function()
 	local PM = require("rigeda.pluginmanager")
 	local gui = rigeda.gui
-	local keep = {plugins = rigeda.config.plugins,dir = rigeda.config._DIR,user = rigeda.config._USERFILE}
+	local keep = {plugins = rigeda.config.plugins,dir = rigeda.config._DIR,user = rigeda.config._SAVEFILE}
 	files.removeTree(OUT.."/rluser")
 	writePlugin("ra",[[return {requires = {},
 		init = function(R, s)
@@ -3879,7 +3896,7 @@ test("plugin reload",function()
 	rigeda.plugins.reset()
 	rigeda.config.plugins = {{name = "ra",path = "plugins/ra",settings = {x = 1}},{name = "rb",path = "plugins/rb"}}
 	rigeda.config._DIR = OUT
-	rigeda.config._USERFILE = OUT.."/rluser/config.lua"
+	rigeda.config._SAVEFILE = OUT.."/rluser/config.lua"
 	eq(#rigeda.loadPlugins(),0,"loaded")
 	local function owned()
 		local n = 0
@@ -3912,7 +3929,7 @@ test("plugin reload",function()
 	check(not PM.reload("rb"),"reload needs a loaded plugin")
 	rigeda.events.unsubscribeOwner("rltest")
 	rigeda.plugins.unload("ra")
-	rigeda.config.plugins,rigeda.config._DIR,rigeda.config._USERFILE = keep.plugins,keep.dir,keep.user
+	rigeda.config.plugins,rigeda.config._DIR,rigeda.config._SAVEFILE = keep.plugins,keep.dir,keep.user
 end)
 
 test("waveforms: plot object and API",function()

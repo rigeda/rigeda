@@ -57,7 +57,7 @@ local REPOLIST = {
 	"dkjson",				-- JSON (the MCP server)
 }
 -- rigeda's own files
-local RIGEDA = {"src","plugins","libs","doc/tutorials","LICENSE","README.md"}
+local RIGEDA = {"src","plugins","libs","doc/tutorials","userconfig.lua","LICENSE","README.md"}
 -- switchcap, the repository beside rigeda: its files go to switchcap/ (its plugin finds src at ../../src)
 local SWITCHCAP = {"src","rigeda/plugin","rigeda/library","rigeda/README.md","LICENSE","README.md"}
 
@@ -158,8 +158,8 @@ for _,m in ipairs{%s} do
 	local ok,err = pcall(require,m)
 	if not ok then bad[#bad + 1] = m..": "..tostring(err):match("[^\n]*") end
 end
--- the shipped configuration: every plugin and library it names is in the package
-local cfg = dofile(APP.."/config.lua")
+-- the shipped configuration, as rigeda loads it (userconfig.lua): every plugin and library it names is in the package
+local cfg = loadfile(APP.."/userconfig.lua","t",setmetatable({DIR = APP},{__index = _G}))()
 local function has(f) local h = io.open(APP.."/"..f,"rb") if h then h:close() end return h ~= nil end
 for _,p in ipairs(cfg.plugins) do
 	if not has(p.path.."/init.lua") then bad[#bad + 1] = "plugin "..p.name..": no "..p.path.."/init.lua" end

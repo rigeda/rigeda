@@ -178,7 +178,7 @@ require("submodsearcher")
 package.loaded["lua-gl.guifw"] = require("lua-gl.guifw_headless")
 local R = require("rigeda")
 R.trustAsker = function() return true end
-assert(R.loadConfig("../config.lua"))
+assert(R.loadConfig("../config.lua",false))	-- read only
 for _,f in ipairs(R.loadPlugins() or {}) do
 	io.stderr:write("plugin not loaded: ",tostring(f.name or f[1]),": ",tostring(f.msg or f[2]),"\n")
 end
