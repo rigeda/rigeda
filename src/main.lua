@@ -10,7 +10,18 @@
 local srcDir = (arg and arg[0] or "main.lua"):match("^(.*)[/\\][^/\\]*$") or "."
 package.path = srcDir.."/?.lua;"..srcDir.."/?/init.lua;"..package.path
 
-require("submodsearcher")
+-- The modules: from the source, the repositories beside rigeda (on the package path); in a package, its lua/ folder,
+-- which only the package's program (rigeda.exe, rigeda) puts on the path
+if not pcall(require,"submodsearcher") then
+	local appDir = srcDir:match("^(.*)[/\\][^/\\]*$") or "."
+	local f = io.open(appDir.."/lua/submodsearcher/src/submodsearcher.lua") or io.open(appDir.."/lua/subModSearcher/src/subModSearcher.lua")
+	if f then
+		f:close()
+		error("This is a rigeda package: start it with its program, rigeda (rigeda.exe on Windows) in "..appDir..
+			", not with lua",0)
+	end
+	error("submodsearcher is not on the package path: see Dependencies in README.md",0)
+end
 require("wx")	-- before lua-gl so that lua-gl uses its wx backend
 
 rigeda = require("rigeda")
