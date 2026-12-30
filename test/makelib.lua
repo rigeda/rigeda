@@ -19,6 +19,7 @@ local comps = {
 		},
 		symbol = {
 			rects = {{-10,-20,10,20}},
+			blocking = {{-10,-20,10,20}},		-- over the body: a click inside selects the part
 			pins = {{name = "A",0,20,0,40},{name = "B",0,-20,0,-40}},
 			texts = {{20,10,"$(ref)"},{20,-10,"$(VALUE)"}},
 		},
@@ -34,6 +35,7 @@ local comps = {
 		},
 		symbol = {
 			ellipses = {{-20,-20,20,20}},
+			blocking = {{-20,-20,20,20}},
 			pins = {{name = "P",0,20,0,40},{name = "N",0,-20,0,-40}},
 			texts = {{30,10,"$(ref)"},{30,-10,"DC $(DC)"}},
 		},

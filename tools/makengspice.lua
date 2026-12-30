@@ -14,13 +14,15 @@ local LIB = "../plugins/ngspice/library"
 
 -- The symbols are written with y growing downwards and turned (flipY) as in makebasic.lua
 local function plain(display)
-	return {rects = {{0,-6,8,2}},texts = {{12,0,display}}}
+	-- (a blocking rectangle over the box: a click on it selects the part)
+	return {rects = {{0,-6,8,2}},blocking = {{0,-6,8,2}},texts = {{12,0,display}}}
 end
 local function onNet(display)
 	-- a pin down to its port at 0,0 (on the net), a small box, the line right of it
 	return {
 		pins = {{name = "1",0,10,0,0}},
 		rects = {{-6,10,6,22}},
+		blocking = {{-6,10,6,22}},
 		texts = {{10,20,display}},
 	}
 end

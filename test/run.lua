@@ -4744,7 +4744,62 @@ test("library blocking rectangles keep wires off the parts",function()
 	local sh = assert(sch:place("sheets","SheetA",nil,-400,600))
 	local nb = 0
 	for _,o in ipairs(sh:shapes()) do if o.shape == "BLOCKINGRECT" then nb = nb + 1 end end
-	eq(nb,2,"a sheet has its drawing area and title block blocking rectangles")
+	eq(nb,5,"a sheet has blocking rectangles along its frame (4) and on its title block")
+	sch.dirty = false
+end)
+
+test("clicks: what lua-gl finds under the mouse; repeated clicks walk down a part, then the next thing there",function()
+	local prj = stdProject()
+	local SHEETS = files.abs("../libs/sheets")
+	if not prj:library("sheets") then
+		assert(prj:addLibrary{name = "sheets",path = SHEETS,pathMode = "relative",componentMode = "linked"})
+		assert(prj:save())
+	end
+	local sch = freshSchematic("clicks")
+	editor.detach()
+	editor.attach()
+	local sh = assert(sch:place("sheets","SheetA",nil,0,0))
+	local x1,y1,x2,y2
+	for _,o in ipairs(sh:shapes()) do
+		if o.shape ~= "TEXT" then
+			for k = 1,#o.x do
+				x1,x2 = math.min(x1 or o.x[k],o.x[k]),math.max(x2 or o.x[k],o.x[k])
+				y1,y2 = math.min(y1 or o.y[k],o.y[k]),math.max(y2 or o.y[k],o.y[k])
+			end
+		end
+	end
+	local cx,cy = math.floor((x1+x2)/2/10)*10,math.floor((y1+y2)/2/10)*10
+	local r = assert(sch:place("std","R",nil,cx,cy))
+	local ax,ay = r:port("1"):position()
+	local px,py = r:port("2"):position()
+	assert(sch:wire{px,py,px+200,py})
+	-- inside the sheet: what is drawn there, or nothing
+	local h = editor.hit(px+100,py)
+	eq(h and h.kind,"wire","a wire inside the sheet")
+	h = editor.hit(math.floor((ax+px)/2),math.floor((ay+py)/2))
+	check(h and h.inst == r,"inside the resistor's blocking rectangle: the resistor")
+	eq(editor.hit(cx+300,cy+150),nil,"the empty drawing area: nothing (no shape of the sheet there)")
+	-- the sheet: its zone strip (blocking rectangles along the frame) and its title block
+	h = editor.hit(x1+12,math.floor((y1+y2)/2))
+	check(h and h.inst == sh,"in the zone strip: the sheet")
+	h = editor.hit(x2-35,y1+35)
+	check(h and h.inst == sh,"in the title block: the sheet")
+	-- at the end of pin 2: the resistor and the wire. Clicks walk down the resistor, then the wire, then back
+	local seq = {}
+	click(px,py)
+	for _ = 1,8 do
+		local s1 = editor.selection[1]
+		seq[#seq + 1] = s1 and s1.kind or "none"
+		click(px,py)
+	end
+	eq(seq[1],"instance","the first click: the resistor")
+	local wireAt,backAt
+	for i = 2,#seq do
+		if seq[i] == "wire" and not wireAt then wireAt = i end
+		if wireAt and i > wireAt and seq[i] == "instance" and not backAt then backAt = i end
+	end
+	check(wireAt and wireAt > 2,"after walking down the resistor: the wire ("..table.concat(seq," ")..")")
+	eq(backAt,wireAt and wireAt + 1,"after the wire: the resistor again")
 	sch.dirty = false
 end)
 

@@ -350,10 +350,31 @@ Edit > Preferences:
 
 ## Keys and mouse
 
+### What a click selects
+
+A click selects what is under the mouse, by the kind of shape:
+
+| Shape | Selected by a click |
+|---|---|
+| a line, an arc, a wire | near it (within half a grid step) |
+| a rectangle or an ellipse (not filled) | near its outline: its inside is not the shape |
+| a filled rectangle, ellipse or sector, a picture, a plot | anywhere inside |
+| a text | inside its text |
+| a blocking rectangle | anywhere inside, shown or not (View > Show > Blocking rectangles) |
+
+Four lines drawn as a box are four lines: a click inside them selects none. A part is selected when the click is on
+one of its shapes: the libraries put a blocking rectangle over every part's body, so a click anywhere on the body
+selects the part. A sheet (sheets library) has blocking rectangles along its frame and over its title block only:
+a click in the zone strip or the title block selects the sheet, and inside the drawing area the wire or part there.
+
+When several things are under the mouse, the closest comes first. Clicking again on the selection goes down the
+part's group (its graphics or a text, then the shape), then to the next thing under the mouse, and after the last
+back to the first.
+
 | Mouse / key | |
 |---|---|
 | click, Ctrl+click | select (a part is selected whole), add to or remove from the selection |
-| click again on the selection | select the next part down: a part's graphics or a property text, then a shape; the deepest wraps to the whole |
+| click again on the selection | select the next part down: a part's graphics or a property text, then a shape; after the deepest, the next thing under the mouse (another part, a wire ...); after the last, the first again |
 | press and move on an item | drag the selection (wires follow) |
 | press and move on a handle | resize the selected shape (a rectangle, an ellipse, an arc, a line, a plot): a single selected shape of no part shows its handles |
 | press and move on empty space | selection rectangle (Ctrl adds to the selection) |
@@ -675,7 +696,9 @@ So everything the core and the plugins learn about R comes from the files of `li
   [ngspice plugin](plugins/ngspice/README.md).
 
 Every part has a blocking rectangle over its body (View > Show > Blocking rectangles): the guided and auto routers keep
-wires off it.
+wires off it, and a click anywhere on it selects the part. The sheets have them along the frame and on the title
+block, none over the drawing area. In a part of your own, draw one over its body (the blocking rectangle tool) so that
+a click on the body selects it.
 
 Making parts and blocks and editing a library with the project manager's window is in
 [Make a part](#make-a-part-a-component-with-a-symbol), [Make a block](#make-a-block-a-component-with-a-schematic-and-a-symbol),

@@ -67,9 +67,14 @@ local function sheet(s)
 	spec.texts[#spec.texts + 1] = {xm+80,row(5),"Rev: $(REVISION)"}
 	spec.texts[#spec.texts + 1] = {x1+6,row(4),"Created: $(CREATED)"}
 	spec.texts[#spec.texts + 1] = {xm+6,row(4),"Modified: $(MODIFIED)"}
-	-- Blocking rectangles: the inner border keeps the wires inside the drawing area (out of the zone strip), the title
-	-- block keeps them off it
-	spec.blocking = {{i,-i,W-i,-(H-i)},{x1,yt,x2,yb}}
+	-- Blocking rectangles: a thin path along the frame, the zone strip (top, bottom, left, right), keeps the wires inside
+	-- the drawing area, and one over the title block keeps them off it. None is over the drawing area: a click there
+	-- selects what is drawn, not the sheet (lua-gl hits a blocking rectangle anywhere inside it)
+	spec.blocking = {
+		{o,-o,W-o,-i},{o,-(H-i),W-o,-(H-o)},		-- top and bottom
+		{o,-i,i,-(H-i)},{W-i,-i,W-o,-(H-i)},		-- left and right
+		{x1,yt,x2,yb},								-- the title block
+	}
 	return spec
 end
 

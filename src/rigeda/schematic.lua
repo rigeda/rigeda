@@ -1326,9 +1326,10 @@ function Schematic:updateSlots()
 	end
 end
 
--- What a slot put at x,y attaches to: the pin (port) there, else the net of a wire there, else the part there, else
--- the drawing. Returns an attach table (see Annotation slots)
-function Schematic:attachAt(x,y)
+-- What a slot put at x,y attaches to: the pin (port) there, else the net of a wire there, else the part there (a shape
+-- of it lua-gl finds there, such as its blocking rectangle; except: the slot itself), else the drawing. Returns an
+-- attach table (see Annotation slots)
+function Schematic:attachAt(x,y,except)
 	local cnvobj = self.cnvobj
 	for _,p in ipairs(cnvobj:getPortFromXY(x,y) or {}) do
 		if p.x == x and p.y == y then
@@ -1344,22 +1345,9 @@ function Schematic:attachAt(x,y)
 	if conns and #conns > 0 and info and info[1] and #info[1].seg > 0 then
 		return {kind = "net"}
 	end
-	for i = #self.insts,1,-1 do
-		local inst = self.insts[i]
-		if inst:alive() then
-			local x1,y1,x2,y2
-			for _,o in ipairs(inst:shapes()) do
-				if o.shape ~= "TEXT" then
-					for k = 1,#o.x do
-						x1,x2 = math.min(x1 or o.x[k],o.x[k]),math.max(x2 or o.x[k],o.x[k])
-						y1,y2 = math.min(y1 or o.y[k],o.y[k]),math.max(y2 or o.y[k],o.y[k])
-					end
-				end
-			end
-			if x1 and x >= x1 and x <= x2 and y >= y1 and y <= y2 then
-				return {kind = "instance",id = inst.id}
-			end
-		end
+	for _,o in ipairs(cnvobj:getObjFromXY(x,y) or {}) do
+		local inst = o ~= except and self:instanceOfObject(o)
+		if inst then return {kind = "instance",id = inst.id} end
 	end
 	return {kind = "drawing"}
 end
@@ -1381,7 +1369,7 @@ end
 function Schematic:setSlotAttach(obj,attach)
 	if not isSlot(obj) then return nil,"Not an annotation slot" end
 	if self:instanceOfObject(obj) then return nil,"A slot of a part comes from its drawing: change it there" end
-	attach = attach or self:attachAt(obj.x[1],obj.y[1])
+	attach = attach or self:attachAt(obj.x[1],obj.y[1],obj)
 	local cnvobj = self.cnvobj
 	local id = obj.id
 	local old = tu.copyTable(obj.data.slot,{},true)

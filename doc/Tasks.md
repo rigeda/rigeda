@@ -27,6 +27,11 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
+* 2026-12-30: clicks (a wire inside a sheet could not be selected): the editor takes what lua-gl finds under the mouse
+  and the wires near it, the closest first; repeated clicks walk down a part's group, then go to the next thing there
+  and wrap (`editor.hits`). The part's bounding box no longer counts: lua-gl hits a blocking rectangle anywhere inside
+  it, and the parts have one over their bodies. The sheets: blocking rectangles along the frame and on the title block,
+  none over the drawing area. The rules in the README (What a click selects) and lua-gl's README (What a point hits).
 * 2026-12-30: SPICE directive parts in the ngspice library (made by `tools/makengspice.lua`): OP, TRAN, AC, DC, NOISE,
   TF, IC, NODESET, SAVE (the net ones with a pin), OPTIONS, TEMP, PARAM, INCLUDE, LIB, each writing its line from its
   properties; no .meas (ngspice runs none in batch mode with a raw file). Property texts take `?( ... )` as the

@@ -39,9 +39,10 @@
 -- Texts that keep a point of their own (net labels, net slots, a probe: data.anchor) move alone and the point stays:
 -- a leader line joins them (Schematic:leaders). Moved with a wire or a port the point is on, the point goes with it.
 --
--- Mouse in select mode: a click selects what is under the mouse: the whole of its group (an instance is a group);
--- clicking again on the selection selects the next part down the group tree toward the shape clicked (a sub group,
--- then the shape), and a click on the deepest part comes back to the whole. Ctrl adds or removes. Pressing on the
+-- Mouse in select mode: a click selects what is under the mouse (hits: the closest first): the whole of its group (an
+-- instance is a group); clicking again on the selection selects the next part down the group tree toward the shape
+-- clicked (a sub group, then the shape), after the deepest part the next thing under the mouse (another part, a wire
+-- ...), and after the last the first again. Ctrl adds or removes. Pressing on the
 -- selection and moving drags exactly what is selected (wires stay connected); releasing drops it.
 -- A single selected shape of no instance (a rectangle, an ellipse, an arc, a line, a plot) shows its resize handles:
 -- pressing on one and moving resizes the shape (snapped to the grid); releasing ends it, as one undo step.
@@ -241,46 +242,93 @@ local function validate()
 	changed()
 end
 
--- What a first click at x,y selects: the top of the group tree of the shape there (texts first, blocking rectangles
--- last): an instance, a group, a label, a shape; else an instance (inside its body), else a wire segment. The item
--- has leaf = the shape clicked (further clicks walk down the group tree to it). nil if nothing
-function hit(x,y)
-	local s,c = sch(),cnv()
-	if not s then return end
-	local best,rank
+local function segDist(x1,y1,x2,y2,px,py)
+	local dx,dy = x2-x1,y2-y1
+	local l2 = dx*dx + dy*dy
+	local t = l2 > 0 and math.max(0,math.min(1,((px-x1)*dx + (py-y1)*dy)/l2)) or 0
+	return math.sqrt((px-(x1+t*dx))^2 + (py-(y1+t*dy))^2)
+end
+-- What is under the mouse at x,y (the candidates of a click): what lua-gl finds there (getObjFromXY: on a line or an
+-- edge, inside a text, a filled shape, a picture or a blocking rectangle) and the wire segments near it
+-- (getConnFromXY), each as the top of its group tree: an instance, a group, a label, a shape, or a wire segment (each
+-- top once). The closest first (the distance to a line or an edge; inside an area 0); of equal ones texts, then
+-- shapes, blocking rectangles, wires. Each item has leaf = the shape there (clicks walk down the group tree to it).
+-- {} if nothing
+function hits(x,y)
+	local c = cnv()
+	if not sch() or not c then return {} end
+	local list = {}
 	for _,o in ipairs(c:getObjFromXY(x,y) or {}) do
-		local r = o.shape == "TEXT" and 1 or o.shape == "BLOCKINGRECT" and 3 or 2
-		if not best or r < rank then
-			best,rank = o,r
+		local d = 0
+		if o.shape == "LINE" then
+			d = segDist(o.x[1],o.y[1],o.x[2],o.y[2],x,y)
+		elseif o.shape == "RECT" then
+			local x1,y1,x2,y2 = o.x[1],o.y[1],o.x[2],o.y[2]
+			d = math.min(segDist(x1,y1,x2,y1,x,y),segDist(x2,y1,x2,y2,x,y),segDist(x2,y2,x1,y2,x,y),
+				segDist(x1,y2,x1,y1,x,y))
+		end
+		list[#list + 1] = {obj = o,d = d,rank = o.shape == "TEXT" and 1 or o.shape == "BLOCKINGRECT" and 3 or 2}
+	end
+	local conns,info = c:getConnFromXY(x,y)
+	for i,cn in ipairs(conns or {}) do
+		for _,k in ipairs(info and info[i] and info[i].seg or {}) do
+			local sg = cn.segments[k]
+			if sg then
+				list[#list + 1] = {conn = cn,seg = k,d = segDist(sg.start_x,sg.start_y,sg.end_x,sg.end_y,x,y),rank = 4}
+			end
 		end
 	end
-	if best then
-		local it = itemOf(c:getGroupPath(best)[1])
-		if it then
-			it.leaf = best
-			return it
-		end
-	end
-	local insts = s:instances()
-	local margin = math.floor(math.min(c.grid.grid_x,c.grid.grid_y)/2)
-	for i = #insts,1,-1 do
-		local inst = insts[i]
-		local x1,y1,x2,y2
-		for _,o in ipairs(inst:shapes()) do
-			if o.shape ~= "TEXT" then
-				for k = 1,#o.x do
-					x1,x2 = math.min(x1 or o.x[k],o.x[k]),math.max(x2 or o.x[k],o.x[k])
-					y1,y2 = math.min(y1 or o.y[k],o.y[k]),math.max(y2 or o.y[k],o.y[k])
+	table.sort(list,function(a,b)
+		if a.d ~= b.d then return a.d < b.d end
+		return a.rank < b.rank
+	end)
+	local out,seen = {},{}
+	for _,e in ipairs(list) do
+		if e.conn then
+			out[#out + 1] = {kind = "wire",conn = e.conn,seg = e.seg}
+		else
+			local top = c:getGroupPath(e.obj)[1]
+			if top and not seen[top] then
+				seen[top] = true
+				local it = itemOf(top)
+				if it then
+					it.leaf = e.obj
+					out[#out + 1] = it
 				end
 			end
 		end
-		if x1 and x >= x1-margin and x <= x2+margin and y >= y1-margin and y <= y2+margin then
-			return {kind = "instance",inst = inst}
-		end
 	end
-	local conns,info = c:getConnFromXY(x,y)
-	if conns and #conns > 0 and #info[1].seg > 0 then
-		return {kind = "wire",conn = conns[1],seg = info[1].seg[1]}
+	return out
+end
+
+-- What a first click at x,y selects: the first of what is under the mouse (hits), or nil
+function hit(x,y)
+	return hits(x,y)[1]
+end
+
+-- The next item a click on the selection selects (the selection is sel, one of the candidates under the mouse,
+-- hits): down the group tree of its candidate toward the shape there, after the deepest the next candidate (its top),
+-- after the last the first. nil when sel is none of them
+local function nextHit(list,sel)
+	local c = cnv()
+	local selNode = sel.kind ~= "wire" and itemNode(sel)
+	for k,h in ipairs(list) do
+		if h.kind == "wire" then
+			if same(h,sel) then
+				return list[k % #list + 1]
+			end
+		elseif selNode then
+			local path = c:getGroupPath(h.leaf)
+			for d,node in ipairs(path) do
+				if node == selNode then
+					if path[d + 1] then
+						local it = itemOf(path[d + 1])
+						if it then it.leaf = h.leaf return it end
+					end
+					return list[k % #list + 1]
+				end
+			end
+		end
 	end
 end
 
@@ -920,7 +968,7 @@ local function followMouse()
 		-- a slot: attached to what it is put on (or to what it was started with), the next free number there
 		if obj and c:checkObj(obj) and spec and spec.slot then
 			local SCH = require("rigeda.schematic")
-			local a = spec.slot.attach or s:attachAt(obj.x[1],obj.y[1])
+			local a = spec.slot.attach or s:attachAt(obj.x[1],obj.y[1],obj)
 			obj.data.slot.attach = a
 			obj.data.slot.n = s:nextSlotNumber(a,obj)
 			obj.data.text = SCH.slotMarker(obj.data.slot,s)
@@ -1564,7 +1612,8 @@ local function onButton(button,pressed,x,y,status)
 		end
 	end
 	if pressed == 1 then
-		local h = hit(x,y)
+		local list = hits(x,y)
+		local h = list[1]
 		local cycle
 		if status.ctrl then
 			if h then
@@ -1579,22 +1628,25 @@ local function onButton(button,pressed,x,y,status)
 		elseif not h then
 			clearSelection()
 		else
-			-- on the selection: a drag moves it, a click (released without moving) goes down the group tree
-			cycle = containing(h)
+			-- on the selection (one of the candidates there): a drag moves it, a click (released without moving)
+			-- selects the next: down its group tree, then the next candidate under the mouse
+			if #selection == 1 then
+				cycle = nextHit(list,selection[1])
+			end
 			if not cycle then
-				select({h})
+				if containing(h) then
+					cycle = h		-- (on a selection of several: a drag moves them all, a click selects this one)
+				else
+					select({h})
+				end
 			end
 		end
 		-- On an item a press starts a drag (on moving); on empty space it starts a selection rectangle (Ctrl adds to
 		-- the selection)
 		press = {x = x,y = y,band = not h,add = status.ctrl and true or false,hit = h,cycle = cycle}
 	else
-		if press and press.cycle and press.hit.leaf then
-			local node = itemNode(press.cycle)
-			local it = node and itemOf(c:nextGroupNode(node,press.hit.leaf))
-			if it then
-				select({it})
-			end
+		if press and press.cycle then
+			select({press.cycle})
 		end
 		if press and press.band and c.rubberBand then
 			local rb = c.rubberBand
