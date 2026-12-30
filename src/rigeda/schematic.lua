@@ -1468,12 +1468,18 @@ function Schematic:embeddedFolder()
 	return files.join(self.component.folder,"embedded")
 end
 
--- The component comp of library lib: the embedded copy if embedded, else the library's. Returns it or nil,msg
+-- The component comp of library lib: the embedded copy if embedded, else the library's. An embedded copy that is
+-- missing (removed on a save when no part used it, then a part came back by undo) is copied again from the library.
+-- Returns it or nil,msg
 function Schematic:resolve(lib,comp,embedded)
 	if embedded then
 		local folder = files.join(self:embeddedFolder(),lib,comp)
 		if not files.isFile(files.join(folder,"component.lua")) then
-			return nil,"The embedded copy of "..lib.."/"..comp.." is missing: "..folder
+			local ok = self.library and self:embed(lib,comp)
+			if not ok or not files.isFile(files.join(folder,"component.lua")) then
+				return nil,"The embedded copy of "..lib.."/"..comp.." is missing: "..folder
+			end
+			R.report("info","The embedded copy of "..lib.."/"..comp.." was copied again from its library")
 		end
 		local l = self:embeddedLibrary(lib) or (self.library and self.library:library(lib))
 		return require("rigeda.library").newComponent(l,folder,comp,true)
@@ -3087,9 +3093,43 @@ function Schematic:save()
 	if not ok then
 		return nil,msg
 	end
+	self:cleanEmbedded()
 	self.dirty = false
 	R.events.emit("saved",self)
 	return true
+end
+
+-- Remove the embedded copies no part of the schematic uses (done when it is saved): a component placed again then
+-- comes from its library as it is now. A library folder left without components goes too. Returns the
+-- "<lib>/<comp>" removed
+function Schematic:cleanEmbedded()
+	local root = self.component and self:embeddedFolder()
+	if not root or not files.isDir(root) then return {} end
+	local used = {}
+	for _,inst in ipairs(self:instances()) do
+		if inst.embedded then used[tostring(inst.lib).."/"..tostring(inst.comp)] = true end
+	end
+	local removed = {}
+	for _,lib in ipairs(files.list(root,"directory")) do
+		local libDir = files.join(root,lib)
+		local left = 0
+		for _,comp in ipairs(files.list(libDir,"directory")) do
+			if files.isFile(files.join(libDir,comp,"component.lua")) and not used[lib.."/"..comp] then
+				files.removeTree(files.join(libDir,comp))
+				removed[#removed + 1] = lib.."/"..comp
+			else
+				left = left + 1
+			end
+		end
+		if left == 0 then
+			files.removeTree(libDir)
+			if self._embLibs then self._embLibs[lib] = nil end
+		end
+	end
+	if #removed > 0 then
+		R.report("info","Embedded copies no part uses removed: "..table.concat(removed,", "))
+	end
+	return removed
 end
 
 -- Undo the last change (as Edit > Undo)

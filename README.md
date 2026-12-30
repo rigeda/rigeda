@@ -557,7 +557,10 @@ Each library of the list has how it is kept:
 
 * its path **relative** or **absolute**;
 * its parts **linked** (read from the library's folder) or **embedded** (copied into the schematic's `embedded`
-  folder with the library's own files, so an embedded part needs nothing of the library it came from).
+  folder with the library's own files, so an embedded part needs nothing of the library it came from). The copy is
+  made when the first part of the component is placed; the other parts of it use the same copy (Update from library
+  copies it again). Saving the schematic removes the copies no part uses, so a component placed again after its
+  parts were deleted comes from its library as it is now.
 
 **How a part finds its library.** A part placed in a schematic records two names, not a folder: `lib = "basic"`,
 `comp = "R"`. To draw it or netlist it, rigeda turns the name `basic` into a folder by looking it up in a list: the

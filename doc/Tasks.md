@@ -27,6 +27,9 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
+* 2026-12-30: saving a schematic removes the embedded copies no part uses (`Schematic:cleanEmbedded`): a component
+  placed again after its parts were deleted comes from its library as it is now. A part brought back by undo after
+  that gets its copy again from the library (`Schematic:resolve`).
 * 2026-12-30: clicks (a wire inside a sheet could not be selected): the editor takes what lua-gl finds under the mouse
   and the wires near it, the closest first; repeated clicks walk down a part's group, then go to the next thing there
   and wrap (`editor.hits`). The part's bounding box no longer counts: lua-gl hits a blocking rectangle anywhere inside

@@ -525,6 +525,17 @@ test("schematic",function()
 	eq(ee.embedded,true,"placed embedded from a linked library")
 	check(files.isFile(files.join(top.folder,"embedded/basic/GND/component.lua")),"its copy made")
 	sch:remove(lr) sch:remove(ee)
+	-- saving removes the embedded copies no part uses (GND); the ones in use stay (R)
+	assert(sch:save())
+	check(not files.exists(files.join(top.folder,"embedded/basic")),"saved: the unused GND copy (and its library folder) removed")
+	check(files.isFile(files.join(top.folder,"embedded/basicE/R/component.lua")),"the R copy in use kept")
+	-- a part brought back by undo after that: its copy is made again from the library
+	sch:undoLast()
+	local back
+	for _,i in ipairs(sch:instances()) do if i.comp == "GND" and i.embedded then back = i end end
+	check(back and back:component(),"undone: the GND part's component again")
+	check(files.isFile(files.join(top.folder,"embedded/basic/GND/component.lua")),"its copy made again from the library")
+	sch:remove(back)
 	-- ports
 	local ax,ay = r:port("A"):position()
 	eq(ax..","..ay,"100,140","port A at its place")
