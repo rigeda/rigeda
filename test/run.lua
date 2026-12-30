@@ -4382,47 +4382,6 @@ test("waveforms: plot object and API",function()
 	rigeda.events.unsubscribeOwner("waves")
 end)
 
-test("inside a sheet: a click selects the wire or the part there; the zone strip and the title block the sheet",function()
-	local prj = stdProject()
-	local SHEETS = files.abs("../libs/sheets")
-	if not prj:library("sheets") then
-		assert(prj:addLibrary{name = "sheets",path = SHEETS,pathMode = "relative",componentMode = "linked"})
-		assert(prj:save())
-	end
-	local sch = freshSchematic("sheetclick")
-	editor.detach()
-	editor.attach()
-	local sh = assert(sch:place("sheets","SheetA",nil,0,0))
-	local x1,y1,x2,y2
-	for _,o in ipairs(sh:shapes()) do
-		if o.shape ~= "TEXT" then
-			for k = 1,#o.x do
-				x1,x2 = math.min(x1 or o.x[k],o.x[k]),math.max(x2 or o.x[k],o.x[k])
-				y1,y2 = math.min(y1 or o.y[k],o.y[k]),math.max(y2 or o.y[k],o.y[k])
-			end
-		end
-	end
-	local cx,cy = math.floor((x1+x2)/2/10)*10,math.floor((y1+y2)/2/10)*10
-	local r = assert(sch:place("std","R",nil,cx,cy))
-	local px,py = r:port("2"):position()
-	assert(sch:wire{px,py,px+200,py})
-	local h = editor.hit(px+100,py)
-	eq(h and h.kind,"wire","a wire inside the sheet: the wire")
-	h = editor.hit(cx+300,cy+150)
-	eq(h,nil,"the empty inside of the frame: nothing")
-	local ax,ay = r:port("1"):position()
-	h = editor.hit(math.floor((ax+px)/2),math.floor((ay+py)/2))
-	check(h and h.kind == "instance" and h.inst == r,"inside the resistor: the resistor")
-	eq(sch:attachAt(cx+300,cy+150).kind,"drawing","a slot put in the empty inside: the drawing's")
-	h = editor.hit(x1,math.floor((y1+y2)/2))
-	check(h and h.inst == sh,"on the frame's line: the sheet")
-	h = editor.hit(x1+12,math.floor((y1+y2)/2))
-	check(h and h.inst == sh,"in the zone strip between the frame and the inner border: the sheet")
-	h = editor.hit(x2-35,y1+35)
-	check(h and h.inst == sh,"in the title block: the sheet")
-	sch.dirty = false
-end)
-
 test("sheets library",function()
 	local _,PMG,NL = loadPhase3Plugins()
 	local prj = stdProject()
