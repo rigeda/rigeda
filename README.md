@@ -365,6 +365,7 @@ Edit > Preferences:
 | Esc | stop the operation, leave the tool, clear the selection |
 | Ctrl+Z, Ctrl+Y | undo, redo |
 | ], [, F | zoom in, out, to fit |
+| Ctrl+mouse wheel | zoom in, out around the mouse |
 | arrow keys, Shift+arrows | pan by an eighth of the view, by half |
 | middle button drag | pan |
 | Ctrl+S, Ctrl+P, Ctrl+M, Ctrl+T | save, print, project manager, Lua terminal |

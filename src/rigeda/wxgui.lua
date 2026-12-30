@@ -131,7 +131,9 @@ end
 ------------------------------------------------------------------------------------------------------------------------
 -- Zoom and view
 
-local function zoomBy(f)
+-- Zoom by f (above 1: in) around the middle of the view, or around the canvas point sx,sy (pixels, as the mouse
+-- events give them): the drawing's point there stays under it
+local function zoomBy(f,sx,sy)
 	local vp = cnvobj.viewPort
 	local xm,xmax,ym,ymax = cnvobj:viewportPara(vp)
 	local w,h = xmax-xm+1,ymax-ym+1
@@ -139,10 +141,18 @@ local function zoomBy(f)
 	if nw < 20 then
 		return
 	end
-	local cx,cy = xm+w/2,ym+h/2
-	vp.xmin = math.floor(cx-nw/2)
-	vp.xmax = math.floor(cx+nw/2)-1
-	vp.ymin = math.floor(cy-nh/2)
+	if sx then
+		local px,py = xm+sx*w/cnvobj.width,ym+(cnvobj.height-1-sy)*w/cnvobj.width	-- the point under sx,sy
+		local nzoom = nw/cnvobj.width
+		vp.xmin = math.floor(px-sx*nzoom)
+		vp.xmax = vp.xmin+math.floor(nw)-1
+		vp.ymin = math.floor(py-(cnvobj.height-1-sy)*nzoom)
+	else
+		local cx,cy = xm+w/2,ym+h/2
+		vp.xmin = math.floor(cx-nw/2)
+		vp.xmax = math.floor(cx+nw/2)-1
+		vp.ymin = math.floor(cy-nh/2)
+	end
 	cnvobj:refresh()
 end
 
@@ -1953,6 +1963,18 @@ function build()
 	R.addCanvasHook("MOUSECLICKPRE",function()
 		cnvobj.cnv:SetFocus()
 	end,"rigeda focus")
+
+	-- Ctrl+wheel zooms around the mouse (1.25 times a notch); the wheel alone does what it did
+	cnvobj.cnv:Connect(wx.wxEVT_MOUSEWHEEL,function(event)
+		if not event:ControlDown() then
+			event:Skip()
+			return
+		end
+		local notches = event:GetWheelRotation()/math.max(event:GetWheelDelta(),1)
+		if notches ~= 0 then
+			zoomBy(1.25^notches,event:GetX(),event:GetY())
+		end
+	end)
 
 	-- Keys on the canvas
 	local KEYS = {
