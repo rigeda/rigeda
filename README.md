@@ -937,6 +937,8 @@ clip = sch:copy{instances = {r}}; sch:paste(clip, 300, 100)
 r:addText("TC=$(TC1)")                         -- show another property
 rigeda.plugins.get("projectmanager").annotate(sch)   -- numbering tool: references for R?, ...
 for _, p in ipairs(r:pins()) do print(p.number, p.name, p.type) end
+rigeda.canvas:setStyle(r:shapes()[1], {color = {255, 0, 0}})   -- show its body red: display only, not saved
+rigeda.canvas:refresh()                        -- (setStyle(obj, nil) takes it off; a color you set stays first)
 sch:save()
 rigeda.Instance.hello = function(inst) return "I am "..inst.ref end   -- plugins extend the classes directly
 ```

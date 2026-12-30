@@ -1058,11 +1058,25 @@ test("net styles",function()
 	local nw = c.drawn.conn[#c.drawn.conn]
 	ts = styleOf(nw.segments[1])
 	check(ts and ts.color[3] == 3,"* styles a new wire without a name")
+	-- a style set on a shape (a plugin, the Lua terminal: rigeda.canvas:setStyle) stays when the nets are restyled
+	local body = r1:shapes()[1]
+	local mine = {color = {9,8,7}}
+	c:setStyle(body,mine)
+	assert(sch:wire{800,900,900,900})
+	sch:applyNetStyles()
+	check(styleOf(body) == mine,"a shape's style stays after an edit")
+	check(styleOf(c.drawn.conn[#c.drawn.conn].segments[1]),"the new wire is styled")
 	prj.netStyles = {}
 	local appRules = rigeda.config.netStyles
 	rigeda.config.netStyles = {}
 	sch:applyNetStyles()
-	check(c.styles == nil or next(c.styles) == nil,"no rules: no styles")
+	local left = 0
+	for item in pairs(c.styles or {}) do
+		if item ~= body then left = left + 1 end
+	end
+	eq(left,0,"no rules: no wire styles")
+	check(styleOf(body) == mine,"and the shape keeps its own")
+	c:setStyle(body,nil)
 	rigeda.config.netStyles = appRules
 end)
 

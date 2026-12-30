@@ -3008,10 +3008,15 @@ local function styleFor(rules,names,bus,cache)
 end
 
 -- Give the wires of the schematic the looks of the net style rules (nets, buses: from Schematic:nets() when not
--- given). The canvas is refreshed by the caller
+-- given). Only the styles it gave before are taken off first: styles set on shapes and texts by plugins or the Lua
+-- terminal (rigeda.canvas:setStyle) stay. The canvas is refreshed by the caller
 function Schematic:applyNetStyles(nets,buses)
 	local cnvobj = self.cnvobj
-	cnvobj:clearStyles()
+	for s in pairs(self.netStyled or {}) do
+		cnvobj:setStyle(s,nil)
+	end
+	self.netStyled = setmetatable({},{__mode = "k"})	-- the segments styled here (a segment gone is forgotten)
+	local styled = self.netStyled
 	local rules = netStyleRules(self.library)
 	if #rules == 0 then
 		return
@@ -3025,6 +3030,7 @@ function Schematic:applyNetStyles(nets,buses)
 		if a then
 			for _,s in ipairs(item.segments or {}) do
 				cnvobj:setStyle(s,a)
+				styled[s] = true
 			end
 		end
 	end
