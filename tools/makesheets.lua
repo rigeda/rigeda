@@ -23,7 +23,9 @@ local SHEETS = {
 local function sheet(s)
 	local W,H = s.w,s.h
 	local o,i = MARGIN,MARGIN + STRIP	-- frame and inner border distances from the edge
-	local spec = {rects = {{o,-o,W-o,-(H-o)},{i,-i,W-i,-(H-i)}},lines = {},texts = {},labels = {}}
+	-- the frame, and the inner border: its inside is the drawing's (a click there selects what is drawn, not the
+	-- sheet; the zone strip between them and the title block select the sheet)
+	local spec = {rects = {{o,-o,W-o,-(H-o)}},drawingAreas = {{i,-i,W-i,-(H-i)}},lines = {},texts = {},labels = {}}
 	-- Zones: numbers along the top and bottom, letters along the sides
 	local cw,rh = (W-2*i)/s.cols,(H-2*i)/s.rows
 	for c = 1,s.cols do

@@ -11,6 +11,8 @@
 --   pins = {{name=, x1,y1,x2,y2}, ...},      a line from x1,y1 to x2,y2 with the port named name at x2,y2 (the line
 --                                             is the pin graphic; the name is not shown: port.nameHidden)
 --   blocking = {{x1,y1,x2,y2}, ...},         blocking rectangles (the routers keep wires out; they may end on an edge)
+--   drawingAreas = {{x1,y1,x2,y2}, ...},     rectangles whose inside is the drawing's, not the part's (a sheet's
+--                                             inner border: data.drawingArea; a click there does not select the part)
 --   texts = {{x,y,format}, ...},             property texts (data.format)
 --   labels = {{x,y,text}, ...},              fixed texts
 --   slots = {{x,y,n[,pin]}, ...},            annotation slots: of the part, or of the pin named pin (doc/Plan.md 23)
@@ -39,6 +41,9 @@ function M.canvas(spec)
 		end
 	end
 	boxes(spec.rects,"RECT")
+	for _,r in ipairs(spec.drawingAreas or {}) do
+		add(c:drawObj("RECT",{{x = r[1],y = r[2]},{x = r[3],y = r[4]}},{drawingArea = true}))
+	end
 	boxes(spec.filledRects,"FILLEDRECT")
 	boxes(spec.ellipses,"ELLIPSE")
 	boxes(spec.filledEllipses,"FILLEDELLIPSE")

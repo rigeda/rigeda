@@ -242,8 +242,9 @@ local function validate()
 end
 
 -- What a first click at x,y selects: the top of the group tree of the shape there (texts first, blocking rectangles
--- last): an instance, a group, a label, a shape; else an instance (inside its body), else a wire segment. The item
--- has leaf = the shape clicked (further clicks walk down the group tree to it). nil if nothing
+-- last): an instance, a group, a label, a shape; else a wire segment; else an instance inside its body
+-- (Schematic:instanceAt: the smallest; not inside a drawing area, such as a sheet's inner border).
+-- The item has leaf = the shape clicked (further clicks walk down the group tree to it). nil if nothing
 function hit(x,y)
 	local s,c = sch(),cnv()
 	if not s then return end
@@ -261,26 +262,13 @@ function hit(x,y)
 			return it
 		end
 	end
-	local insts = s:instances()
-	local margin = math.floor(math.min(c.grid.grid_x,c.grid.grid_y)/2)
-	for i = #insts,1,-1 do
-		local inst = insts[i]
-		local x1,y1,x2,y2
-		for _,o in ipairs(inst:shapes()) do
-			if o.shape ~= "TEXT" then
-				for k = 1,#o.x do
-					x1,x2 = math.min(x1 or o.x[k],o.x[k]),math.max(x2 or o.x[k],o.x[k])
-					y1,y2 = math.min(y1 or o.y[k],o.y[k]),math.max(y2 or o.y[k],o.y[k])
-				end
-			end
-		end
-		if x1 and x >= x1-margin and x <= x2+margin and y >= y1-margin and y <= y2+margin then
-			return {kind = "instance",inst = inst}
-		end
-	end
 	local conns,info = c:getConnFromXY(x,y)
 	if conns and #conns > 0 and #info[1].seg > 0 then
 		return {kind = "wire",conn = conns[1],seg = info[1].seg[1]}
+	end
+	local inst = s:instanceAt(x,y,math.floor(math.min(c.grid.grid_x,c.grid.grid_y)/2))
+	if inst then
+		return {kind = "instance",inst = inst}
 	end
 end
 

@@ -1344,24 +1344,66 @@ function Schematic:attachAt(x,y)
 	if conns and #conns > 0 and info and info[1] and #info[1].seg > 0 then
 		return {kind = "net"}
 	end
-	for i = #self.insts,1,-1 do
-		local inst = self.insts[i]
-		if inst:alive() then
-			local x1,y1,x2,y2
-			for _,o in ipairs(inst:shapes()) do
-				if o.shape ~= "TEXT" then
-					for k = 1,#o.x do
-						x1,x2 = math.min(x1 or o.x[k],o.x[k]),math.max(x2 or o.x[k],o.x[k])
-						y1,y2 = math.min(y1 or o.y[k],o.y[k]),math.max(y2 or o.y[k],o.y[k])
+	local inst = self:instanceAt(x,y)
+	if inst then return {kind = "instance",id = inst.id} end
+	return {kind = "drawing"}
+end
+
+-- The part whose body is at x,y: the box of its shapes (not its texts), margin wider, holds the point, and the point
+-- is not inside one of its drawing areas (a rectangle with data.drawingArea: a sheet's inner border, whose inside is
+-- the drawing's) unless it is inside another of its rectangles there (a title block). The smallest such box (a part
+-- drawn inside another's). nil if none
+function Schematic:instanceAt(x,y,margin)
+	margin = margin or 0
+	local function box(o)
+		local a1,b1,a2,b2
+		for k = 1,#o.x do
+			a1,a2 = math.min(a1 or o.x[k],o.x[k]),math.max(a2 or o.x[k],o.x[k])
+			b1,b2 = math.min(b1 or o.y[k],o.y[k]),math.max(b2 or o.y[k],o.y[k])
+		end
+		return a1,b1,a2,b2
+	end
+	local function inside(b,px,py) return px >= b[1] and px <= b[3] and py >= b[2] and py <= b[4] end
+	local best,bestArea
+	for _,inst in ipairs(self:instances()) do
+		local x1,y1,x2,y2
+		local areas,rects = {},{}
+		for _,o in ipairs(inst:shapes()) do
+			if o.shape ~= "TEXT" then
+				local a1,b1,a2,b2 = box(o)
+				x1,x2 = math.min(x1 or a1,a1),math.max(x2 or a2,a2)
+				y1,y2 = math.min(y1 or b1,b1),math.max(y2 or b2,b2)
+				if o.shape:find("RECT") and o.shape ~= "BLOCKINGRECT" then
+					local list = type(o.data) == "table" and o.data.drawingArea and areas or rects
+					list[#list + 1] = {a1,b1,a2,b2}
+				end
+			end
+		end
+		if x1 and x >= x1-margin and x <= x2+margin and y >= y1-margin and y <= y2+margin then
+			local body = true
+			for _,a in ipairs(areas) do
+				if inside(a,x,y) then body = false break end
+			end
+			if not body then
+				-- inside a drawing area: the part's only in a rectangle of it there that holds no drawing area
+				for _,r in ipairs(rects) do
+					if inside(r,x,y) then
+						local holds = false
+						for _,a in ipairs(areas) do
+							if inside(r,a[1],a[2]) and inside(r,a[3],a[4]) then holds = true break end
+						end
+						if not holds then body = true break end
 					end
 				end
 			end
-			if x1 and x >= x1 and x <= x2 and y >= y1 and y <= y2 then
-				return {kind = "instance",id = inst.id}
+			if body then
+				local area = (x2-x1+1)*(y2-y1+1)
+				-- (the later one of equal size: the one drawn on top)
+				if not best or area <= bestArea then best,bestArea = inst,area end
 			end
 		end
 	end
-	return {kind = "drawing"}
+	return best
 end
 
 -- The next free number among the document's slots attached as attach (the same kind, pin, part)
