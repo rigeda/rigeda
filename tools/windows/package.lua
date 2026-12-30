@@ -124,9 +124,13 @@ assert(shipped:find('return dofile(DIR.."/config.lua")',1,true),"userconfig.lua 
 assert(files.writeFile(APP.."/userconfig.lua",shipped))
 for _,f in ipairs(SWITCHCAP) do copy(REPOS.."/switchcap/"..f,APP.."/switchcap/"..f) end
 
--- config.lua: the shipped one (tools/shipconfig.lua), with switchcap and the ngspice that come in the package
-assert(files.writeFile(APP.."/config.lua",dofile("tools/shipconfig.lua")(assert(files.readFile("config.lua")),
-	{ngspice = "ngspice"})))
+-- config.lua: the shipped one (tools/shipconfig.lua), with switchcap and the ngspice that come in the package. From
+-- config.lua as committed: rigeda run from the source writes its settings to the working copy
+h = assert(io.popen('git -c safe.directory=* show HEAD:config.lua',"r"))
+local committedConfig = h:read("a")
+h:close()
+assert(committedConfig:find("plugins",1,true),"config.lua of HEAD was not read")
+assert(files.writeFile(APP.."/config.lua",dofile("tools/shipconfig.lua")(committedConfig,{ngspice = "ngspice"})))
 -- ngspice with xcopy: some of its examples have names Lua's file functions cannot read
 assert(files.isFile(NGSPICE.."/bin/ngspice_con.exe"),"no ngspice_con.exe in "..NGSPICE.."/bin")
 run('xcopy "'..NGSPICE:gsub("/","\\")..'" "'..(APP.."/ngspice"):gsub("/","\\")..'\\" /E /I /Q /Y >nul')
