@@ -241,34 +241,22 @@ local function validate()
 	changed()
 end
 
--- What a first click at x,y selects: the top of the group tree of the shape there (texts first, blocking rectangles
--- last): an instance, a group, a label, a shape; else a wire segment; else an instance inside its body
--- (Schematic:instanceAt: the smallest; not inside a drawing area, such as a sheet's inner border).
--- The item has leaf = the shape clicked (further clicks walk down the group tree to it). nil if nothing
+-- What a first click at x,y selects: what is there (Schematic:shapeAt: the closest shape or wire on whose line the
+-- point is, or inside which when it is closed), as the top of its group tree: an instance, a group, a label, a
+-- shape; or a wire segment. The item has leaf = the shape clicked (further clicks walk down the group tree to it).
+-- nil if nothing
 function hit(x,y)
 	local s,c = sch(),cnv()
 	if not s then return end
-	local best,rank
-	for _,o in ipairs(c:getObjFromXY(x,y) or {}) do
-		local r = o.shape == "TEXT" and 1 or o.shape == "BLOCKINGRECT" and 3 or 2
-		if not best or r < rank then
-			best,rank = o,r
-		end
+	local h = s:shapeAt(x,y)
+	if not h then return end
+	if h.conn then
+		return {kind = "wire",conn = h.conn,seg = h.seg}
 	end
-	if best then
-		local it = itemOf(c:getGroupPath(best)[1])
-		if it then
-			it.leaf = best
-			return it
-		end
-	end
-	local conns,info = c:getConnFromXY(x,y)
-	if conns and #conns > 0 and #info[1].seg > 0 then
-		return {kind = "wire",conn = conns[1],seg = info[1].seg[1]}
-	end
-	local inst = s:instanceAt(x,y,math.floor(math.min(c.grid.grid_x,c.grid.grid_y)/2))
-	if inst then
-		return {kind = "instance",inst = inst}
+	local it = itemOf(c:getGroupPath(h.obj)[1])
+	if it then
+		it.leaf = h.obj
+		return it
 	end
 end
 
@@ -908,7 +896,7 @@ local function followMouse()
 		-- a slot: attached to what it is put on (or to what it was started with), the next free number there
 		if obj and c:checkObj(obj) and spec and spec.slot then
 			local SCH = require("rigeda.schematic")
-			local a = spec.slot.attach or s:attachAt(obj.x[1],obj.y[1])
+			local a = spec.slot.attach or s:attachAt(obj.x[1],obj.y[1],obj)
 			obj.data.slot.attach = a
 			obj.data.slot.n = s:nextSlotNumber(a,obj)
 			obj.data.text = SCH.slotMarker(obj.data.slot,s)

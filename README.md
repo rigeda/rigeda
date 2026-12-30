@@ -668,8 +668,8 @@ So everything the core and the plugins learn about R comes from the files of `li
   an `.include` with a SPICE part. Made by `tools/makebasic.lua`.
 * **libs/sheets**: drawing sheets with zones and a title block, SheetA (ANSI A, 11 x 8.5 in) and SheetB (ANSI B,
   17 x 11 in). Its code fills in the names and dates, puts the ruler origin on the paper's corner and sets the paper
-  for printing. Inside the inner border is the drawing's: a click there selects the wire or part under it, and the
-  zone strip around it or the title block selects the sheet. Made by `tools/makesheets.lua`.
+  for printing. Inside the inner border is the drawing's: a click there selects the wire or part under it; a click
+  in the zone strip around it or in the title block selects the sheet. Made by `tools/makesheets.lua`.
 * **plugins/ngspice/library**: the library **ngspice**, with the ngspice plugin: ngspice parts the basic library does
   not have, such as SWCLK (a switch closed by its own clock), and a part for each SPICE analysis and directive (TRAN,
   AC, DC, OP, NOISE, IC, PARAM, INCLUDE ...) that writes its line from its properties. See the
