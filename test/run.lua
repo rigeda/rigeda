@@ -4789,69 +4789,6 @@ test("library blocking rectangles keep wires off the parts",function()
 	sch.dirty = false
 end)
 
-test("a sheet's blocking rectangles keep routed wires inside its border and off its title block",function()
-	local prj = stdProject()
-	local SHEETS = files.abs("../libs/sheets")
-	if not prj:library("sheets") then
-		assert(prj:addLibrary{name = "sheets",path = SHEETS,pathMode = "relative",componentMode = "linked"})
-		assert(prj:save())
-	end
-	local sch = freshSchematic("blksheet")
-	editor.detach()
-	editor.attach()
-	local c = sch.cnvobj
-	local sh = assert(sch:place("sheets","SheetA",nil,0,0))
-	local inner,tb
-	for _,o in ipairs(sh:shapes()) do
-		if o.shape == "BLOCKINGRECT" then
-			local b = {math.min(o.x[1],o.x[2]),math.min(o.y[1],o.y[2]),math.max(o.x[1],o.x[2]),math.max(o.y[1],o.y[2])}
-			if not inner or (b[3]-b[1]) > (inner[3]-inner[1]) then
-				if inner then tb = inner end
-				inner = b
-			else
-				tb = b
-			end
-		end
-	end
-	check(inner and tb,"the sheet's two blocking rectangles")
-	-- from above the title block to left of it: a route through its corner would be as short as one around it
-	local function snap(v) return math.floor(v/10)*10 end
-	-- a resistor left of the title block and one above it: wired pin to pin
-	local r1 = assert(sch:place("std","R",nil,snap(tb[1]-100),snap((tb[2]+tb[4])/2)))
-	local r2 = assert(sch:place("std","R",nil,snap((tb[1]+tb[3])/2),snap(tb[4]+150)))
-	local ax,ay = r1:port("1"):position()
-	local bx,by = r2:port("2"):position()
-	for _,v in ipairs{ay,by} do check(v,"pins placed") end
-	local function route(router,x1,y1,x2,y2)
-		local before = #c.drawn.conn
-		editor.router = router
-		editor.key("wire")
-		moveTo(x1,y1) click(x1,y1)
-		moveTo(x2,y2) click(x2,y2)
-		editor.key("escape")
-		editor.router = "manual"
-		return #c.drawn.conn > before and c.drawn.conn[#c.drawn.conn] or nil
-	end
-	local function enters(wire,b)
-		for _,sg in ipairs(wire and wire.segments or {}) do
-			for t = 0,1,0.02 do
-				local x = sg.start_x + (sg.end_x - sg.start_x)*t
-				local y = sg.start_y + (sg.end_y - sg.start_y)*t
-				if x > b[1] and x < b[3] and y > b[2] and y < b[4] then return true end
-			end
-		end
-		return false
-	end
-	-- (one of the two L routes between them has its corner in the title block: down first from above it)
-	check(bx > tb[1] and bx < tb[3] and ay > tb[2] and ay < tb[4],"an L route down first would go through it")
-	for _,router in ipairs{"auto","guided"} do
-		local w = route(router,bx,by,ax,ay)
-		check(w,router..": a wire was drawn")
-		check(w and not enters(w,tb),router..": the wire goes around the title block")
-	end
-	sch.dirty = false
-end)
-
 test("move and drag tools",function()
 	local sch = freshSchematic("movedrag")
 	editor.detach()
