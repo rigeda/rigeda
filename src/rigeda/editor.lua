@@ -16,8 +16,9 @@
 --                                   opts.data: the data of each object drawn (a table copied for each, or a function
 --                                   giving it); opts.onDrawn(obj): called for each when it is drawn (in its undo step)
 --   editor.startText(text)          the next click puts a text (in a drawing, a text with $(...) is a property text)
---   editor.startSlot([pin])         drawings: the next click puts an annotation slot of the part, or of the pin named
---                                   pin (the next free number: rigeda.annotators fills them)
+--   editor.startSlot([attach])      the next click puts an annotation slot, attached to what it is put on (a pin, the
+--                                   net of a wire, a part, else the drawing) or to attach (doc/Plan.md 23; a string:
+--                                   the pin named so); the next free number there (rigeda.annotators fills them)
 --   editor.startPin(name)           pin mode (drawings only): each click puts a port named name with the pin graphic
 --                                   of the settings (config.pin: a pin line, a square, ... or none: on the shape
 --                                   clicked); a name ending in a number counts up. R turns the pin line
@@ -35,6 +36,9 @@
 --   editor.busy()                   true while an operation or a mode other than select is on
 --   editor.showContextMenu          set by the GUI: function(inst, items) to show the right click menu of an instance
 --
+-- Texts that keep a point of their own (net labels, net slots, a probe: data.anchor) move alone and the point stays:
+-- a leader line joins them (Schematic:leaders). Moved with a wire or a port the point is on, the point goes with it.
+--
 -- Mouse in select mode: a click selects what is under the mouse: the whole of its group (an instance is a group);
 -- clicking again on the selection selects the next part down the group tree toward the shape clicked (a sub group,
 -- then the shape), and a click on the deepest part comes back to the whole. Ctrl adds or removes. Pressing on the
@@ -51,6 +55,7 @@ local tostring = tostring
 local tonumber = tonumber
 local require = require
 local pcall = pcall
+local next = next
 local tu = require("tableUtils")
 
 local M = {}
@@ -608,107 +613,153 @@ local function onSegment(seg,x,y)
 	end
 end
 
--- The labels (and schematic ports) whose anchor sits on a port of the moving objects or on a moving segment: they
--- follow the drag. So do the objects with an anchor of their own (data.anchor = {x=, y=}: a plugin's object kept on a
--- wire, such as a probe): the anchor follows and the object moves as much. {obj=, x=, y=, port=} or
--- {obj=, x=, y=, seg=, conn=, t=}, with anchor = true for those
+-- What carries the point x,y in a move: a port of the moving objects there ({port =}), or a moving segment through
+-- it ({seg =, conn =, t = <where on it>}); nil if nothing
+local function carrier(objs,segs,x,y)
+	for _,o in ipairs(objs) do
+		for _,p in ipairs(o.port or {}) do
+			if p.x == x and p.y == y then
+				return {port = p}
+			end
+		end
+	end
+	for _,sg in ipairs(segs) do
+		local seg = sg.conn.segments[sg.seg]
+		local t = seg and onSegment(seg,x,y)
+		if t then
+			return {seg = seg,conn = sg.conn,t = t}
+		end
+	end
+end
+
+-- The objects that keep a point of their own (labels, net slots, objects with data.anchor such as a probe), whose
+-- point sits on a port of the moving objects or on a moving segment: they follow the move, their point goes with it.
+-- So do the schematic's slots attached to a moving part (its first shape: ref, at rx, ry). {obj=, x=, y=, port=} or
+-- {obj=, x=, y=, seg=, conn=, t=} or {obj=, ref=, rx=, ry=}
 local function followers(objs,segs)
 	local s = sch()
+	local SCH = require("rigeda.schematic")
 	local moving = {}
 	for _,o in ipairs(objs) do
 		moving[o] = true
 	end
 	local out = {}
-	local list = s:labels()
 	for _,o in ipairs(s.cnvobj.drawn.obj) do
-		local a = type(o.data) == "table" and type(o.data.anchor) == "table" and o.data.anchor
-		if a and tonumber(a.x) and tonumber(a.y) then
-			list[#list + 1] = {obj = o,x = a.x,y = a.y,anchor = true}
+		if not moving[o] and SCH.isAnchored(o) then
+			local x,y = SCH.anchorOf(o)
+			local f = carrier(objs,segs,x,y)
+			if f then
+				f.obj,f.x,f.y = o,x,y
+				out[#out + 1] = f
+			end
 		end
 	end
-	for _,l in ipairs(list) do
-		if not moving[l.obj] then
-			local f
-			for _,o in ipairs(objs) do
-				for _,p in ipairs(o.port or {}) do
-					if p.x == l.x and p.y == l.y then
-						f = {port = p}
-					end
+	-- the parts moving whole (their first shape moves), and the slots attached to them
+	local refs = {}
+	for _,o in ipairs(objs) do
+		local inst = s:instanceOfObject(o)
+		if inst and not refs[inst.id] then
+			for _,sh in ipairs(inst:shapes()) do
+				if sh.shape ~= "TEXT" then
+					if moving[sh] then refs[inst.id] = sh end
+					break
 				end
 			end
-			if not f then
-				for _,sg in ipairs(segs) do
-					local seg = sg.conn.segments[sg.seg]
-					local t = seg and onSegment(seg,l.x,l.y)
-					if t then
-						f = {seg = seg,conn = sg.conn,t = t}
-						break
-					end
-				end
-			end
-			if f then
-				f.obj,f.x,f.y,f.anchor = l.obj,l.x,l.y,l.anchor
-				out[#out + 1] = f
+		end
+	end
+	if next(refs) then
+		for _,e in ipairs(s:slots()) do
+			local id = e.attach.id or e.attach.inst
+			local ref = id and refs[id]
+			if ref and not moving[e.obj] and e.attach.kind ~= "net" then
+				out[#out + 1] = {obj = e.obj,ref = ref,rx = ref.x[1],ry = ref.y[1]}
 			end
 		end
 	end
 	return out
 end
 
--- Set the anchor of an object (data.anchor), as one undo step with the move (it runs in the operation's group)
-local function setAnchor(obj,x,y)
-	local s = sch()
-	local id = obj.id
-	local old = {x = obj.data.anchor.x,y = obj.data.anchor.y}
-	local function set(p)
-		local o = s.cnvobj:getObjFromID(id)
-		if o and type(o.data) == "table" then
-			o.data.anchor = {x = p.x,y = p.y}
+-- The moving objects that keep a point of their own: the point stays where it is (a text moved away from the wire it
+-- names), unless a port or a segment that moves carries it: then it goes as far as the object (carried = true).
+-- {obj=, x=, y=, ox=, oy= <the object's first point before>, carried=}. pinAnchors fixes their points while they
+-- move, keepAnchors sets them after the move (both in the operation's undo group)
+local function movingAnchors(objs,segs)
+	local SCH = require("rigeda.schematic")
+	local out = {}
+	for _,o in ipairs(objs) do
+		if SCH.isAnchored(o) then
+			local x,y = SCH.anchorOf(o)
+			out[#out + 1] = {obj = o,x = x,y = y,ox = o.x[1],oy = o.y[1],carried = carrier(objs,segs,x,y) ~= nil}
 		end
 	end
-	set({x = x,y = y})
-	local back
-	back = function()
-		set(old)
-		return function()
-			set({x = x,y = y})
-			return back
-		end
-	end
-	s.undo:func(back)
+	return out
 end
 
--- Move the followers to where their port or segment went
-local function moveFollowers(list)
-	local c = cnv()
+local function pinAnchors(list)
+	local s = sch()
 	for _,f in ipairs(list) do
-		local nx,ny
-		if f.port and c:checkPort(f.port) then
-			nx,ny = f.port.x,f.port.y
-		elseif f.seg then
-			local seg = f.seg
-			if not tu.inArray(f.conn.segments,seg) then
-				-- The segment was replaced: the nearest end of a segment of the same connector
-				seg = nil
-				local best
-				for _,sg in ipairs(c:checkConn(f.conn) and f.conn.segments or {}) do
-					for _,p in ipairs{{sg.start_x,sg.start_y},{sg.end_x,sg.end_y}} do
-						local d = math.abs(p[1]-f.x)+math.abs(p[2]-f.y)
-						if not best or d < best then
-							best,nx,ny = d,p[1],p[2]
-						end
+		s:setAnchor(f.obj,f.x,f.y,true)
+	end
+end
+
+-- Where a follower's port or segment went: x,y, or nil
+local function carriedTo(c,f)
+	local nx,ny
+	if f.port and c:checkPort(f.port) then
+		nx,ny = f.port.x,f.port.y
+	elseif f.seg then
+		local seg = f.seg
+		if not tu.inArray(f.conn.segments,seg) then
+			-- The segment was replaced: the nearest end of a segment of the same connector
+			seg = nil
+			local best
+			for _,sg in ipairs(c:checkConn(f.conn) and f.conn.segments or {}) do
+				for _,p in ipairs{{sg.start_x,sg.start_y},{sg.end_x,sg.end_y}} do
+					local d = math.abs(p[1]-f.x)+math.abs(p[2]-f.y)
+					if not best or d < best then
+						best,nx,ny = d,p[1],p[2]
 					end
 				end
 			end
-			if seg then
-				nx = math.floor(seg.start_x+f.t*(seg.end_x-seg.start_x)+0.5)
-				ny = math.floor(seg.start_y+f.t*(seg.end_y-seg.start_y)+0.5)
+		end
+		if seg then
+			nx = math.floor(seg.start_x+f.t*(seg.end_x-seg.start_x)+0.5)
+			ny = math.floor(seg.start_y+f.t*(seg.end_y-seg.start_y)+0.5)
+		end
+	end
+	return nx,ny
+end
+
+local function keepAnchors(list)
+	local s,c = sch(),cnv()
+	for _,f in ipairs(list) do
+		if c:checkObj(f.obj) then
+			if f.carried then
+				s:setAnchor(f.obj,f.x + f.obj.x[1] - f.ox,f.y + f.obj.y[1] - f.oy)
+			else
+				s:setAnchor(f.obj,f.x,f.y)
 			end
 		end
-		if nx and (nx ~= f.x or ny ~= f.y) and c:checkObj(f.obj) then
-			c:move({f.obj},nx-f.x,ny-f.y,true)
-			if f.anchor then
-				setAnchor(f.obj,nx,ny)
+	end
+end
+
+-- Move the followers to where their port or segment went (the slots of a part: as far as it went)
+local function moveFollowers(list)
+	local c = cnv()
+	local s = sch()
+	for _,f in ipairs(list) do
+		if f.ref then
+			if c:checkObj(f.obj) and c:checkObj(f.ref) then
+				local dx,dy = f.ref.x[1]-f.rx,f.ref.y[1]-f.ry
+				if dx ~= 0 or dy ~= 0 then c:move({f.obj},dx,dy,true) end
+			end
+		else
+			local nx,ny = carriedTo(c,f)
+			if nx and (nx ~= f.x or ny ~= f.y) and c:checkObj(f.obj) then
+				c:move({f.obj},nx-f.x,ny-f.y,true)
+				if type(f.obj.data.anchor) == "table" then
+					s:setAnchor(f.obj,nx,ny)
+				end
 			end
 		end
 	end
@@ -723,14 +774,19 @@ local function startDrag(from)
 	for _,o in ipairs(objs) do items[#items + 1] = o end
 	for _,sg in ipairs(segs) do items[#items + 1] = sg end
 	local follow = onlyTexts and {} or followers(objs,segs)
+	local anchors = movingAnchors(objs,segs)
 	track(function()
+		pinAnchors(anchors)
 		if onlyTexts then
 			return c:move(objs,nil,nil,true)
 		elseif #objs == 0 then
 			return c:dragSegment(segs)
 		end
 		return dragItems(c,items)
-	end,{endOnRelease = true,items = items,beforeEnd = #follow > 0 and function() moveFollowers(follow) end or nil})
+	end,{endOnRelease = true,items = items,beforeEnd = function()
+		moveFollowers(follow)
+		keepAnchors(anchors)
+	end})
 	-- lua-gl moves from where the mouse is now: count the movement from where the button went down
 	local lop = op and luaglOp()
 	if lop and lop.coor1 and lop.ref and lop.motion then
@@ -752,8 +808,19 @@ local function startMoveOp(kind)
 	local items = {}
 	for _,o in ipairs(objs) do items[#items + 1] = o end
 	for _,sg in ipairs(segs) do items[#items + 1] = sg end
-	local follow = (kind == "drag" and not onlyTexts) and followers(objs,segs) or {}
+	local follow = {}
+	if not onlyTexts then
+		follow = followers(objs,segs)
+		if kind == "move" then
+			-- the wires stay: only the slots attached to the moving parts follow
+			local keep = {}
+			for _,f in ipairs(follow) do if f.ref then keep[#keep + 1] = f end end
+			follow = keep
+		end
+	end
+	local anchors = movingAnchors(objs,segs)
 	track(function()
+		pinAnchors(anchors)
 		if onlyTexts then
 			return c:move(objs,nil,nil,true)
 		elseif kind == "move" then
@@ -762,7 +829,10 @@ local function startMoveOp(kind)
 			return c:dragSegment(segs)
 		end
 		return dragItems(c,items)
-	end,{items = items,beforeEnd = #follow > 0 and function() moveFollowers(follow) end or nil})
+	end,{items = items,beforeEnd = function()
+		moveFollowers(follow)
+		keepAnchors(anchors)
+	end})
 	return op ~= nil
 end
 
@@ -787,7 +857,15 @@ local function turnSelection(para)
 	local cx,cy = c:snap(math.floor((x1+x2)/2),math.floor((y1+y2)/2))
 	local items = {}
 	for _,o in ipairs(objs) do items[#items + 1] = o end
-	track(function() return dragItems(c,items) end,{items = items})
+	local follow = followers(objs,{})
+	local anchors = movingAnchors(objs,{})
+	track(function()
+		pinAnchors(anchors)
+		return dragItems(c,items)
+	end,{items = items,beforeEnd = function()
+		moveFollowers(follow)
+		keepAnchors(anchors)
+	end})
 	if not op then return false end
 	local lop = luaglOp()
 	turnOp(para,cx,cy)
@@ -806,8 +884,8 @@ local function makeText(s,x,y)
 	local text = labelSpec.name
 	local d = {text = text}
 	if labelSpec.slot then
-		-- an annotation slot: empty on a part, its marker here
-		d = {text = text,format = "",slot = {n = labelSpec.slot.n,pin = labelSpec.slot.pin}}
+		-- an annotation slot: its marker (what it is attached to is set where it is put down)
+		d = {text = text,format = "",slot = {n = labelSpec.slot.n,attach = labelSpec.slot.attach}}
 	elseif s.kind == "drawing" and text:find("%$%(") then
 		d.format = text
 	end
@@ -823,6 +901,7 @@ local function followMouse()
 	if not s then return end
 	local c = s.cnvobj
 	local putsLabel = mode == "label"
+	local spec = labelSpec
 	local obj
 	track(function()
 		local x,y = mouseXY()
@@ -837,7 +916,17 @@ local function followMouse()
 		end
 		obj = o
 		return c:move({o},nil,nil,true)
-	end,{onEnd = function()
+	end,{beforeEnd = function()
+		-- a slot: attached to what it is put on (or to what it was started with), the next free number there
+		if obj and c:checkObj(obj) and spec and spec.slot then
+			local SCH = require("rigeda.schematic")
+			local a = spec.slot.attach or s:attachAt(obj.x[1],obj.y[1])
+			obj.data.slot.attach = a
+			obj.data.slot.n = s:nextSlotNumber(a,obj)
+			obj.data.text = SCH.slotMarker(obj.data.slot,s)
+			s:updateSlots()
+		end
+	end,onEnd = function()
 		setMode("select")
 		if obj and c:checkObj(obj) then
 			select({{kind = putsLabel and "label" or "object",obj = obj}})
@@ -894,21 +983,18 @@ function startText(text)
 	return true
 end
 
--- An annotation slot (drawings): of the part (pin nil) or of a pin; its number the next free one
-function startSlot(pin)
+-- An annotation slot (any document): attached to what the click puts it on (a pin, a wire's net, a part, else the
+-- drawing: Schematic:attachAt), or to attach (an attach table, or a pin name); its number the next free one there
+function startSlot(attach)
 	local s = sch()
-	if not s or s.kind ~= "drawing" then
-		return nil,"Annotation slots are put in a symbol (open its drawing)"
+	if not s then
+		return nil,"Open a drawing or a schematic first"
 	end
-	if pin == "" then pin = nil end
-	local n = 0
-	for _,o in ipairs(s.cnvobj.drawn.obj) do
-		local sl = o.shape == "TEXT" and type(o.data) == "table" and o.data.slot
-		if type(sl) == "table" and sl.pin == pin and (tonumber(sl.n) or 0) > n then n = tonumber(sl.n) end
-	end
-	local slot = {n = n + 1,pin = pin}
+	if attach == "" then attach = nil end
+	if type(attach) == "string" then attach = {kind = "pin",pin = attach} end
+	local slot = {n = attach and s:nextSlotNumber(attach) or 1,attach = attach}
 	setMode("text")
-	labelSpec = {name = require("rigeda.schematic").slotMarker(slot),slot = slot}
+	labelSpec = {name = require("rigeda.schematic").slotMarker(slot,s),slot = slot}
 	followMouse()
 	return true
 end

@@ -1,7 +1,8 @@
 # connections
 
-An annotator: each pin's first annotation slot shows how many pins of other parts its net reaches. It shows that
-the annotation slots take any information, not only simulation results. Comes with rigeda.
+An annotator: each pin's first annotation slot shows how many pins of other parts its net reaches, and a net's first
+slot how many pins of parts it has. It shows that the annotation slots take any information, not only simulation
+results. Comes with rigeda.
 
 ## Use it
 
@@ -10,7 +11,7 @@ annotator (such as the waves plugin's) and fills them; the counts follow the wir
 name count as one (the ground symbols all make the net `0`).
 
 The parts need annotation slots: the basic library's symbols have them; in your own symbols put them with Draw >
-Annotation slot...
+Annotation slot (click on a pin). For a net, put a slot on its wire in the schematic.
 
 ## From Lua
 
@@ -37,3 +38,4 @@ local connections = rigeda.plugins.get("connections")
 * `connections.annotate(on)`: this annotator on or off
 * `connections.annotating()`: whether it is the active annotator
 * `connections.count(port)`: how many pins of other parts the net of a port (Instance:port) reaches
+* `connections.netPins(net)`: how many pins of parts a net (Schematic:nets) has (nets of the same name as one)

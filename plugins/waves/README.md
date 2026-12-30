@@ -57,9 +57,10 @@ They redraw from the results after every simulation and keep a picture of their 
 
 ## Back annotation
 
-The waves annotator fills the parts' annotation slots with results, by the kind of device (its letter in the SPICE
+The waves annotator fills the annotation slots with results: a part's by the kind of device (its letter in the SPICE
 netlist): M: vth, gm, vdsat; Q: ic, gm; D: id; R, C, L, V: the current. A pin's first slot shows its voltage, the
-second the current into it.
+second the current into it. A net's first slot (or a port's of the schematic) shows its voltage, read at a pin of a
+part on it; a slot of the schematic itself shows the annotation point (`op`, `tran 1m`).
 
 In Tools > Waveforms > Back annotation:
 
@@ -181,7 +182,7 @@ local waves = rigeda.plugins.get("waves")
 * `waves.annotateAt(pt)`: Annotate at this point ({kind = "op"} or {kind =, x =}; nil: auto)
 * `waves.annotating()`: Whether the waves annotator is the active one (filling the slots)
 * `waves.annotationPoint()`: The annotation point in use ({kind = "op"} or {kind =, x =}), or nil (reset, or nothing to annotate at)
-* `waves.annotationText(inst, slot)`: The text of a slot of an instance (the annotator's function), or nil
+* `waves.annotationText(target, slot)`: The text of a slot (the annotator's function: target as Schematic:slotTarget gives it), or nil
 * `waves.autoscale()`: Show everything in the viewer (the traces' whole range, every strip)
 * `waves.clear(n)`: Take every trace and measurement out of strip n (default the strip in use)
 * `waves.closeSource(which)`: Take results out of the viewer (by name or raw file), and the traces of them

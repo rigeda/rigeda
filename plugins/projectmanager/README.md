@@ -28,7 +28,8 @@ properties and pins. Right click a library > **Edit the library as a project**.
 
 ## Numbering
 
-A convenience (you normally give the references yourself), in Tools > Project manager:
+A convenience (you normally give the references yourself), on the open schematic, in Tools > Project manager and in
+the project manager window's References menu:
 
 * **Number the references**: the parts without a number get one (`R?` becomes `R3`).
 * **Number all the references again**.

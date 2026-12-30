@@ -1,12 +1,13 @@
 -- Connections plugin: an annotator (rigeda.annotators, doc/Plan.md 23) that shows in a pin's first annotation slot
--- how many pins of other parts its net reaches. It shows that the slots take any information, not only simulation
--- results. Tools > Connections > Annotate connection counts turns it on (the slots are cleared and it fills them) or
--- off; the counts follow the wiring.
+-- how many pins of other parts its net reaches, and in a net's (or a port's) first slot how many pins of parts it
+-- has. It shows that the slots take any information, not only simulation results. Tools > Connections > Annotate
+-- connection counts turns it on (the slots are cleared and it fills them) or off; the counts follow the wiring.
 --
 -- Plugin functions (rigeda.plugins.get("connections")), usable without a window:
 --   annotate(on)          this annotator on or off
 --   annotating()          whether it is the active annotator
 --   count(port)           how many pins of other parts the net of a port (Instance:port) reaches
+--   netPins(net)          how many pins of parts a net (Schematic:nets) has (nets of the same name as one)
 local pluginName = ...
 
 local P = {
@@ -17,7 +18,8 @@ local P = {
 
 local NAME = "connections"
 local R
-local counts		-- {sch =, byPort = {[port id] = count}} of the open schematic, made again after a change
+local counts		-- {sch =, byPort = {[port id] = count}, byName = {[net name] = pins}} of the open schematic, made
+					-- again after a change
 
 -- The count of every port of a schematic: the ports of other instances on its net (nets of the same name are one:
 -- the ground symbols each make a net the library names 0)
@@ -33,9 +35,10 @@ local function countsOf(sch)
 		end
 		for _,p in ipairs(net.ports) do table.insert(groups[key],p) end
 	end
-	local byPort = {}
+	local byPort,byName = {},{}
 	for _,key in ipairs(order) do
 		local ports = groups[key]
+		if type(key) == "string" then byName[key:sub(6)] = #ports end
 		for _,p in ipairs(ports) do
 			local n = 0
 			for _,q in ipairs(ports) do
@@ -44,8 +47,8 @@ local function countsOf(sch)
 			byPort[p.id] = n
 		end
 	end
-	counts = {sch = sch,byPort = byPort}
-	return byPort
+	counts = {sch = sch,byPort = byPort,byName = byName}
+	return byPort,byName
 end
 
 function P.count(port)
@@ -54,14 +57,26 @@ function P.count(port)
 	return countsOf(sch)[port.id] or 0
 end
 
--- The annotator: a pin's first slot
-local function text(inst,slot)
-	if not slot.pin or slot.n ~= 1 then return nil end
-	local sch = inst.schematic
+function P.netPins(net)
+	local sch = net and net.schematic
+	if not sch then return nil end
+	local _,byName = countsOf(sch)
+	return byName[net:name()] or #net.ports
+end
+
+-- The annotator: the first slot of a pin of a part (in the open schematic, not inside a placed schematic), of a net
+-- or of a port of the schematic
+local function text(target,slot)
+	if slot.n ~= 1 or not target then return nil end
+	local sch = target.sch
 	if not sch or sch.kind == "drawing" then return nil end
-	local port = inst:port(slot.pin)
-	if not port then return nil end
-	return tostring(P.count(port))
+	if target.kind == "pin" and target.inst and not target.inner then
+		local port = target.inst:port(target.pin)
+		return port and tostring(P.count(port)) or nil
+	elseif (target.kind == "net" or target.kind == "port") and target.net then
+		return tostring(P.netPins(target.net))
+	end
+	return nil
 end
 
 function P.annotating()

@@ -19,9 +19,24 @@
 -- notation with the unit the resolver gives: 245.5uS). A text with a namespace value that is missing is empty
 -- (hidden) until the value comes; Schematic:updateTexts recomputes the texts when the values change.
 --
--- Annotation slots (doc/Plan.md 23): a property text with data.slot = {n =} (a slot of the part) or {n =, pin =} (a
--- slot of a pin) shows what the active annotator gives for it (rigeda.annotators), else nothing. In the symbol's own
--- drawing it shows a marker (<1>, <D.1>). Instance:slots() lists them.
+-- Annotation slots (doc/Plan.md 23): a text with data.slot = {n = <its number among the slots of the same
+-- attachment>, attach = <what it is attached to>} shows what the active annotator gives for it (rigeda.annotators).
+-- attach (slotAttach; old files: no attach, pin = <name> for a pin's slot):
+--   {kind = "drawing"}                  the document it is in (the default; a part, when the drawing is placed)
+--   {kind = "instance", id = <id>}      a placed part of the schematic
+--   {kind = "pin", pin = <name>[, inst = <instance id>]}  a pin of a part, or a port of the document itself
+--   {kind = "net"[, net = <name>]}      the net at the slot's anchor (anchorOf), as a net label; net: its name when
+--                                       the schematic was saved (for the schematic placed as a part)
+-- A slot can be in any document. Slots of a placed part (from its drawing) are empty until an annotator fills them;
+-- the document's own slots show a marker (<1>, <D.1>, <R1.D.1>, <net.1>) when no annotator is on. Instance:slots()
+-- and Schematic:slots() list them, Schematic:slotTarget what one is attached to, Schematic:attachAt what a slot put
+-- at a point attaches to, Schematic:setSlotAttach changes it.
+--
+-- Anchors: a label, a net slot or a plugin's object (a probe) can keep a point of its own, data.anchor = {x =, y =,
+-- from = {x =, y =}}, apart from where it is drawn: moving the text alone keeps the point (the editor). from is where
+-- the object was (its first point) when the anchor was set: moved by anything else (paste, the API), the anchor goes
+-- as far (anchorOf). Without data.anchor the anchor is the object's first point. A drawn object away from its anchor
+-- shows a leader line to it (Schematic:leaders, lua-gl's cnvobj.leaders).
 --
 -- Instance paths: a schematic opened by descending into a block knows the path it was reached by (schematic.path =
 -- {top = <the file of the top schematic>, ids = {<instance ids from the top down to the block>}});
@@ -35,8 +50,9 @@
 -- Schematic:paste puts a clip in a schematic (the same or another one), with new instances that send "placed" with
 -- {pasted = true}.
 --
--- Labels: a TEXT object of the schematic with data.label (a net label) and its name in data.text. Its anchor point (its
--- first coordinate) on a wire or a port gives that net the name. Labels with the same name join their nets.
+-- Labels: a TEXT object of the schematic with data.label (a net label) and its name in data.text. Its anchor point
+-- (anchorOf: data.anchor, else its first coordinate) on a wire or a port gives that net the name. The text can be
+-- moved away from it (the editor keeps the anchor). Labels with the same name join their nets.
 -- Ports: named lua-gl ports, as the pins of a symbol (see Ports below); those of no instance are the ports of the
 -- schematic, seen by the symbols that abstract it. (Old files had port labels, data.hierPort: opening makes them
 -- ports carried by their text.)
@@ -381,9 +397,70 @@ function Instance:propertyTexts()
 	return out
 end
 
--- The marker a slot shows in its symbol's drawing: <1>, <D.1>
-function slotMarker(slot)
-	return "<"..(slot.pin and (tostring(slot.pin)..".") or "")..tostring(slot.n or 1)..">"
+-- What a slot (data.slot) is attached to: its attach, or for an old slot {kind = "pin", pin =} or {kind = "drawing"}
+function slotAttach(slot)
+	local a = type(slot) == "table" and slot.attach
+	if type(a) == "table" and type(a.kind) == "string" then return a end
+	if type(slot) == "table" and slot.pin then return {kind = "pin",pin = slot.pin} end
+	return {kind = "drawing"}
+end
+
+-- Whether a lua-gl object is an annotation slot
+function isSlot(o)
+	return type(o) == "table" and o.shape == "TEXT" and type(o.data) == "table" and type(o.data.slot) == "table"
+end
+
+-- The entry of a slot object: {obj =, n =, attach =, pin = <the pin's name, for a pin's slot>}
+local function slotEntry(o)
+	local a = slotAttach(o.data.slot)
+	return {obj = o,n = tonumber(o.data.slot.n) or 1,attach = a,pin = a.kind == "pin" and a.pin or nil}
+end
+
+-- The marker a slot shows in its document: <1>, <D.1>, <R1.D.1>, <R1:1>, <net.1>. sch: for the references
+local function slotMarkerOf(slot,sch)
+	local a = slotAttach(slot)
+	local n = tostring(slot.n or 1)
+	local function ref(id)
+		local inst = sch and sch.insts and sch:instance(id)
+		return tostring(inst and inst.ref or id)
+	end
+	if a.kind == "pin" then
+		return "<"..(a.inst and (ref(a.inst)..".") or "")..tostring(a.pin).."."..n..">"
+	elseif a.kind == "instance" then
+		return "<"..ref(a.id)..":"..n..">"
+	elseif a.kind == "net" then
+		return "<net."..n..">"
+	end
+	return "<"..n..">"
+end
+slotMarker = slotMarkerOf
+
+-- What a slot of a placed part is attached to (Schematic:slotTarget's target): the part, a pin of it, or for a
+-- schematic placed as a part what the slot is attached to inside it (inner: the instance id there; net: its name)
+local function partSlotTarget(inst,e)
+	local a = e.attach
+	local sch = inst.schematic
+	local path = sch.instancePath and sch:instancePath(inst)
+	local t = {sch = sch,inst = inst,blockPath = path}
+	local function inner(id)
+		local p = {top = path.top,ids = {},refs = {}}
+		for i,v in ipairs(path.ids) do p.ids[i] = v end
+		for i,v in ipairs(path.refs or {}) do p.refs[i] = v end
+		p.ids[#p.ids + 1] = id
+		p.refs[#p.refs + 1] = id
+		return p
+	end
+	if a.kind == "pin" then
+		t.kind,t.pin = "pin",a.pin
+		if a.inst then t.inner,t.path = a.inst,inner(a.inst) else t.path = path end
+	elseif a.kind == "instance" and a.id then
+		t.kind,t.inner,t.path = "instance",a.id,inner(a.id)
+	elseif a.kind == "net" then
+		t.kind,t.name,t.path = "net",a.net,path		-- (a net inside the placed schematic: its name there)
+	else
+		t.kind,t.path = "instance",path
+	end
+	return t
 end
 
 -- Recompute the property texts (a slot: what the active annotator gives it)
@@ -392,22 +469,29 @@ function Instance:updateTexts()
 	for _,o in ipairs(self:propertyTexts()) do
 		if type(o.data.slot) == "table" then
 			ann = ann or require("rigeda.annotators")
-			o.data.text = ann.text(self,{n = o.data.slot.n,pin = o.data.slot.pin})
+			local e = slotEntry(o)
+			o.data.text = ann.active() and ann.text(partSlotTarget(self,e),{n = e.n,attach = e.attach,pin = e.pin}) or ""
 		else
 			o.data.text = (expand(o.data.format,self))
 		end
 	end
 end
 
--- The annotation slots of the instance: {{obj =, n =, pin = <nil: the part's>}, ...}
+-- The annotation slots of the instance (from its drawing): {{obj =, n =, attach =, pin = <a pin's slot: its
+-- name>}, ...}
 function Instance:slots()
 	local out = {}
 	for _,o in ipairs(self:propertyTexts()) do
 		if type(o.data.slot) == "table" then
-			out[#out + 1] = {obj = o,n = o.data.slot.n,pin = o.data.slot.pin}
+			out[#out + 1] = slotEntry(o)
 		end
 	end
 	return out
+end
+
+-- What a slot of the part is attached to (as Schematic:slotTarget gives it)
+function Instance:slotTarget(entry)
+	return partSlotTarget(self,entry.obj and entry or slotEntry(entry))
 end
 
 -- Where a new property text goes: under the instance's texts, or right of its shapes
@@ -890,6 +974,10 @@ function open(rep,cnvobj,library,read)
 		end
 		sch.warnings[#sch.warnings + 1] = "Updated from their libraries: "..table.concat(refs,", ")
 	end
+	if not read then
+		sch:updateSlots()
+		cnvobj.leaders = function() return sch:leaders() end
+	end
 	return sch
 end
 
@@ -1029,6 +1117,8 @@ function openDrawing(rep,cnvobj,library)
 		sch.dirty = true
 		R.events.emit("schematicChanged",sch)
 	end)
+	sch:updateSlots()
+	cnvobj.leaders = function() return sch:leaders() end
 	return sch
 end
 
@@ -1056,7 +1146,281 @@ function Schematic:updateTexts()
 	for _,inst in ipairs(self:instances()) do
 		inst:updateTexts()
 	end
+	self:updateSlots()
 	if self.cnvobj then self.cnvobj:refresh() end
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- Anchors and the document's own annotation slots
+
+-- The anchor of an object: data.anchor (gone as far as the object went since it was set, when it was moved by
+-- something else than the editor), else its first point. x,y
+function anchorOf(obj)
+	local a = type(obj.data) == "table" and type(obj.data.anchor) == "table" and obj.data.anchor
+	if not (a and tonumber(a.x) and tonumber(a.y)) then
+		return obj.x[1],obj.y[1]
+	end
+	local f = a.from
+	if type(f) == "table" and tonumber(f.x) and tonumber(f.y) then
+		return a.x + (obj.x[1] - f.x),a.y + (obj.y[1] - f.y)
+	end
+	return a.x,a.y
+end
+
+-- Whether an object names a point of its own (a label, a net slot, an object with data.anchor)
+function isAnchored(o)
+	local d = type(o) == "table" and type(o.data) == "table" and o.data
+	if not d then return false end
+	if type(d.anchor) == "table" then return true end
+	if o.shape == "TEXT" and (d.label or d.hierPort) then return true end
+	return isSlot(o) and slotAttach(d.slot).kind == "net"
+end
+
+-- Set the anchor of an object to x,y (from: where the object is now), as an undo step (in the running undo group).
+-- pinned: no from (the anchor stays wherever the object goes: while the editor moves it)
+function Schematic:setAnchor(obj,x,y,pinned)
+	local cnvobj = self.cnvobj
+	local id = obj.id
+	local old = type(obj.data.anchor) == "table" and tu.copyTable(obj.data.anchor,{},true) or nil
+	local function value()
+		local a = {x = x,y = y}
+		if not pinned then a.from = {x = obj.x[1],y = obj.y[1]} end
+		return a
+	end
+	local new = value()
+	local function set(v)
+		local o = cnvobj:getObjFromID(id)
+		if o and type(o.data) == "table" then
+			o.data.anchor = v and tu.copyTable(v,{},true) or nil
+		end
+	end
+	set(new)
+	self.dirty = true
+	if self.undo then
+		local back
+		back = function()
+			set(old)
+			return function()
+				set(new)
+				return back
+			end
+		end
+		self.undo:func(back)
+	end
+end
+
+-- The document's own annotation slots (not those of its parts): {{obj =, n =, attach =, pin =}, ...}
+function Schematic:slots()
+	local inPart = {}
+	for _,inst in ipairs(self.insts or {}) do
+		for _,id in ipairs(inst.objs or {}) do inPart[id] = true end
+	end
+	local out = {}
+	for _,o in ipairs(self.cnvobj.drawn.obj) do
+		if isSlot(o) and not inPart[o.id] then
+			out[#out + 1] = slotEntry(o)
+		end
+	end
+	return out
+end
+
+-- The net at x,y among nets (Schematic:nets): of a wire segment through the point, else of a port there
+local function netAtIn(nets,x,y)
+	local function onSegment(s)
+		local x1,y1,x2,y2 = s.start_x,s.start_y,s.end_x,s.end_y
+		if x < math.min(x1,x2) or x > math.max(x1,x2) or y < math.min(y1,y2) or y > math.max(y1,y2) then
+			return false
+		end
+		return (x2-x1)*(y-y1) == (y2-y1)*(x-x1)
+	end
+	for _,net in ipairs(nets) do
+		for _,s in ipairs(net.segments) do
+			if onSegment(s) then return net end
+		end
+	end
+	for _,net in ipairs(nets) do
+		for _,p in ipairs(net.ports) do
+			local px,py = p:position()
+			if px == x and py == y then return net end
+		end
+	end
+	for _,net in ipairs(nets) do
+		for _,p in ipairs(net.otherPorts or {}) do
+			if p.x == x and p.y == y then return net end
+		end
+	end
+end
+
+-- What a slot (an entry of Schematic:slots or Instance:slots, or its object) is attached to, for the annotators:
+--   {kind = "schematic", sch =, path =}              the document itself (a slot attached to the drawing)
+--   {kind = "instance", sch =, inst =, path =}       a part (inner: for a slot inside a schematic placed as a part,
+--                                                    the id of the part inside it; blockPath: the placed one's path)
+--   {kind = "pin", sch =, inst =, pin =, path =}     a pin of a part (path: the part's)
+--   {kind = "port", sch =, pin =, net =}             a port of the document itself, and its net
+--   {kind = "net", sch =, net = <Net>, name =}       the net at the slot's anchor (net nil: none there); in a
+--                                                    placed schematic only name, and path the placed part's
+-- nil when what it names is not there (a part deleted). nets: Schematic:nets(), when known
+function Schematic:slotTarget(entry,nets)
+	if not entry.attach then entry = slotEntry(entry) end
+	local inst = self:instanceOfObject(entry.obj)
+	if inst then return partSlotTarget(inst,entry) end
+	local a = entry.attach
+	if a.kind == "pin" then
+		if a.inst then
+			local i = self:instance(a.inst)
+			if not i or i.ref == a.inst and i.id ~= a.inst then return nil end
+			return {kind = "pin",sch = self,inst = i,pin = a.pin,path = self:instancePath(i)}
+		end
+		local t = {kind = "port",sch = self,pin = a.pin}
+		for _,e in ipairs(self:ports()) do
+			if e.name == a.pin then
+				t.net = netAtIn(nets or self:nets(),e.port.x,e.port.y)
+				break
+			end
+		end
+		return t
+	elseif a.kind == "instance" then
+		local i = a.id and self:instance(a.id)
+		if not i then return nil end
+		return {kind = "instance",sch = self,inst = i,path = self:instancePath(i)}
+	elseif a.kind == "net" then
+		local x,y = anchorOf(entry.obj)
+		local net = netAtIn(nets or self:nets(),x,y)
+		return {kind = "net",sch = self,net = net,name = net and net:name() or nil}
+	end
+	local top = self.path and self.path.top or (self.representation and self.representation.file)
+	return {kind = "schematic",sch = self,path = {top = top,ids = {},refs = {}}}
+end
+
+-- The texts of the document's own slots: what the active annotator gives (a schematic), else their markers
+function Schematic:updateSlots()
+	if not self.cnvobj then return end
+	local own = self:slots()
+	if #own == 0 then return end
+	local ann = require("rigeda.annotators")
+	local on = self.kind ~= "drawing" and ann.active()
+	local nets = on and self:nets()
+	for _,e in ipairs(own) do
+		if on then
+			local t = self:slotTarget(e,nets)
+			e.obj.data.text = t and ann.text(t,{n = e.n,attach = e.attach,pin = e.pin}) or ""
+		else
+			e.obj.data.text = slotMarkerOf(e.obj.data.slot,self)
+		end
+	end
+end
+
+-- What a slot put at x,y attaches to: the pin (port) there, else the net of a wire there, else the part there, else
+-- the drawing. Returns an attach table (see Annotation slots)
+function Schematic:attachAt(x,y)
+	local cnvobj = self.cnvobj
+	for _,p in ipairs(cnvobj:getPortFromXY(x,y) or {}) do
+		if p.x == x and p.y == y then
+			for _,inst in ipairs(self:instances()) do
+				for _,pp in ipairs(inst.portIds or {}) do
+					if pp.id == p.id then return {kind = "pin",inst = inst.id,pin = pp.name} end
+				end
+			end
+			if p.name then return {kind = "pin",pin = p.name} end
+		end
+	end
+	local conns,info = cnvobj:getConnFromXY(x,y)
+	if conns and #conns > 0 and info and info[1] and #info[1].seg > 0 then
+		return {kind = "net"}
+	end
+	for i = #self.insts,1,-1 do
+		local inst = self.insts[i]
+		if inst:alive() then
+			local x1,y1,x2,y2
+			for _,o in ipairs(inst:shapes()) do
+				if o.shape ~= "TEXT" then
+					for k = 1,#o.x do
+						x1,x2 = math.min(x1 or o.x[k],o.x[k]),math.max(x2 or o.x[k],o.x[k])
+						y1,y2 = math.min(y1 or o.y[k],o.y[k]),math.max(y2 or o.y[k],o.y[k])
+					end
+				end
+			end
+			if x1 and x >= x1 and x <= x2 and y >= y1 and y <= y2 then
+				return {kind = "instance",id = inst.id}
+			end
+		end
+	end
+	return {kind = "drawing"}
+end
+
+-- The next free number among the document's slots attached as attach (the same kind, pin, part)
+function Schematic:nextSlotNumber(attach,except)
+	local function key(a)
+		return a.kind.."|"..tostring(a.inst or a.id or "").."|"..tostring(a.pin or "")
+	end
+	local k,n = key(attach),0
+	for _,e in ipairs(self:slots()) do
+		if e.obj ~= except and key(e.attach) == k and e.n > n then n = e.n end
+	end
+	return n + 1
+end
+
+-- Attach a slot of the document (its object) to attach (nil: to what is at its point, Schematic:attachAt): it takes
+-- the next free number there. A net slot's anchor is where the slot is. One undo step
+function Schematic:setSlotAttach(obj,attach)
+	if not isSlot(obj) then return nil,"Not an annotation slot" end
+	if self:instanceOfObject(obj) then return nil,"A slot of a part comes from its drawing: change it there" end
+	attach = attach or self:attachAt(obj.x[1],obj.y[1])
+	local cnvobj = self.cnvobj
+	local id = obj.id
+	local old = tu.copyTable(obj.data.slot,{},true)
+	local oldAnchor = type(obj.data.anchor) == "table" and tu.copyTable(obj.data.anchor,{},true) or nil
+	local new = {n = self:nextSlotNumber(attach,obj),attach = tu.copyTable(attach,{},true)}
+	local function set(slot,anchor)
+		local o = cnvobj:getObjFromID(id)
+		if not o then return end
+		o.data.slot = tu.copyTable(slot,{},true)
+		o.data.anchor = anchor and tu.copyTable(anchor,{},true) or nil
+		self:updateSlots()
+		self.dirty = true
+		cnvobj:refresh()
+	end
+	set(new,nil)
+	local back
+	back = function()
+		set(old,oldAnchor)
+		return function()
+			set(new,nil)
+			return back
+		end
+	end
+	self.undo:func(back)
+	return new
+end
+
+-- The leader lines of the objects drawn away from their anchors: from the anchor to the nearest point of the
+-- object's box ({{x1,y1,x2,y2}, ...}: lua-gl's cnvobj.leaders)
+function Schematic:leaders()
+	local cnvobj = self.cnvobj
+	local out = {}
+	for _,o in ipairs(cnvobj.drawn.obj) do
+		if type(o.data) == "table" and type(o.data.anchor) == "table" then
+			local ax,ay = anchorOf(o)
+			local x1,y1,x2,y2
+			if o.shape == "TEXT" then
+				if o.data.text ~= "" then x1,y1,x2,y2 = cnvobj:textBounds(o) end
+			else
+				for k = 1,#o.x do
+					x1,x2 = math.min(x1 or o.x[k],o.x[k]),math.max(x2 or o.x[k],o.x[k])
+					y1,y2 = math.min(y1 or o.y[k],o.y[k]),math.max(y2 or o.y[k],o.y[k])
+				end
+			end
+			if x1 then
+				if x1 > x2 then x1,x2 = x2,x1 end
+				if y1 > y2 then y1,y2 = y2,y1 end
+				local nx,ny = math.max(x1,math.min(x2,ax)),math.max(y1,math.min(y2,ay))
+				if nx ~= ax or ny ~= ay then
+					out[#out + 1] = {ax,ay,nx,ny}
+				end
+			end
+		end
+	end
+	return out
 end
 
 -- The path of an instance of this schematic from the top schematic it was reached from (see Instance paths):
@@ -1605,9 +1969,11 @@ function Schematic:paste(clip,x,y,interactive)
 			newId[pid] = cnvobj.drawn.port[nPorts + k].id
 		end
 		local insts = {}
+		local pastedId = {}		-- the copied instance's id -> the pasted one's
 		for _,r in ipairs(clip.instances) do
 			local rec = tu.copyTable(r,{},true)
 			rec.id = "I"..self.nextId
+			pastedId[r.id] = rec.id
 			self.nextId = self.nextId + 1
 			local objs,conns,shapes = {},{},{}
 			for _,id in ipairs(rec.objs) do
@@ -1633,10 +1999,23 @@ function Schematic:paste(clip,x,y,interactive)
 			recordRegister(self,inst,true)
 			insts[#insts + 1] = inst
 		end
+		-- the pasted slots attached to a part copied with them: attached to the pasted part
+		for _,o in ipairs(items or {}) do
+			if isSlot(o) then
+				local a = o.data.slot.attach
+				if type(a) == "table" and (pastedId[a.id or false] or pastedId[a.inst or false]) then
+					a = tu.copyTable(a,{},true)
+					if a.id then a.id = pastedId[a.id] or a.id end
+					if a.inst then a.inst = pastedId[a.inst] or a.inst end
+					o.data.slot = {n = o.data.slot.n,attach = a}
+				end
+			end
+		end
 		for _,inst in ipairs(insts) do
 			inst:updateTexts()
 			R.events.emit("placed",self,inst,{pasted = true})
 		end
+		self:updateSlots()
 		self.dirty = true
 		cnvobj:refresh()
 		return insts,items
@@ -2036,7 +2415,8 @@ function Schematic:labels()
 	local out = {}
 	for _,o in ipairs(self.cnvobj.drawn.obj) do
 		if o.shape == "TEXT" and type(o.data) == "table" and (o.data.label or o.data.hierPort) then
-			out[#out + 1] = {obj = o,name = o.data.text,x = o.x[1],y = o.y[1],port = o.data.hierPort or false}
+			local x,y = anchorOf(o)
+			out[#out + 1] = {obj = o,name = o.data.text,x = x,y = y,port = o.data.hierPort or false}
 		end
 	end
 	return out
@@ -2672,13 +3052,25 @@ function Schematic:save()
 	local t = emptyFile()
 	t.created = self.created
 	t.modified = self.modified
-	-- the annotation slots are written empty: what an annotator shows in them is not kept (doc/Plan.md 23)
+	-- the annotation slots are written without what an annotator shows in them (doc/Plan.md 23): the parts' empty,
+	-- the schematic's own with their markers; a net slot keeps the name of its net (for the schematic placed as a part)
 	local shown = {}
 	for _,inst in ipairs(self:instances()) do
 		for _,sl in ipairs(inst:slots()) do
 			shown[sl.obj] = sl.obj.data.text
 			sl.obj.data.text = ""
 		end
+	end
+	local own = self:slots()
+	local nets
+	for _,e in ipairs(own) do
+		shown[e.obj] = e.obj.data.text
+		if e.attach.kind == "net" and e.obj.data.slot.attach then
+			nets = nets or self:nets()
+			local tg = self:slotTarget(e,nets)
+			e.obj.data.slot.attach.net = tg and tg.name or nil
+		end
+		e.obj.data.text = slotMarkerOf(e.obj.data.slot,self)
 	end
 	t.drawing = self.cnvobj:save()
 	for o,txt in pairs(shown) do o.data.text = txt end
@@ -2707,35 +3099,33 @@ function Schematic:redoLast()
 end
 
 -- The right click menu of an item that is not an instance (editor.hit's item: a wire {kind = "wire", conn =, seg =}, a
--- label, a shape {obj =} ..., with x, y where it was clicked): what the itemMenu listeners put in it (the core has
--- none). Each item: {label =, action = function(item) end} (label "-": a separator)
+-- label, a shape {obj =} ..., with x, y where it was clicked): for a slot of the document the core's (attach it again),
+-- then what the itemMenu listeners put in it. Each item: {label =, action = function(item) end} (label "-": a separator)
 function Schematic:itemMenu(item)
 	local items = {}
+	-- a slot of the document: attach it again
+	local o = item.obj
+	if o and isSlot(o) and not self:instanceOfObject(o) then
+		local a = slotAttach(o.data.slot)
+		items[#items + 1] = {label = "Annotation slot "..slotMarkerOf(o.data.slot,self)..": attach to what it is on",
+			action = function()
+				local ok,msg = self:setSlotAttach(o)
+				if not ok then R.report("error",msg) end
+			end}
+		if a.kind ~= "drawing" then
+			items[#items + 1] = {label = "Annotation slot: attach to the drawing",action = function()
+				local ok,msg = self:setSlotAttach(o,{kind = "drawing"})
+				if not ok then R.report("error",msg) end
+			end}
+		end
+	end
 	R.gui.collectItems("itemMenu",items,item,items)
 	return items
 end
 
 -- The net at x,y: the net of a wire segment through that point, else of a port there; nil if none
 function Schematic:netAt(x,y)
-	local function onSegment(s)
-		local x1,y1,x2,y2 = s.start_x,s.start_y,s.end_x,s.end_y
-		if x < math.min(x1,x2) or x > math.max(x1,x2) or y < math.min(y1,y2) or y > math.max(y1,y2) then
-			return false
-		end
-		return (x2-x1)*(y-y1) == (y2-y1)*(x-x1)
-	end
-	local nets = self:nets()
-	for _,net in ipairs(nets) do
-		for _,s in ipairs(net.segments) do
-			if onSegment(s) then return net end
-		end
-	end
-	for _,net in ipairs(nets) do
-		for _,p in ipairs(net.ports) do
-			local px,py = p:position()
-			if px == x and py == y then return net end
-		end
-	end
+	return netAtIn(self:nets(),x,y)
 end
 
 -- The right click menu of an instance: the core's items, then whatever the contextMenu listeners do to the list.

@@ -1865,8 +1865,8 @@ test("annotation slots and annotators",function()
 	eq(shown(),"A.1= A.2= B.1= part.1= part.2=","no annotator: empty")
 	-- an annotator fills them
 	local A = rigeda.annotators
-	assert(A.register("ta",{label = "Test A",text = function(inst,slot)
-		return (inst.ref or "?")..":"..(slot.pin or "part").."#"..slot.n
+	assert(A.register("ta",{label = "Test A",text = function(t,slot)
+		return (t.inst and t.inst.ref or "?")..":"..(slot.pin or "part").."#"..slot.n
 	end}))
 	assert(A.register("tb",{label = "Test B",text = function(_,slot) if slot.pin then return "b" end end}))
 	assert(A.activate("ta"))
@@ -1906,13 +1906,127 @@ test("annotation slots and annotators",function()
 	click(-60,40)
 	local made
 	for _,o in ipairs(d.cnvobj.drawn.obj) do
-		if o.shape == "TEXT" and o.data and o.data.slot and o.data.slot.pin == "A" and o.data.slot.n == 3 then made = o end
+		local osl = o.shape == "TEXT" and o.data and o.data.slot
+		if osl and osl.attach and osl.attach.pin == "A" and osl.n == 3 then made = o end
 	end
 	check(made and made.data.text == "<A.3>","the slot tool: pin A's next slot, its marker")
 	check(editor.startSlot(),"a slot of the part")
 	editor.key("escape")
 	d.dirty = false
 	sch.dirty = false
+end)
+
+test("annotation slots anywhere; moved labels and net slots keep their point",function()
+	local SCH = require("rigeda.schematic")
+	local sch = freshSchematic("slotsany")
+	editor.detach()
+	editor.attach()
+	local r = assert(sch:place("std","R",nil,100,0))
+	r:setRef("R1")
+	local ax,ay = r:port("1"):position()
+	local px,py = r:port("2"):position()
+	assert(sch:wire{px,py,px+100,py})
+	local function own(kind)
+		for _,e in ipairs(sch:slots()) do if e.attach.kind == kind then return e end end
+	end
+	local function put(x,y)
+		moveTo(x,y)
+		assert(editor.startSlot())
+		click(x,y)
+	end
+	-- put on a wire: the net's; on a pin: the pin's; on the part: the part's; elsewhere: the drawing's
+	put(px+60,py)
+	put(px,py)
+	put(math.floor((ax+px)/2/10)*10,math.floor((ay+py)/2/10)*10)
+	put(px+300,py+300)
+	eq(#sch:slots(),4,"four slots of the schematic")
+	eq(own("net").obj.data.text,"<net.1>","on the wire: the net's")
+	eq(own("pin").obj.data.text,"<R1.2.1>","on pin 2 of R1: the pin's")
+	eq(own("pin").attach.inst,r.id,"attached to R1 by its id")
+	eq(own("instance").obj.data.text,"<R1:1>","on R1: the part's")
+	eq(own("drawing").obj.data.text,"<1>","elsewhere: the drawing's")
+	-- an annotator is told what each is attached to
+	local A = rigeda.annotators
+	assert(A.register("tt",{text = function(t,slot)
+		return t.kind..":"..tostring(t.name or t.pin or (t.inst and t.inst.ref) or "-")..":"..slot.n
+	end}))
+	assert(A.activate("tt"))
+	local netName = sch:netAt(px+60,py):name()
+	eq(own("net").obj.data.text,"net:"..netName..":1","a net slot: its net")
+	eq(own("pin").obj.data.text,"pin:2:1","a pin slot")
+	eq(own("instance").obj.data.text,"instance:R1:1","a part slot")
+	eq(own("drawing").obj.data.text,"schematic:-:1","the drawing's slot: the schematic")
+	A.deactivate()
+	eq(own("net").obj.data.text,"<net.1>","no annotator: the markers")
+	-- attached again from its right click menu
+	local items = sch:itemMenu({kind = "object",obj = own("drawing").obj})
+	check(items[1] and items[1].label:find("attach to what it is on",1,true),"the slot's right click menu")
+	assert(sch:setSlotAttach(own("instance").obj,{kind = "drawing"}))
+	eq(#sch:slots(),4,"still four")
+	local two = 0
+	for _,e in ipairs(sch:slots()) do if e.attach.kind == "drawing" then two = two + 1 end end
+	eq(two,2,"two slots of the drawing now")
+	sch:undoLast()
+	check(own("instance"),"undone: the part's again")
+	-- a net label: moved alone, it keeps its point (the net keeps the name), a leader line joins them
+	local l = assert(sch:label("OUT",px+40,py))
+	eq(sch:netAt(px+60,py):name(),"OUT","the label names the net")
+	eq(#sch:leaders(),0,"no leader lines")
+	editor.select({{kind = "label",obj = l}})
+	moveTo(px+40,py)
+	assert(editor.startMove("move"))
+	moveTo(px+40,py+30)
+	click(px+40,py+30)
+	editor.key("escape")
+	eq(l.y[1],py+30,"the label's text moved")
+	local lx,ly = SCH.anchorOf(l)
+	eq(lx..","..ly,(px+40)..","..py,"its point stayed")
+	eq(sch:netAt(px+60,py):name(),"OUT","the net keeps the name")
+	eq(#sch:leaders(),1,"a leader line to the point")
+	sch:undoLast()
+	eq(l.y[1]..","..select(2,SCH.anchorOf(l)),py..","..py,"undone")
+	sch:redoLast()
+	eq(l.y[1]..","..select(2,SCH.anchorOf(l)),(py+30)..","..py,"redone")
+	-- moved with the wire it is on: the point goes with the wire
+	local conn = sch.cnvobj.drawn.conn[1]
+	editor.select({{kind = "wire",conn = conn,seg = 1},{kind = "label",obj = l}})
+	moveTo(px+50,py)
+	assert(editor.startMove("move"))
+	moveTo(px+50,py+100)
+	click(px+50,py+100)
+	editor.key("escape")
+	lx,ly = SCH.anchorOf(l)
+	eq(lx..","..ly..","..l.y[1],(px+40)..","..(py+100)..","..(py+130),"moved with its wire: the point too")
+	sch:undoLast()
+	-- a net slot moved alone: still the net's
+	local ns = own("net")
+	editor.select({{kind = "object",obj = ns.obj}})
+	moveTo(px+60,py)
+	assert(editor.startMove("move"))
+	moveTo(px+60,py-40)
+	click(px+60,py-40)
+	editor.key("escape")
+	eq(ns.obj.y[1],py-40,"the net slot's text moved")
+	eq(sch:slotTarget(own("net")).name,"OUT","still the net's")
+	-- pasted: the point goes as far as the copy
+	local clip = assert(sch:copy({objects = {l}}))
+	local _,pasted = assert(sch:paste(clip,clip.x+200,clip.y))
+	local nl
+	for _,o in ipairs(pasted) do if o.data and o.data.label then nl = o end end
+	local nx,ny = SCH.anchorOf(nl)
+	eq(nx..","..ny,(px+240)..","..py,"the pasted label's point: as far as it went")
+	-- saved and opened again: the points, the markers, the net's name kept for a placed schematic
+	assert(sch:save())
+	local s2 = assert(rigeda.openSchematic("slotsany"))
+	local n2
+	for _,e in ipairs(s2:slots()) do if e.attach.kind == "net" then n2 = e end end
+	eq(n2.obj.data.text,"<net.1>","reopened: the marker")
+	eq(n2.attach.net,"OUT","the net's name kept")
+	local found
+	for _,lb in ipairs(s2:labels()) do if lb.name == "OUT" and lb.x == px+40 and lb.y == py then found = true end end
+	check(found,"reopened: the label's point")
+	A.unregister("tt")
+	s2.dirty = false
 end)
 
 test("drawing a symbol",function()
@@ -3530,7 +3644,9 @@ test("back annotation: the waves annotator fills the slots",function()
 	check(slot(m1,"D",2):match("^[%d%.]+uA$"),"its second slot: the current into it: "..slot(m1,"D",2))
 	eq(W.annotationPoint().kind,"op","the point: auto, the operating point")
 	check(not top.dirty,"the values are no change of the schematic")
-	eq(W.annotationText(m1,{n = 2}),slot(m1,nil,2),"annotationText: what a slot shows")
+	local gmSlot
+	for _,e in ipairs(m1:slots()) do if not e.pin and e.n == 2 then gmSlot = e end end
+	eq(W.annotationText(m1:slotTarget(gmSlot),gmSlot),slot(m1,nil,2),"annotationText: what a slot shows")
 	-- another point: the transient after the step
 	W.annotateAt({kind = "tran",x = 1.5e-3})
 	local g2 = res:annotation(p,"gm",{kind = "tran",x = 1.5e-3})

@@ -91,7 +91,9 @@ function Representation:read()
 	return files.readFile(self.file)
 end
 
--- The lua-gl drawing of the representation (a lua-gl save string), or nil when it is empty
+-- The lua-gl drawing of the representation (a lua-gl save string), or nil when it is empty. A schematic's: the
+-- annotation slots of its parts say which part (attach.inst, attach.id: doc/Plan.md 23), for the schematic placed as
+-- a part
 function Representation:drawing()
 	if self:kind() == "schematic" then
 		local t,msg = data.load(self.file)
@@ -100,6 +102,29 @@ function Representation:drawing()
 		end
 		if not t.drawing or t.drawing == "" then
 			return nil
+		end
+		if t.drawing:find("slot",1,true) and #(t.instances or {}) > 0 then
+			local d = tu.s2tr(t.drawing)
+			local owner = {}
+			for _,rec in ipairs(t.instances) do
+				for _,id in ipairs(rec.objs or {}) do owner[id] = rec.id end
+			end
+			local changed
+			for _,o in ipairs(d and d.obj or {}) do
+				local sl = type(o.data) == "table" and o.data.slot
+				if type(sl) == "table" and owner[o.id] then
+					local a = type(sl.attach) == "table" and sl.attach or (sl.pin and {kind = "pin",pin = sl.pin}) or
+						{kind = "drawing"}
+					if a.kind == "pin" then
+						a = {kind = "pin",pin = a.pin,inst = owner[o.id]}
+					else
+						a = {kind = "instance",id = owner[o.id]}
+					end
+					o.data.slot = {n = sl.n,attach = a}
+					changed = true
+				end
+			end
+			if changed then return tu.t2sr(d) end
 		end
 		return t.drawing
 	end

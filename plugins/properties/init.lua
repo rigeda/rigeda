@@ -518,8 +518,27 @@ function P.itemRows(sch,item,count)
 	end
 	if o.shape == "TEXT" and type(o.data) == "table" and type(o.data.slot) == "table" then
 		local sl = o.data.slot
+		local SCH = require("rigeda.schematic")
+		local a = SCH.slotAttach(sl)
+		local inPart = item.inst ~= nil
+		local to
+		-- (inside a part, the ids are those of the schematic placed as the part)
+		local function refOf(id)
+			if inPart then return tostring(id).." inside it" end
+			return tostring((sch:instance(id) or {}).ref or id)
+		end
+		if a.kind == "pin" then
+			to = "pin "..tostring(a.pin)..(a.inst and (" of "..refOf(a.inst)) or "")
+		elseif a.kind == "instance" then
+			to = "the part "..(a.id and refOf(a.id) or "")
+		elseif a.kind == "net" then
+			local tg = not inPart and sch.kind ~= "drawing" and sch:slotTarget(o)
+			to = "the net "..(tg and tg.name or a.net or "at its point")
+		else
+			to = inPart and "the part" or "the drawing"
+		end
 		row("Slot",sl.n)
-		row("Of",sl.pin and ("pin "..sl.pin) or "the part")
+		row("Of",to)
 		row("Shows",sch.kind == "drawing" and "(what the active annotator gives)" or (o.data.text ~= "" and o.data.text or
 			"(nothing now)"))
 		row("Position",points(o))

@@ -206,6 +206,10 @@ Wires with the same name are connected, wherever they are. A net without a label
 number can change, a label keeps a name. To see or change a net's name, click its wire: the Properties page shows the
 net.
 
+A label names the net at its point, where you clicked. To make it easier to read near other parts and wires, move
+the label's text alone (drag it, or select it and use Move): its point stays on the wire and a dotted line joins
+them. Moved together with its wire, the point goes with the wire.
+
 ### Make a bus
 
 1. Put a label with a bus name on a wire: `D[7:0]` (the signals D7 ... D0) or `{CLK, RST, D[3:0]}`.
@@ -258,8 +262,8 @@ screen's colors.
    each pin goes. Press R to turn the pin line before clicking; Edit > Pin > Change the graphic changes the pin's look. Esc ends.
 5. To rename a pin later: select it, then Edit > Pin > Rename.
 6. Put texts that show the reference and properties: press T and type `$(ref)` or `$(VALUE)`. Put annotation slots
-   where annotators may show information (simulation results ...): Draw > Annotation slot..., for the part or for a
-   pin (two per pin).
+   where annotators may show information (simulation results ...): Draw > Annotation slot, then click on a pin for
+   the pin's slots (usually two per pin) or elsewhere for the part's.
 7. Save (Ctrl+S).
 8. In the project manager, right click the component > **Component settings...**:
    1. Type its description and its reference prefix (`R` gives `R?`, then `R1` ...).
@@ -882,18 +886,22 @@ with a picture) with `data.plot`.
 
 Simulation results shown on the parts: a MOS's vth, gm and vdsat, the voltage at each pin, the current into it.
 
-* **Slots:** a symbol has annotation slots, empty places where information can show: slots of the part, and two
-  slots for every pin (by its end). The basic library's symbols have them. In your own symbols, put them with
-  Draw > Annotation slot... (the drawing shows them as `<1>`, `<D.1>`). The part itself knows nothing about what
-  goes in them.
+* **Slots:** annotation slots are empty places where information can show. A slot can be put in any drawing or
+  schematic (Draw > Annotation slot, then click where it goes) and is attached to what it is put on: a pin, the net of
+  a wire, a part, or else the drawing itself. Right click a slot to attach it again to what it is on, or to the
+  drawing. A symbol's slots become the placed part's: slots of the part, and of its pins (the basic library's
+  symbols have them, two for every pin). The document shows its own slots as markers (`<1>`, `<D.1>`, `<R1.D.1>`,
+  `<R1:1>`, `<net.1>`) while no annotator fills them. A net slot, like a net label, keeps its point when its text is
+  moved away. Which slots an annotator fills, and with what, is the annotator's: the slots only say where.
 * **Annotators** fill the slots. One is on at a time: turning one on clears every slot and it fills them, so their
   information never mixes. The waves plugin's is Tools > Waveforms > Back annotation > Annotate; the connections
   plugin's (Tools > Connections > Annotate connection counts) shows how many pins of other parts each pin's net
   reaches.
 * **What the waves annotator shows**, by the kind of device (its letter in the SPICE netlist): M: vth, gm, vdsat;
   Q: ic, gm; D: id; R, C, L, V: the current. A pin's first slot shows its voltage, the second the current into it.
-  Values beyond the slots a symbol has are left out. The waves plugin's settings `annotateKinds` and
-  `annotatePins` change what goes where.
+  A net's first slot (or a port's of the schematic) shows its voltage; a slot of the schematic itself shows the
+  annotation point (`op`, `tran 1m`). Values beyond the slots there are left out. The waves plugin's settings
+  `annotateKinds` and `annotatePins` change what goes where.
 * **Where in the results:** by default the operating point (else the end of the last analysis). In Tools > Waveforms >
   Back annotation: At the operating point; At... takes an analysis and an x (`tran 1m`, `dc 0.9`); Follow the cursor
   (a check mark) makes cursor 1 of the waveform viewer the point, so dragging it through a transient updates every
@@ -910,8 +918,10 @@ Simulation results shown on the parts: a MOS's vth, gm and vdsat, the voltage at
 
 From Lua: `waves.annotate(true)`, `waves.annotateAt{kind = "tran", x = 1e-3}`, `waves.followCursor(true)`,
 `waves.resetAnnotation()`, `waves.openResults(file)`; results from ngspice give `results:annotation(path, key, at)`.
-An annotator of your own: `rigeda.annotators.register(name, {label =, text = function(inst, slot) ... end})` and
-`rigeda.annotators.activate(name)` (slot = `{n =, pin =}`; return the text, or nil for an empty slot).
+An annotator of your own: `rigeda.annotators.register(name, {label =, text = function(target, slot) ... end})` and
+`rigeda.annotators.activate(name)`. target says what the slot is attached to: `{kind = "instance" | "pin" | "net" |
+"port" | "schematic", inst =, pin =, net =, name =, path =, sch =}` (`Schematic:slotTarget`); slot = `{n =, attach =,
+pin =}`. Return the text, or nil for an empty slot.
 
 ### Switched capacitor circuits
 

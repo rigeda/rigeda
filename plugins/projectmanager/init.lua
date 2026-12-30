@@ -18,11 +18,13 @@
 --  * Search, a preview of the selected component (property texts with the default values), its pins and properties
 --    (what its component.lua says), Place. Right click a component > Component settings: its description, reference
 --    prefix, placed representation, properties and pins (the fields of its component.lua).
---  * Numbering, a convenience (the user normally gives references): Tools > Project manager > Number the references
---    gives the instances without a number one (R? -> R3), Number all the references again renumbers all, Check the
---    references lists the repeated ones. A reference set that another instance of the schematic has (typed, or
---    pasted) is reported (settings.checkReferences).
---  * The window's menus (Project, New, Selected, Hierarchy) have every command of its bar, and Close the project.
+--  * Numbering, a convenience (the user normally gives references), in Tools > Project manager and in the window's
+--    References menu: Number the references gives the instances of the open schematic without a number one
+--    (R? -> R3), Number all the references again renumbers all, Check the references lists the repeated ones. A
+--    reference set that another instance of the schematic has (typed, or pasted) is reported
+--    (settings.checkReferences).
+--  * The window's menus (Project, New, Selected, Hierarchy, References) have every command of its bar, and Close the
+--    project.
 --  * New schematic, new component (in the project or a library), a representation added to a component, a symbol
 --    for a schematic (a drawing beside it, placed by default).
 --
@@ -384,6 +386,25 @@ local function checkAll(sch)
 		R.report("warning","Repeated references: "..table.concat(refs,", "))
 	end
 	return refs
+end
+
+-- The numbering commands on the open schematic (Tools > Project manager, and the window's References menu): number
+-- the references (all: all again), check them
+local function openSchematicOrSay()
+	local sch = R.schematic()
+	if not sch or sch.kind == "drawing" then
+		R.report("info","Open a schematic first: the references are numbered in the open schematic")
+		return nil
+	end
+	return sch
+end
+local function numberCommand(all)
+	local sch = openSchematicOrSay()
+	if sch then R.report("info",P.annotate(sch,all and {all = true} or nil).." references set") end
+end
+local function checkCommand()
+	local sch = openSchematicOrSay()
+	if sch then checkAll(sch) end
 end
 
 -- A component of a library (as components gives them), or nil and why
@@ -1555,6 +1576,9 @@ local function buildWindow()
 			"Go up a level, out of the block descended into (Alt+Up)",function() P.goUp() end},
 		{"&Hierarchy","Go &down into the selected block","Alt+Down","wxART_GO_DOWN",
 			"Go down into the selected block (Alt+Down)",function() P.goDown() end},
+		{"&References","&Number the references",nil,nil,nil,function() numberCommand(false) end},
+		{"&References","Number &all the references again",nil,nil,nil,function() numberCommand(true) end},
+		{"&References","&Check the references",nil,nil,nil,checkCommand},
 	}
 	local menubar = wx.wxMenuBar()
 	local menus = {}
@@ -1738,24 +1762,9 @@ function P.init(rigeda,s)
 		R.gui.addMenu(nil,"C&lose the project",function() P.closeProject() end)
 		R.gui.addTool("Project manager","addcomponent","Project manager (Ctrl+M): projects, libraries, components",function() P.show() end)
 	end
-	R.gui.addMenu(nil,"&Number the references",function()
-		local sch = R.schematic()
-		if sch and sch.kind ~= "drawing" then
-			R.report("info",P.annotate(sch).." references set")
-		end
-	end)
-	R.gui.addMenu(nil,"Number &all the references again",function()
-		local sch = R.schematic()
-		if sch and sch.kind ~= "drawing" then
-			R.report("info",P.annotate(sch,{all = true}).." references set")
-		end
-	end)
-	R.gui.addMenu(nil,"&Check the references",function()
-		local sch = R.schematic()
-		if sch and sch.kind ~= "drawing" then
-			checkAll(sch)
-		end
-	end)
+	R.gui.addMenu(nil,"&Number the references",function() numberCommand(false) end)
+	R.gui.addMenu(nil,"Number &all the references again",function() numberCommand(true) end)
+	R.gui.addMenu(nil,"&Check the references",checkCommand)
 	-- up and down the hierarchy
 	R.gui.addMenu(nil,"Go &up a level (out of the block)",function() P.goUp() end,"Alt+Up")
 	R.gui.addMenu(nil,"Go &down into the selected block",function() P.goDown() end,"Alt+Down")

@@ -1,16 +1,21 @@
--- Annotators: what fills the annotation slots of the parts (doc/Plan.md 23). A symbol's slots are texts marked
--- data.slot = {n = <1, 2 ...>} (a slot of the part) or {n =, pin = <pin name>} (a slot of a pin, two per pin); they are
--- empty, so hidden, until an annotator fills them. A plugin registers an annotator; one is active at a time, or none.
--- Turning one on clears every slot and the new one fills them, so their information never mixes.
+-- Annotators: what fills the annotation slots (doc/Plan.md 23). A slot is a text marked data.slot = {n = <1, 2 ...>,
+-- attach = <what it is attached to>}: the drawing it is in (a part, once placed), a part, a pin, a net
+-- (rigeda.schematic: Annotation slots). The slots of the parts are empty until an annotator fills them; a schematic's
+-- own slots show their markers. A plugin registers an annotator; one is active at a time, or none. Turning one on
+-- clears every slot and the new one fills them, so their information never mixes. Which slots it fills and with what
+-- is the annotator's: the core tells it what each slot is attached to.
 --
---   register(name, spec)      spec = {label = <shown in messages>, text = function(inst, slot) -> text or nil}; slot is
---                             {n =, pin =}. What a plugin registers while its init runs is its own (removeOwner)
+--   register(name, spec)      spec = {label = <shown in messages>, text = function(target, slot) -> text or nil}.
+--                             target (Schematic:slotTarget): {kind = "instance" | "pin" | "net" | "port" |
+--                             "schematic", sch =, inst =, pin =, net =, name =, path =, inner =, blockPath =};
+--                             slot = {n =, attach =, pin = <a pin's slot: its name>}. What a plugin registers while
+--                             its init runs is its own (removeOwner)
 --   unregister(name)          (the active one is turned off first)
 --   activate(name)            turns it on (the one before off), fills the slots of the open schematic. true or nil,msg
 --   deactivate([name])        turns the active one off (or only if it is name): every slot empty
 --   active()                  the name of the active annotator, or nil
 --   list()                    {{name =, label =}, ...} in the order registered
---   text(inst, slot)          the text of a slot: the active annotator's, or "" (an error in it is reported once)
+--   text(target, slot)        the text of a slot: the active annotator's, or "" (an error in it is reported once)
 --   refresh([sch])            the slots of a schematic (default the open one) worked out again (after new results,
 --                             another point ...)
 --   removeOwner(owner)        the annotators a plugin registered (it is unloaded)
@@ -72,9 +77,9 @@ function list()
 	return out
 end
 
-function text(inst,slot)
+function text(target,slot)
 	if not current then return "" end
-	local ok,t = pcall(current.text,inst,slot)
+	local ok,t = pcall(current.text,target,slot)
 	if not ok then
 		if not failed[current.name] then
 			failed[current.name] = true

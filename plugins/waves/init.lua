@@ -31,12 +31,12 @@
 --   waves.setPlot(obj, {signals =, kind =, title =})   change a plot (can be undone); false removes a key
 --   waves.plotSignals(obj)          the signals a plot shows (a probe's net now)
 --   waves.updatePictures([sch])     keep each plot's picture from the last results (done after every simulation)
--- Back annotation (annotate.lua): the waves annotator fills the parts' annotation slots (rigeda.annotators) with
--- results: by the device letter (M: vth, gm, vdsat; Q: ic, gm; D: id; R, C, L, V: the current), a pin's slots its
--- voltage and current.
+-- Back annotation (annotate.lua): the waves annotator fills the annotation slots (rigeda.annotators) with results: a
+-- part's by the device letter (M: vth, gm, vdsat; Q: ic, gm; D: id; R, C, L, V: the current), a pin's its voltage and
+-- current, a net's (or a port's) its voltage, the schematic's own the annotation point.
 --   waves.annotate(on)              the waves annotator on (it fills the slots) or off
 --   waves.annotating()              whether it is the active annotator
---   waves.annotationText(inst, slot)   what it shows in a slot ({n =, pin =}), or nil
+--   waves.annotationText(target, slot)   what it shows in a slot (target: Schematic:slotTarget's), or nil
 --   waves.annotateAt(point)         the annotation point: {kind = "op"} or {kind = "tran", x = 1e-3};
 --                                   nil: auto (the operating point, else the end of the last analysis)
 --   waves.annotationPoint()         the point in use (nil: none)

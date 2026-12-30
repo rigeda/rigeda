@@ -1,9 +1,11 @@
--- Back annotation (doc/Plan.md 23), part of the waves plugin: the waves annotator fills the parts' annotation slots
--- (rigeda.annotators) with simulation results. What a slot shows is the annotator's setting, by the kind of device:
--- the SPICE netlist's device letter (M: vth, gm, vdsat; Q: ic, gm; D: id; R, C, L, V: the current), and for a pin's
--- slots its voltage (the first) and the current into it (the second). The values come from the results
--- (results:annotation, the ngspice plugin's devices.lua) at the annotation point; a value that is missing (not
--- simulated, not saved) leaves its slot empty, and values beyond the slots a symbol has are dropped.
+-- Back annotation (doc/Plan.md 23), part of the waves plugin: the waves annotator fills the annotation slots
+-- (rigeda.annotators) with simulation results. What a slot shows is the annotator's setting, by what it is attached
+-- to: a part, by the kind of device (the SPICE netlist's device letter: M: vth, gm, vdsat; Q: ic, gm; D: id; R, C, L,
+-- V: the current); a pin, its voltage (the first slot) and the current into it (the second); a net or a port of the
+-- schematic, its voltage (the first slot: at a pin of a part on it); the schematic itself, the annotation point (the
+-- first slot: op, tran 1m). The values come from the results (results:annotation, the ngspice plugin's devices.lua)
+-- at the annotation point; a value that is missing (not simulated, not saved, a net inside a block placed as its
+-- schematic) leaves its slot empty, and values beyond the slots there are dropped.
 --
 -- The annotation point: the operating point, or an x (time, sweep value, frequency) of an analysis; by default (auto)
 -- the operating point when the results have one, else the end of the last analysis. It can follow cursor 1 of the
@@ -92,29 +94,53 @@ local function deviceKey(dev,n)
 	return list and list[n]
 end
 
--- The results key of a slot (and a label for the text), or nil
-local function slotKey(res,path,slot)
-	if slot.pin then
-		local k = pinKeys()[slot.n]
-		return k and (k.."."..slot.pin),nil
+-- A pin of a part on a net (a Net of Schematic:nets), to read its voltage at: the part's path and the pin's name
+local function pinOn(net,pathOf)
+	for _,p in ipairs(net and net.ports or {}) do
+		if p.instance and p.name then return pathOf(p.instance),p.name end
 	end
-	local key = deviceKey(res:deviceName(path),slot.n)
-	if not key then return nil end
-	if key == "i" then return "i.1","I" end		-- a two terminal device's current: into its first pin
-	return key,key
 end
 
--- The text of a slot of an instance (the annotator's function), or nil
-function A.text(inst,slot)
+-- The results path and key of a slot (and a label for the text), or nil. target: Schematic:slotTarget's; pathOf(inst):
+-- the path of a part of target.sch (default its instancePath); deviceName(path): the netlist's name of a device
+local function slotKey(target,slot,deviceName,pathOf)
+	pathOf = pathOf or function(i) return target.sch:instancePath(i) end
+	local kind = target.kind
+	if kind == "pin" then
+		local k = pinKeys()[slot.n]
+		return target.path,k and (k.."."..target.pin),nil
+	elseif kind == "net" or kind == "port" then
+		if slot.n ~= 1 or not target.net then return nil end		-- (a net in a placed schematic: no Net)
+		local path,pin = pinOn(target.net,pathOf)
+		if not path then return nil end
+		return path,"v."..pin,nil
+	elseif kind == "instance" then
+		local key = deviceKey(deviceName(target.path),slot.n)
+		if not key then return nil end
+		if key == "i" then return target.path,"i.1","I" end		-- a two terminal device's current: into its first pin
+		return target.path,key,key
+	end
+end
+
+-- A short text of the point: op, tran 1m
+local function short(pt)
+	if pt.kind == "op" then return "op" end
+	return tostring(pt.kind).." "..R.formats.eng(pt.x)
+end
+
+-- The text of a slot (the annotator's function: target as Schematic:slotTarget gives it), or nil
+function A.text(target,slot)
 	local res = liveResults()
-	local sch = inst.schematic
+	local sch = target and target.sch
 	if not res or not sch or sch.kind == "drawing" then return nil end
 	local pt = A.point(res)
 	if not pt then return nil end
-	local path = sch:instancePath(inst)
-	if path.top ~= res.top then return nil end
-	local key,label = slotKey(res,path,slot)
-	if not key then return nil end
+	if target.kind == "schematic" then
+		if slot.n ~= 1 or target.path.top ~= res.top then return nil end
+		return short(pt)
+	end
+	local path,key,label = slotKey(target,slot,function(p) return res:deviceName(p) end)
+	if not key or not path or path.top ~= res.top then return nil end
 	local v,u = res:annotation(path,key,pt)
 	if v == nil then return nil end
 	local t = R.formats.eng(v)..(u or "")
@@ -126,19 +152,20 @@ local function refresh()
 	if A.active() then R.annotators.refresh() end
 end
 
--- How many slots the parts of a schematic have
+-- How many slots a schematic has: its parts' and its own
 function A.slotCount(sch)
-	local n = 0
-	for _,inst in ipairs(sch and sch.kind ~= "drawing" and sch:instances() or {}) do n = n + #inst:slots() end
+	if not sch or sch.kind == "drawing" then return 0 end
+	local n = #sch:slots()
+	for _,inst in ipairs(sch:instances()) do n = n + #inst:slots() end
 	return n
 end
 
--- Say when there is nothing to show: no slots in the open schematic's parts. Returns true then
+-- Say when there is nothing to show: no slots in the open schematic or its parts. Returns true then
 function A.hintNoSlots(what)
 	local sch = R.schematic()
 	if sch and sch.kind ~= "drawing" and A.slotCount(sch) == 0 then
-		local msg = what.." the parts of "..sch.component.name.." have no annotation slots: add them to their symbols "..
-			"(Draw > Annotation slot...)"
+		local msg = what.." "..sch.component.name.." and its parts have no annotation slots: add them to the symbols "..
+			"or to the schematic (Draw > Annotation slot)"
 		R.gui.message(msg)
 		R.report("info",msg)
 		return true
@@ -211,19 +238,33 @@ function A.prepare(sch,request)
 				ids[#ids + 1] = inst.id
 				return {top = top,ids = ids}
 			end
-			for _,inst in ipairs(s:instances()) do
-				for _,slot in ipairs(inst:slots()) do
-					local p = path(inst)
-					local key
-					if slot.pin then
-						local k = pinKeys()[slot.n]
-						key = k and (k.."."..slot.pin)
-					elseif request.deviceName then
-						key = deviceKey(request:deviceName(p),slot.n)
-						if key == "i" then key = "i.1" end
+			local function deviceName(p) return request.deviceName and request:deviceName(p) end
+			-- the path of a target: its part's in this copy (inside a placed schematic: one more id)
+			local function retarget(t)
+				if t.inst and not first then
+					local p = path(t.inst)
+					if t.inner then
+						p = {top = p.top,ids = {table.unpack(p.ids)}}
+						p.ids[#p.ids + 1] = t.inner
 					end
-					if key then request:save(p,key) end
+					t.path = p
 				end
+				return t
+			end
+			local nets
+			local function want(t,slot)
+				if not t or t.kind == "schematic" then return end
+				local p,key = slotKey(retarget(t),slot,deviceName,path)
+				if p and key then request:save(p,key) end
+			end
+			for _,inst in ipairs(s:instances()) do
+				for _,e in ipairs(inst:slots()) do
+					want(inst:slotTarget(e),e)
+				end
+			end
+			for _,e in ipairs(s:slots()) do
+				nets = nets or s:nets()
+				want(s:slotTarget(e,nets),e)
 			end
 			if #item.ids < A.MAXDEPTH then
 				for _,inst in ipairs(s:instances()) do

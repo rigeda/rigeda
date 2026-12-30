@@ -63,7 +63,7 @@ function M.canvas(spec)
 		assert(o.data.format == t[3],"lua-gl dropped the format field of the text data")
 	end
 	for _,sl in ipairs(spec.slots or {}) do
-		local slot = {n = sl[3],pin = sl[4]}
+		local slot = {n = sl[3],attach = sl[4] and {kind = "pin",pin = sl[4]} or {kind = "drawing"}}
 		add(c:drawObj("TEXT",{{x = sl[1],y = sl[2]}},{text = "<"..(sl[4] and (sl[4]..".") or "")..sl[3]..">",format = "",
 			slot = slot}))
 	end

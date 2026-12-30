@@ -27,6 +27,12 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
+* 2026-12-29: annotation slots are just slots (Plan 23): in any document, attached to the drawing, a part, a pin or a
+  net (`data.slot.attach`, set by where the slot is put; right click: attach again), `Schematic:slots`,
+  `slotTarget`, `attachAt`, `setSlotAttach`; annotators get `text(target, slot)`. Net labels and net slots keep
+  their point when their text is moved (`data.anchor` with `from`, the editor's moves, paste), a dotted leader line
+  to it (lua-gl `cnvobj.leaders`). The waves annotator: a net's voltage, the schematic's annotation point; the
+  connections annotator: a net's pin count. The project manager window has the numbering commands (References).
 * 2026-12-19: annotation slots and annotators (Plan 23, README: Back annotation). Core: slots (texts of a symbol
   marked `data.slot`, empty until an annotator fills them, markers in the symbol's drawing, written empty),
   `rigeda.annotators` (one active; switching clears), `Instance:slots`, Draw > Annotation slot..., Update from

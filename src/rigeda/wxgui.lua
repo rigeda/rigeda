@@ -1054,20 +1054,17 @@ local function addText()
 	syncModes()
 end
 
--- An annotation slot in a symbol: of the part, or of a pin (what annotators fill: rigeda.annotators)
+-- An annotation slot (what annotators fill: rigeda.annotators), in any document: attached to what the click puts it
+-- on (a pin, a wire's net, a part, else the drawing)
 local function addSlot()
-	local sch = R.schematic()
-	if not sch or sch.kind ~= "drawing" then
-		return result(nil,"Annotation slots are put in a symbol: open its drawing")
+	if not R.schematic() then
+		return result(nil,"Open a drawing or a schematic first")
 	end
-	local pins = {"(the part)"}
-	for _,p in ipairs(sch.cnvobj.drawn.port) do pins[#pins + 1] = p.name end
-	local which = wx.wxGetSingleChoice("An annotation slot of the part, or of a pin (two per pin: a voltage and a "..
-		"current). Annotators fill them; they show nothing until then","Annotation slot",pins,frame)
-	if which == "" then return end
-	result(editor.startSlot(which ~= "(the part)" and which or nil))
+	if not result(editor.startSlot()) then return end
 	canvasFocus()
 	syncModes()
+	R.gui.message("Annotation slot: click where it goes. On a pin it is the pin's, on a wire its net's, on a part the "..
+		"part's, elsewhere the drawing's (right click it to attach it again). Annotators fill it")
 end
 
 -- Ports (pins): the same in symbols and schematics (the ports of a schematic are the pins of its symbols)
@@ -1701,7 +1698,7 @@ local function buildMenus()
 	item(drawMenu,"Net &label...   (L)",function() addLabel("label") end)
 	item(drawMenu,"&Port (pin)...   (P)",addPin)
 	item(drawMenu,"&Text...   (T)",addText)
-	item(drawMenu,"Annotation &slot... (symbols)",addSlot)
+	item(drawMenu,"Annotation &slot",addSlot)
 	sep(drawMenu)
 	local shapes = sub(drawMenu,"&Shapes")
 	for _,shape in ipairs{"LINE","RECT","FILLEDRECT","ELLIPSE","FILLEDELLIPSE","ARC","FILLEDARC","BLOCKINGRECT"} do

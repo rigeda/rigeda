@@ -725,21 +725,35 @@ A symbol says where annotation shows; an annotator (a plugin) says what. The tex
 added to a part by Annotate) named their content, so a different value meant editing the symbol, and nothing but
 results could be shown.
 
-* **Slots** (core): texts of a symbol marked `data.slot = {n = 1}` (a slot of the part) or `{n = 1, pin = "D"}` (a slot
-  of a pin: two per pin, for a voltage and a current). They are empty, so hidden, until an annotator fills them; in
-  the symbol's own drawing they show a marker (`<1>`, `<D.1>`) so the symbol's author sees them. The part knows
-  nothing about what goes in them. Update from library takes the symbol's slots (they are no texts of the part's own).
+* **Slots** (core): texts marked `data.slot = {n =, attach =}`, in any document (a symbol's drawing or a schematic;
+  Dec 29 2026, decided with the user: slots are just slots). `attach` says what the slot is attached to: the drawing
+  it is in (the default: a part, once the drawing is placed), a part (`{kind = "instance", id =}`), a pin
+  (`{kind = "pin", pin =, inst =}`: a part's pin, or without inst a port of the document) or a net
+  (`{kind = "net"}`: the net at the slot's anchor, as a net label's). Putting a slot attaches it to what it is put
+  on; its right click menu attaches it again. `n` is its number among the slots of the same attachment: the order
+  the author gives (1 above, 2 below), the annotator decides what each number shows. Slots of a placed part (from
+  its drawing) are empty, so hidden, until an annotator fills them; a document's own slots show a marker (`<1>`,
+  `<D.1>`, `<R1.D.1>`, `<R1:1>`, `<net.1>`) while no annotator is on. Update from library takes the symbol's slots.
+  Old slots (`{n =, pin =}`) read as a pin's or the drawing's. A schematic placed as a part: the slots of its parts
+  name the part inside it (`inst`, `id`), a net slot the net's name when it was saved.
+* **Anchors** (core): a net label, a net slot and a probe keep a point of their own (`data.anchor`, with `from`, where
+  the object was when it was set, so paste and other moves take it along). The editor moves the text alone and the
+  point stays; moved with the wire or port the point is on, it goes with it. A text away from its point shows a
+  dotted leader line to it (lua-gl's `cnvobj.leaders`).
 * **Annotators** (core registry, `rigeda.annotators`): a plugin registers one with a function giving the text of a
-  slot of an instance (or nil). One annotator is active at a time, or none: turning one on clears every slot and the
+  slot from what it is attached to (`text(target, slot)`, `Schematic:slotTarget`: a part, a pin, a port, a net, the
+  schematic, with the instance path), or nil. Which slots to fill, and with what, is the annotator's. One annotator is active at a time, or none: turning one on clears every slot and the
   new one fills them, so information never mixes. Each annotator's plugin puts its on/off item in its own menu.
   Values beyond the slots a symbol has are dropped.
 * **Nothing is saved**: no values and no annotation state in the schematic file. The results are the source: the
   waves plugin opens a previous simulation's results (its raw file, with the netlist's names made again from the
   design) and annotation is turned on again.
 * **The waves annotator**: settings by the kind of device, the SPICE netlist's device letter (M: vth, gm, vdsat; Q: ic,
-  gm; D: id; R, C, L: the current), pins: the voltage in the first slot, the current in the second. The annotation
+  gm; D: id; R, C, L: the current), pins: the voltage in the first slot, the current in the second; a net's or a
+  port's first slot its voltage (at a pin of a part on it); the schematic's own first slot the annotation point. The annotation
   point, following cursor 1, At... and Reset stay (22). A Spectre netlist would take the kind from its device type.
-* **A connection annotator** (a plugin): a pin's first slot shows how many other pins its net reaches.
+* **A connection annotator** (a plugin): a pin's first slot shows how many other pins its net reaches, a net's first
+  slot how many pins it has.
 * Gone: the `@` namespace texts, Annotate adding texts to a part, the values kept in the file. The core's format
   namespaces (`rigeda.formats`) stay for other uses.
 
