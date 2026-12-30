@@ -1058,17 +1058,30 @@ Bash on Windows with Docker Desktop):
 ```
 bash tools/linux/package.sh [x86_64|aarch64]
 ```
-It builds the image of `tools/linux/Dockerfile` (Ubuntu 22.04, so the package runs on its glibc and newer) and runs
+It builds the image of `tools/linux/Dockerfile` (AlmaLinux 8: glibc 2.28, so the package runs on Red Hat 8 and its rebuilds, Ubuntu 20.04, Debian 10 and newer) and runs
 `tools/linux/build.sh` in it, which writes to `build/linux/<arch>/`: the folder `rigeda/`,
 `rigeda-<version>-<arch>.AppImage` and `rigeda-<version>-linux-<arch>.tar.gz`. The default architecture is x86_64;
 Docker emulates an architecture that is not the computer's (slower: the first x86_64 build on an ARM computer takes
-hours, wxWidgets most of it). What is downloaded and built is kept in the Docker volume `rigeda-linux-cache-<arch>`,
-so the next builds take minutes (`docker volume rm rigeda-linux-cache-<arch>` builds it all again). Like the Windows
+hours, wxWidgets most of it). What is downloaded and built is kept in the Docker volume `rigeda-linux-cache-alma8-<arch>`,
+so the next builds take minutes (`docker volume rm rigeda-linux-cache-alma8-<arch>` builds it all again). Like the Windows
 package, it checks that every module loads from the package alone, and lists what the package needs from the system.
+It also checks that the package needs no glibc newer than 2.28 and no C++ library newer than Red Hat 8's.
 
 **What it needs:** Docker, the module repositories beside rigeda (lua-gl, LuaTerminal, logging, tableUtils,
 subModSearcher, bit, dkjson, and switchcap: `RIGEDA_REPOS`, default `..`) and luagnuplot's source (`RIGEDA_LUAGNUPLOT`, default
 `../../C_C++/luagnuplot`). The rest it downloads, the versions of the Windows package:
+
+**Without Docker**, on a Linux with what `tools/linux/Dockerfile` installs (on Red Hat: `gcc-c++`, `gtk3-devel`,
+`gcc-toolset-13-gcc-c++`, `patchelf` from EPEL, ... ; not `readline-devel`), run `tools/linux/build.sh` with its folders
+set: `RIGEDA_SRC` (the folder of the Lua repositories, default `/src/Lua`), `RIGEDA_LUAGNUPLOT` (default
+`/src/luagnuplot`), `RIGEDA_OUT` (where the packages go, default `/out`) and `RIGEDA_CACHE` (default
+`$RIGEDA_OUT/cache`). The package then needs that system's glibc or newer: on a system newer than Red Hat 8 set
+`RIGEDA_GLIBC_MAX` to its glibc version, or `none` (no check). `RIGEDA_CXX20` is the C++20 compiler for Lanes (default
+`g++-13`, else gcc-toolset-13's g++):
+
+```
+RIGEDA_SRC=~/src/Lua RIGEDA_LUAGNUPLOT=~/src/luagnuplot RIGEDA_OUT=~/rigeda-build bash ~/src/Lua/rigeda/tools/linux/build.sh
+```
 
 | What | Version | Built as |
 |---|---|---|
@@ -1076,7 +1089,7 @@ subModSearcher, bit, dkjson, and switchcap: `RIGEDA_REPOS`, default `..`) and lu
 | wxWidgets | 3.2.2.1 | static, GTK 3, without webview, media, secret store, richtext, OpenGL |
 | wxLua | pkulchenko/wxlua (the build log has the commit) | `wx.so` (stc, html, aui, adv, core, net, base): wxWidgets is in it |
 | LuaFileSystem | 1.8.0 | `lfs.so` |
-| Lanes | 4.0.0 | `lanes_core.so` and `lanes.lua`; g++ 13 (C++20), its C++ library static |
+| Lanes | 4.0.0 | `lanes_core.so` and `lanes.lua`; g++ 13 (C++20, gcc-toolset-13), its C++ library static |
 | LuaSocket | 3.1.0 | `socket/core.so`, `mime/core.so` and its Lua files |
 | luagnuplot | the source given (it fetches gnuplot) | `libgnuplot.so` and `gnuplot.so` |
 | appimagetool | continuous | makes the AppImage |

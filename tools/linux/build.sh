@@ -1,16 +1,26 @@
 #!/bin/bash
-# build.sh: makes the Linux package of rigeda, in the Docker image of tools/linux/Dockerfile (Ubuntu 22.04). Run by
-# tools/linux/package.sh, with these folders mounted:
-#   /src/Lua         the folder of the Lua repositories: rigeda and the modules beside it (read only)
-#   /src/luagnuplot  luagnuplot's source (read only)
-#   /out             build/linux of rigeda: the package folder, the AppImage and the tar.gz go there
-#   /out/cache       what is downloaded and built once (Lua, wxWidgets, wxLua ...): the Docker volume
+# build.sh: makes the Linux package of rigeda, in the Docker image of tools/linux/Dockerfile (AlmaLinux 8): run by
+# tools/linux/package.sh, with the folders below mounted. It also runs on a Linux with what the Dockerfile installs
+# (the package then needs that system's glibc or newer): set the folders with these variables.
+#   RIGEDA_SRC        /src/Lua: the folder of the Lua repositories: rigeda and the modules beside it (read only)
+#   RIGEDA_LUAGNUPLOT /src/luagnuplot: luagnuplot's source (read only)
+#   RIGEDA_OUT        /out: build/linux of rigeda: the package folder, the AppImage and the tar.gz go there
+#   RIGEDA_CACHE      $RIGEDA_OUT/cache: what is downloaded and built once (Lua, wxWidgets, wxLua ...); in Docker the
+#                     volume
 #                    rigeda-linux-cache
 # What it builds (the versions are those of the Windows package):
 #   Lua 5.3.6 as liblua53.so: rigeda and every C module use it (like lua53.dll)
 #   wxWidgets 3.2.2.1 (static, GTK 3) and wxLua into wx.so: the GUI needs only GTK 3 from the system
 #   LuaFileSystem 1.8.0, Lanes, LuaSocket, luagnuplot (gnuplot.so, libgnuplot.so)
 set -euo pipefail
+SRC=${RIGEDA_SRC:-/src/Lua}
+GNUPLOTSRC=${RIGEDA_LUAGNUPLOT:-/src/luagnuplot}
+OUT=${RIGEDA_OUT:-/out}
+# RIGEDA_CXX20: the C++20 compiler for Lanes (default g++-13, else gcc-toolset-13's g++, else g++)
+CXX20=${RIGEDA_CXX20:-$(command -v g++-13 || { [ -x /opt/rh/gcc-toolset-13/root/usr/bin/g++ ] \
+	&& echo /opt/rh/gcc-toolset-13/root/usr/bin/g++; } || echo g++)}
+# RIGEDA_GLIBC_MAX: the newest glibc the package may need (default 2.28, Red Hat 8; none: no check)
+GLIBC_MAX=${RIGEDA_GLIBC_MAX:-2.28}
 
 LUA_VERSION=5.3.6
 WX_VERSION=3.2.2.1
@@ -20,7 +30,7 @@ LANES_TAG=v4.0.0
 SOCKET_TAG=v3.1.0
 
 ARCH=$(uname -m)				# x86_64 or aarch64: the platform Docker runs
-CACHE=/out/cache
+CACHE=${RIGEDA_CACHE:-$OUT/cache}
 PREFIX=$CACHE/prefix			# what is built: include/, lib/, bin/
 JOBS=$(nproc)
 mkdir -p "$CACHE" "$PREFIX/lib" "$PREFIX/include"
@@ -97,7 +107,7 @@ fi
 if [ ! -f "$PREFIX/lib/lanes_core.so" ]; then
 	log "Lanes $LANES_TAG"
 	module https://github.com/LuaLanes/lanes.git "$LANES_TAG" lanes
-	g++-13 -std=c++20 src/*.cpp -o "$PREFIX/lib/lanes_core.so" $MODFLAGS -lpthread -static-libstdc++ -static-libgcc
+	"$CXX20" -std=c++20 src/*.cpp -o "$PREFIX/lib/lanes_core.so" $MODFLAGS -lpthread -static-libstdc++ -static-libgcc
 	cp src/lanes.lua "$PREFIX/lib/lanes.lua"
 fi
 
@@ -116,7 +126,7 @@ fi
 # luagnuplot: libgnuplot.so (gnuplot as a library) and gnuplot.so (the Lua module), without readline, zlib and gd
 if [ ! -f "$PREFIX/lib/gnuplot.so" ]; then
 	log "luagnuplot"
-	rm -rf "$CACHE/luagnuplot" && cp -r /src/luagnuplot "$CACHE/luagnuplot" && rm -rf "$CACHE/luagnuplot/build"
+	rm -rf "$CACHE/luagnuplot" && cp -r "$GNUPLOTSRC" "$CACHE/luagnuplot" && rm -rf "$CACHE/luagnuplot/build"
 	cd "$CACHE/luagnuplot"
 	mkdir -p build/inc && cp "$LUAINC"/*.h build/inc/
 	bash build.sh > "$CACHE/luagnuplot.log" 2>&1 || { tail -30 "$CACHE/luagnuplot.log"; exit 1; }
@@ -127,14 +137,14 @@ if [ ! -f "$PREFIX/lib/gnuplot.so" ]; then
 fi
 
 # The package folder (as the tar.gz unpacks and as the AppImage's AppDir), made in the container (a Windows /out
-# would not keep the exact names, the permissions and the links), then copied to /out/rigeda
-VERSION=$(sed -n 's/^_VERSION = "\([0-9.]*\)".*/\1/p' /src/Lua/rigeda/src/rigeda.lua)
-WORK=/tmp/pkg
+# would not keep the exact names, the permissions and the links), then copied to $OUT/rigeda
+VERSION=$(sed -n 's/^_VERSION = "\([0-9.]*\)".*/\1/p' "$SRC/rigeda/src/rigeda.lua")
+WORK=${TMPDIR:-/tmp}/rigeda-pkg
 APP=$WORK/rigeda
 rm -rf "$WORK"
 log "the package: rigeda $VERSION"
 rm -rf "$APP" && mkdir -p "$APP/lua"
-R=/src/Lua/rigeda
+R=$SRC/rigeda
 gcc -O2 -I"$LUAINC" "$R/tools/rigeda.c" -o "$APP/rigeda" -L"$PREFIX/lib" -llua53 -Wl,-rpath,'$ORIGIN' -lm -ldl
 cp "$PREFIX/lib/liblua53.so" "$PREFIX/lib/wx.so" "$PREFIX/lib/lfs.so" "$PREFIX/lib/lanes_core.so" \
 	"$PREFIX/lib/gnuplot.so" "$PREFIX/lib/libgnuplot.so" "$APP/"
@@ -146,7 +156,7 @@ for f in wx.so lfs.so lanes_core.so gnuplot.so libgnuplot.so; do patchelf --set-
 for f in socket/core.so mime/core.so; do patchelf --set-rpath '$ORIGIN/..' "$APP/$f"; done
 # the module repositories: their src as lua/<repository>/src
 for r in lua-gl LuaTerminal logging tableUtils subModSearcher bit dkjson; do
-	mkdir -p "$APP/lua/$r" && cp -r "/src/Lua/$r/src" "$APP/lua/$r/src"
+	mkdir -p "$APP/lua/$r" && cp -r "$SRC/$r/src" "$APP/lua/$r/src"
 	find "$APP/lua/$r" -name '*.orig' -delete
 done
 # Linux finds files by their exact name: require("submodsearcher") needs this name
@@ -156,7 +166,7 @@ mv "$APP/lua/subModSearcher" "$APP/lua/submodsearcher"
 for f in src plugins libs userconfig.lua LICENSE README.md; do cp -r "$R/$f" "$APP/"; done
 # switchcap, the repository beside rigeda, as switchcap/ (its plugin finds src at ../../src)
 for f in src rigeda/plugin rigeda/library rigeda/README.md LICENSE README.md; do
-	mkdir -p "$(dirname "$APP/switchcap/$f")" && cp -r "/src/Lua/switchcap/$f" "$APP/switchcap/$f"
+	mkdir -p "$(dirname "$APP/switchcap/$f")" && cp -r "$SRC/switchcap/$f" "$APP/switchcap/$f"
 done
 # config.lua: the shipped one, with switchcap (ngspice: the system's, on the PATH)
 LD_LIBRARY_PATH="$PREFIX/lib" "$PREFIX/bin/lua" "$R/tools/shipconfig.lua" "$R/config.lua" "$APP/config.lua"
@@ -166,7 +176,7 @@ cp "$R/tools/linux/THIRD-PARTY.txt" "$APP/"
 # Check: every module rigeda needs loads from the package alone
 log "check"
 cp "$PREFIX/bin/lua" "$APP/lua-check" && patchelf --set-rpath '$ORIGIN' "$APP/lua-check"
-cat > /tmp/check.lua <<CHECK
+cat > "$WORK/check.lua" <<CHECK
 package.path = "$APP/src/?.lua;$APP/src/?/init.lua;$APP/lua/?.lua;$APP/lua/?/init.lua;$APP/lua/?/src/?.lua"
 	.. ";$APP/switchcap/src/?.lua"
 local APP = "$APP"
@@ -192,18 +202,31 @@ end
 for _,b in ipairs(bad) do print("NOT LOADED "..b) end
 os.exit(#bad == 0 and 0 or 1)
 CHECK
-LD_LIBRARY_PATH= "$APP/lua-check" /tmp/check.lua
+LD_LIBRARY_PATH= "$APP/lua-check" "$WORK/check.lua"
 rm "$APP/lua-check"
 echo "every module loads from the package"
 echo "needs from the system:"
 for f in "$APP"/rigeda "$APP"/*.so "$APP"/socket/core.so "$APP"/mime/core.so; do ldd "$f"; done \
 	| awk '{print $1}' | grep -v "^/" | grep -v "liblua53\|libgnuplot\|linux-vdso" | sort -u | tr '\n' ' '
 echo
+# The newest glibc and C++ library the package needs: with the default RIGEDA_GLIBC_MAX, Red Hat 8's glibc (2.28) and
+# C++ library (GLIBCXX 3.4.25) at most
+newest() { for f in "$APP"/rigeda "$APP"/*.so "$APP"/socket/core.so "$APP"/mime/core.so; do objdump -T "$f"; done \
+	| grep -o "$1[0-9.]*" | sort -V -u | tail -1 || true; }
+GLIBC=$(newest 'GLIBC_2\.') GLIBCXX=$(newest 'GLIBCXX_3\.')
+echo "needs $GLIBC ${GLIBCXX:-(no libstdc++)}"
+if [ "$GLIBC_MAX" != none ]; then
+	[ "$(printf '%s\n' "$GLIBC" "GLIBC_$GLIBC_MAX" | sort -V | tail -1)" = "GLIBC_$GLIBC_MAX" ] \
+		|| { echo "needs a glibc newer than $GLIBC_MAX (RIGEDA_GLIBC_MAX=none: no check)"; exit 1; }
+	[ "$GLIBC_MAX" != 2.28 ] || [ -z "$GLIBCXX" ] \
+		|| [ "$(printf '%s\n' "$GLIBCXX" GLIBCXX_3.4.25 | sort -V | tail -1)" = GLIBCXX_3.4.25 ] \
+		|| { echo "needs a libstdc++ newer than GLIBCXX_3.4.25, Red Hat 8's"; exit 1; }
+fi
 
 # The tar.gz (a folder rigeda-<version>) and the AppImage
 log "tar.gz"
 cd "$WORK" && cp -a rigeda "rigeda-$VERSION"
-tar -czf "/out/rigeda-$VERSION-linux-$ARCH.tar.gz" "rigeda-$VERSION" && rm -rf "rigeda-$VERSION"
+tar -czf "$OUT/rigeda-$VERSION-linux-$ARCH.tar.gz" "rigeda-$VERSION" && rm -rf "rigeda-$VERSION"
 
 log "AppImage"
 fetch "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$ARCH.AppImage" appimagetool
@@ -224,7 +247,7 @@ Icon=rigeda
 Categories=Development;Electronics;
 Terminal=false
 DESKTOP
-ARCH=$ARCH "$CACHE/appimagetool" --appimage-extract-and-run "$DIR" "/out/rigeda-$VERSION-$ARCH.AppImage" > /out/appimagetool.log 2>&1 \
-	|| { tail -20 /out/appimagetool.log; exit 1; }
-rm -rf /out/rigeda && cp -r "$APP" /out/rigeda && rm -rf "$WORK"
-ls -la /out/*.AppImage /out/*.tar.gz
+ARCH=$ARCH "$CACHE/appimagetool" --appimage-extract-and-run "$DIR" "$OUT/rigeda-$VERSION-$ARCH.AppImage" > "$OUT/appimagetool.log" 2>&1 \
+	|| { tail -20 "$OUT/appimagetool.log"; exit 1; }
+rm -rf "$OUT/rigeda" && cp -r "$APP" "$OUT/rigeda" && rm -rf "$WORK"
+ls -la "$OUT"/*.AppImage "$OUT"/*.tar.gz
