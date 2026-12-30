@@ -27,10 +27,9 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
-* 2026-12-30: one rule for a click (`Schematic:shapeAt`): the closest shape or wire on whose line the click is, or
-  inside which when it is closed (a rectangle, an ellipse, a filled shape, a text box); of equal ones the smaller.
-  The part's bounding box no longer counts. The sheets' zone strip is four thin rectangles: a click in it or in the
-  title block selects the sheet, inside the inner border what is drawn there.
+* 2026-12-30: clicks inside a sheet: a wire before a part's body, the smallest part, and a part's drawing areas
+  (`data.drawingArea`: the sheets' inner border) are not its body, so the zone strip and the title block select the
+  sheet and its inside what is drawn there (`Schematic:instanceAt`; symbols.lua `drawingAreas`).
 * 2026-12-30: SPICE directive parts in the ngspice library (made by `tools/makengspice.lua`): OP, TRAN, AC, DC, NOISE,
   TF, IC, NODESET, SAVE (the net ones with a pin), OPTIONS, TEMP, PARAM, INCLUDE, LIB, each writing its line from its
   properties; no .meas (ngspice runs none in batch mode with a raw file). Property texts take `?( ... )` as the
