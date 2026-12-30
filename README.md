@@ -670,7 +670,8 @@ So everything the core and the plugins learn about R comes from the files of `li
   17 x 11 in). Its code fills in the names and dates, puts the ruler origin on the paper's corner and sets the paper
   for printing. Made by `tools/makesheets.lua`.
 * **plugins/ngspice/library**: the library **ngspice**, with the ngspice plugin: ngspice parts the basic library does
-  not have, such as SWCLK (a switch closed by its own clock). See the
+  not have, such as SWCLK (a switch closed by its own clock), and a part for each SPICE analysis and directive (TRAN,
+  AC, DC, OP, NOISE, IC, PARAM, INCLUDE ...) that writes its line from its properties. See the
   [ngspice plugin](plugins/ngspice/README.md).
 
 Every part has a blocking rectangle over its body (View > Show > Blocking rectangles): the guided and auto routers keep
@@ -827,8 +828,10 @@ resolves, it reports it.
 1. The installed rigeda comes with ngspice. From the source: install ngspice; if `ngspice_con` is not on the PATH,
    Tools > Plugin manager > ngspice > Settings, and set `ngspice` to the program (or its folder). A relative path is
    relative to the configuration's folder, else to rigeda's folder.
-2. Place a **SPICE** part (basic library) and set its TEXT to an analysis, such as `.tran 10u 3m` or
-   `.ac dec 20 1 1meg`.
+2. Place an analysis from the ngspice library, **TRAN**, **AC**, **DC**, **OP** ..., and fill in its properties
+   (TSTEP, TSTOP ...). Parts such as **IC**, **NODESET** and **NOISE** go on a net with their pin; **PARAM**,
+   **INCLUDE**, **LIB**, **OPTIONS** and **TEMP** set up the deck. For any other line, a **SPICE** part (basic
+   library) takes it as it is, such as `.tran 10u 3m`.
 3. Press F9 (Tools > ngspice > Simulate). The simulation runs in the background: the status bar shows it, and
    Tools > Stop background jobs ends it.
 4. The waveform viewer opens with the results.

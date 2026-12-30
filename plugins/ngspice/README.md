@@ -7,8 +7,9 @@ Needs the netlister plugin.
 
 1. The installed rigeda comes with ngspice. From the source: install ngspice; if `ngspice_con` is not on the PATH,
    set the plugin's `ngspice` setting (Tools > Plugin manager > ngspice > Settings) to the program or its folder.
-2. Place a **SPICE** part (basic library) and set its TEXT to an analysis, such as `.tran 10u 3m` or
-   `.ac dec 20 1 1meg`. Several SPICE parts give several analyses.
+2. Place an analysis from the ngspice library (**TRAN**, **AC**, **DC**, **OP**, **NOISE**, **TF**) and fill in
+   its properties, or a **SPICE** part (basic library) with any line, such as `.tran 10u 3m`. Several give several
+   analyses.
 3. Press F9 (Tools > ngspice > Simulate). The simulation runs in the background: the status bar shows it, the log
    shows ngspice's lines, and Tools > Stop background jobs ends it.
 4. The waveform viewer (the waves plugin) opens with the results.
@@ -26,6 +27,31 @@ Parts are added to it as they are needed.
 | Part | What it is | Properties |
 |---|---|---|
 | **SWCLK** | a switch closed by its own clock: closed for DUTY of each period 1/FS, starting at DELAY (an ngspice voltage controlled switch, its clock source and its `.model` line) | FS (1meg), DUTY (0.05), DELAY (0), RON (100 ohm) |
+
+**SPICE directives**: a part for each analysis and directive writes its line from its properties, and its symbol
+shows the line. An empty optional property is left out of the line. The parts about a net have a pin: put it on the
+net (as a ground symbol), and the line names that net. For any other line use the basic library's SPICE part.
+
+| Part | Line | Properties (defaults) |
+|---|---|---|
+| **OP** | `.op` | EXTRA |
+| **TRAN** | `.tran TSTEP TSTOP [TSTART [TMAX]] [uic]` | TSTEP (1u), TSTOP (1m), TSTART (0), TMAX, UIC (`uic`), EXTRA |
+| **AC** | `.ac SWEEP POINTS FSTART FSTOP` | SWEEP (dec), POINTS (10), FSTART (1), FSTOP (1g), EXTRA |
+| **DC** | `.dc SOURCE START STOP STEP [SOURCE2 START2 STOP2 STEP2]` | SOURCE (V1), START (0), STOP (1), STEP (0.01), the second sweep |
+| **NOISE** (pin) | `.noise v(<net>) SOURCE SWEEP POINTS FSTART FSTOP [PTSPERSUM]` | SOURCE (V1), SWEEP, POINTS, FSTART, FSTOP, PTSPERSUM |
+| **TF** (pin) | `.tf v(<net>) SOURCE` | SOURCE (V1) |
+| **IC** (pin) | `.ic v(<net>)=VALUE` | VALUE (0) |
+| **NODESET** (pin) | `.nodeset v(<net>)=VALUE` | VALUE (0) |
+| **SAVE** (pin) | `.save v(<net>)`: a deck with a `.save` keeps only what is saved | EXTRA (more vectors) |
+| **OPTIONS** | `.options TEXT` | TEXT (method=gear) |
+| **TEMP** | `.temp TEMP` | TEMP (27) |
+| **PARAM** | `.param NAME=VALUE` (values use it as `{NAME}`) | NAME (p1), VALUE (1) |
+| **INCLUDE** | `.include FILE` (absolute, or relative to the deck in `sim/`) | FILE |
+| **LIB** | `.lib FILE [SECTION]` | FILE, SECTION (tt) |
+
+`.options`, `.temp`, `.param`, `.include` and `.lib` go to the top of the netlist, the others to the bottom. There
+is no `.meas` part: ngspice runs no `.meas` in batch mode with a raw file, as this plugin runs it. The directive
+parts are made by `tools/makengspice.lua`.
 
 Its parts are made like any library's (see Components and libraries in rigeda's documentation): a folder with a
 `component.lua`, a symbol and a `netlist.ngspice.lua`.

@@ -27,6 +27,10 @@ to **Done** with the date. The design behind the tasks is in [Plan.md](Plan.md).
 
 ## Done
 
+* 2026-12-30: SPICE directive parts in the ngspice library (made by `tools/makengspice.lua`): OP, TRAN, AC, DC, NOISE,
+  TF, IC, NODESET, SAVE (the net ones with a pin), OPTIONS, TEMP, PARAM, INCLUDE, LIB, each writing its line from its
+  properties; no .meas (ngspice runs none in batch mode with a raw file). Property texts take `?( ... )` as the
+  netlister's templates do.
 * 2026-12-29: annotation slots are just slots (Plan 23): in any document, attached to the drawing, a part, a pin or a
   net (`data.slot.attach`, set by where the slot is put; right click: attach again), `Schematic:slots`,
   `slotTarget`, `attachAt`, `setSlotAttach`; annotators get `text(target, slot)`. Net labels and net slots keep

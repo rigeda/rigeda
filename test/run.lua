@@ -2853,7 +2853,8 @@ test("the ngspice library (with the ngspice plugin): SWCLK",function()
 		assert(prj:save())
 	end
 	local lib = prj:library("ngspice")
-	eq(names(lib:components()),"SWCLK","its parts")
+	eq(names(lib:components()),"AC,DC,IC,INCLUDE,LIB,NODESET,NOISE,OP,OPTIONS,PARAM,SAVE,SWCLK,TEMP,TF,TRAN",
+		"its parts: SWCLK and the directives")
 	local c = assert(lib:component("SWCLK"))
 	eq(c:prefix(),"S","its prefix")
 	eq(#c:pins(),2,"two pins")
@@ -2874,6 +2875,61 @@ test("the ngspice library (with the ngspice plugin): SWCLK",function()
 	check(text:find("\nS1 in out clk_S1 0 sw_S1\n",1,true),"the switch, closed by its own clock: "..text)
 	check(text:find("\nVclk_S1 clk_S1 0 PULSE(0 1 0 1n 1n {0.05/2meg-1n} {1/2meg})\n",1,true),"its clock source")
 	check(text:find("\n.model sw_S1 sw vt=0.5 vh=0.1 ron=100 roff=1e12\n",1,true),"its model, at the top")
+end)
+
+test("the ngspice library: SPICE directive parts",function()
+	local _,_,NL = loadPhase3Plugins()
+	local prj = stdProject()
+	if not prj:library("ngspice") then
+		assert(prj:addLibrary{name = "ngspice",path = PLUGINDIR.."/ngspice/library",pathMode = "relative",componentMode = "linked"})
+		assert(prj:save())
+	end
+	local sch = freshSchematic("directives")
+	local B = builder(sch,"std")
+	local v = B.place("V",0,0,"V1",{DC = "1"})
+	local r = B.place("R",200,0,"R1",{VALUE = "1k"})
+	local cap = B.place("C",400,0,"C1",{VALUE = "1p"})
+	B.label("in",v,"P") B.label("in",r,"1")
+	B.label("out",r,"2") B.label("out",cap,"1")
+	B.ground(v,"N") B.ground(cap,"2")
+	local function put(name,x,y,props)
+		local d = assert(sch:place("ngspice",name,nil,x,y))
+		for k,val in pairs(props or {}) do d:setProperty(k,val) end
+		return d
+	end
+	local tran = put("TRAN",0,-300,{TSTEP = "1n",TSTOP = "10u"})
+	eq(tran.ref,"#TRAN?","a directive's reference: not numbered")
+	put("AC",0,-400)
+	put("DC",0,-500,{SOURCE = "V1",START = "0",STOP = "2",STEP = "0.1"})
+	put("OP",0,-600)
+	put("PARAM",0,-700,{NAME = "rval",VALUE = "2k"})
+	put("OPTIONS",0,-800,{TEXT = "method=gear"})
+	local ic = put("IC",600,0,{VALUE = "0.5"})
+	B.label("out",ic,"1")
+	local noise = put("NOISE",800,0)
+	B.label("out",noise,"1")
+	local text,problems = NL.netlist(sch)
+	eq(table.concat(problems,"; "),"","no problems")
+	check(text:find("\n.tran 1n 10u 0\n",1,true),".tran from its properties (the empty ones left out): "..text)
+	check(text:find("\n.ac dec 10 1 1g\n",1,true),".ac")
+	check(text:find("\n.dc V1 0 2 0.1\n",1,true),".dc: no second sweep")
+	check(text:find("\n.op\n",1,true),".op")
+	check(text:find("\n.ic v(out)=0.5\n",1,true),".ic on the net of its pin")
+	check(text:find("\n.noise v(out) V1 dec 10 1 1g\n",1,true),".noise at the net of its pin")
+	local pPos,tPos = text:find(".param rval=2k",1,true),text:find(".tran",1,true)
+	check(pPos and pPos < tPos,".param at the top")
+	check(text:find(".options method=gear",1,true),".options")
+	-- the symbol shows the line, its empty optional parts left out
+	local shown
+	for _,o in ipairs(tran:propertyTexts()) do if o.data.format:find(".tran",1,true) then shown = o.data.text end end
+	eq(shown,".tran 1n 10u 0","the symbol shows the line")
+	tran:setProperty("TMAX","10n")
+	tran:setProperty("UIC","uic")
+	for _,o in ipairs(tran:propertyTexts()) do if o.data.format:find(".tran",1,true) then shown = o.data.text end end
+	eq(shown,".tran 1n 10u 0 10n uic","and its optional parts when they are set")
+	text = NL.netlist(sch)
+	check(text:find("\n.tran 1n 10u 0 10n uic\n",1,true),"the netlist too")
+	sch.dirty = false
 end)
 
 test("netlister: buses and names",function()

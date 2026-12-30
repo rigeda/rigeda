@@ -12,7 +12,8 @@
 -- of the drawing the instance was made from: a linked instance whose library drawing changed is updated on opening.
 --
 -- Property texts: a TEXT object of a representation's drawing with data.format is the display of properties. Its text
--- is data.format with every $(NAME) replaced by the instance's property NAME ($(ref) is the reference). The core keeps
+-- is data.format with every $(NAME) replaced by the instance's property NAME ($(ref) is the reference; ?( ... ) shows
+-- only when every $() in it has a value, as in the netlister's templates). The core keeps
 -- the text up to date when a property changes. Namespaces: $(<prefix><key>) with a prefix a plugin registered
 -- (registerFormat; rigeda.formats) is a value its resolver gives, not a property: the waves plugin's $(@gm) is a
 -- simulation result (back annotation). "|<printf format>" after the key formats a number (default: engineering
@@ -147,11 +148,12 @@ function eng(v)
 	return string.format("%.4g",m)..PREFIX[e]
 end
 
--- Expand a display format for an instance. Unknown properties give "". A namespace value that is missing makes the
--- whole text empty: returns the text and true when it is hidden so
+-- Expand a display format for an instance. Unknown properties give "". ?( ... ) is shown only when every $() directly
+-- in it has a value (an empty value is no value), as in the netlister's templates: .tran $(TSTEP) $(TSTOP)?( $(TMAX)).
+-- A namespace value that is missing makes the whole text empty: returns the text and true when it is hidden so
 function expand(format,inst)
 	local hidden
-	local text = format:gsub("%$(%b())",function(b)
+	local function value(b)
 		local name = b:sub(2,-2)
 		local resolver = resolvers[name:sub(1,1)]
 		if resolver then
@@ -179,7 +181,21 @@ function expand(format,inst)
 			return ""
 		end
 		return tostring(v)
-	end)
+	end
+	local function run(str)
+		local all = true
+		str = str:gsub("%?(%b())",function(b)
+			local t,ok = run(b:sub(2,-2))
+			return ok and t or ""
+		end)
+		str = str:gsub("%$(%b())",function(b)
+			local v = value(b)
+			if v == nil or v == "" then all = false end
+			return v or ""
+		end)
+		return str,all
+	end
+	local text = run(format)
 	if hidden then
 		return "",true
 	end
