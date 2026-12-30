@@ -13,6 +13,7 @@ Using rigeda:
 * [Dependencies](#dependencies)
 * [Make a project](#make-a-project)
 * [Draw a schematic](#draw-a-schematic)
+  * [Make the schematic](#make-the-schematic)
   * [Place a part](#place-a-part)
   * [Draw a wire](#draw-a-wire)
   * [Name a net](#name-a-net)
@@ -153,19 +154,33 @@ The tests also use `tools/symbols.lua` (in this repository).
 
 ## Make a project
 
-Projects are made and opened in the project manager's window (the projectmanager plugin), or from the Lua terminal
-(`rigeda.newLibrary(folder, name)`, `rigeda.openLibrary(folder)`): a project is the library you work on.
+The core has no window for projects: it opens a library (the project) from the command line or from the Lua
+terminal, and the project manager (the projectmanager plugin, bundled and loaded) gives it a window. Each section
+below starts with what the core alone does, then the way the bundled plugins do it.
+
+**With the core alone** (the Lua terminal: Tools > Lua terminal, Ctrl+T):
+
+```lua
+prj = rigeda.newLibrary("C:/work/amp", "amp")     -- a new project (a library) in that folder
+prj = rigeda.openLibrary("C:/work/amp")           -- or open one
+prj:addLibrary{name = "basic", path = "C:/rigeda/libs/basic", pathMode = "relative", componentMode = "linked"}
+prj:save()                                        -- writes its list of libraries
+```
+
+Starting rigeda with the folder (`lua main.lua C:/work/amp`, or `rigeda.exe C:/work/amp`) opens it too. Every
+library a project uses is in its own list: the core knows no other.
+
+**With the project manager:**
 
 1. Open the project manager: Tools > Project manager > Open the project manager (Ctrl+M). It also opens at start.
 2. Click **New project**, choose a folder and give the project a name.
-3. Click **New schematic** and give it a name. It opens in the main window.
-4. To use another library: click **Add a library**, choose its folder, give it a name and choose "this project".
+3. To use another library: click **Add a library**, choose its folder, give it a name and choose "this project".
    Then choose whether its path is kept relative or absolute, and whether its components are linked (read from the
    library) or embedded (copied into the project).
 
-The application's libraries (basic and sheets, and the ones you add to them) are listed under Libraries in the project
-manager's tree, with or without a project. Placing a part from one adds the library to the project: you are asked
-whether its path is kept relative or absolute and its parts linked or embedded.
+The project manager also keeps the **application's libraries** (basic and sheets, and the ones you add to them):
+they are listed under Libraries in its tree, with or without a project. Placing a part from one adds the library to
+the project: you are asked whether its path is kept relative or absolute and its parts linked or embedded.
 
 **Add a library for every project:**
 
@@ -175,15 +190,47 @@ whether its path is kept relative or absolute and its parts linked or embedded.
 
 ## Draw a schematic
 
+### Make the schematic
+
+A schematic is a component of the project with a `schematic.sch` file: the same whether it is the whole circuit
+or a block placed in another schematic ([Make a block](#make-a-block-a-component-with-a-schematic-and-a-symbol)).
+
+**With the core alone:**
+
+```lua
+prj = rigeda.library()                -- the open project
+prj:newSchematic("top")               -- the folder top/ with component.lua and schematic.sch
+rigeda.openSchematic("top")           -- it opens in the main window
+```
+
+**With the project manager:**
+
+1. Click **New schematic** (or right click the project > New schematic...) and give it a name.
+2. It opens in the main window. Draw the inside: place parts, draw wires and name the nets, as below.
+
+To open it again later: double click it under the project in the tree (or `rigeda.openSchematic("top")`).
+
 ### Place a part
 
-1. In the project manager, find the part: under Libraries (opened in the tree), or Search.
-2. Double click it (or select it and click **Place**). It follows the mouse.
+**With the core alone:** the library must be in the project's list (see [Make a project](#make-a-project)).
+
+```lua
+editor = require("rigeda.editor")
+editor.place("basic", "R")                    -- it follows the mouse: R rotates, H and V flip, a click puts it down
+rigeda.schematic():place("basic", "R", nil, 100, 100)   -- or put it at x, y
+```
+
+**With the project manager:**
+
+1. Find the part: under Libraries (opened in the tree), or Search.
+2. Double click it (or select it and click **Place**). It follows the mouse. A library not yet in the project is
+   added to it first.
 3. Press R to rotate it, H or V to flip it.
 4. Click to put it down.
 
-A placed part gets a reference like `R?`. Type the reference in the Properties page, or number them all with
-Tools > Project manager > Number the references.
+A placed part gets a reference like `R?` (its component's prefix and `?`). Give it its number with
+`inst:setRef("R1")` or in the Properties page, or number them all with the project manager's Tools > Project
+manager > Number the references.
 
 ### Draw a wire
 
@@ -194,7 +241,7 @@ Tools > Project manager > Number the references.
 5. Press Esc to leave the wire tool.
 
 The button under the wire tool picks the router: manual, manual orthogonal, guided orthogonal or auto. The guided and
-auto routers keep wires off the parts' bodies.
+auto routers keep wires off the parts' bodies. From the Lua terminal: `rigeda.schematic():wire{x1, y1, x2, y2, ...}`.
 
 ### Name a net
 
@@ -203,12 +250,14 @@ auto routers keep wires off the parts' bodies.
 3. Click on the wire.
 
 Wires with the same name are connected, wherever they are. A net without a label gets a name like `_autoN2`; that
-number can change, a label keeps a name. To see or change a net's name, click its wire: the Properties page shows the
-net.
+number can change, a label keeps a name.
 
 A label names the net at its point, where you clicked. To make it easier to read near other parts and wires, move
 the label's text alone (drag it, or select it and use Move): its point stays on the wire and a dotted line joins
 them. Moved together with its wire, the point goes with the wire.
+
+To see the nets' names with the core alone: `for _, n in ipairs(rigeda.schematic():nets()) do print(n:name()) end`.
+With the properties plugin, click a wire: the Properties page shows its net, and its name can be changed there.
 
 ### Make a bus
 
@@ -224,12 +273,22 @@ and blue (Edit > Preferences > Net styles).
 2. It is ten parts in the netlist, R1 ... R10.
 
 A pin's wire gives every copy the same signal, or each copy its own signal when the wire is a bus that many times
-wider. Annotate leaves ranges alone.
+wider. The project manager's numbering leaves ranges alone.
 
 ### Change a part's properties
 
+**With the core alone:**
+
+```lua
+r = rigeda.schematic():instance("R1") -- by its reference (or its id)
+r:setProperty("VALUE", "10k")
+r:addText("$(VALUE)")                 -- show it on the schematic ($(NAME) is the value)
+```
+
+**With the properties plugin** (the Properties page of the side panel):
+
 1. Click the part.
-2. In the **Properties** page (side panel), edit a value.
+2. Edit a value.
 3. Tick **Show** to put the property's text on the schematic. Change **Format** to change that text (`$(NAME)` is
    the value).
 4. **Add** and **Remove** change this part's own properties.
@@ -255,7 +314,23 @@ screen's colors.
 
 ## Make a part (a component with a symbol)
 
-1. In the project manager, click **New component** (or right click a library > New component).
+A part is a folder with a `component.lua` (what it is: [Components](#components)) and a drawing, its symbol.
+
+**With the core alone:**
+
+1. Make it and open its symbol:
+   ```lua
+   lib = rigeda.library()                              -- the project, or a library opened as the project
+   c = lib:newComponent("DIODE", {description = "Diode", prefix = "D"})   -- DIODE/component.lua and symbol.dia
+   rigeda.openSchematic(c:representation("symbol"))    -- the empty symbol opens in the main window
+   ```
+2. Draw it and put its pins, texts and slots (steps 3 to 7 below), and save (Ctrl+S).
+3. Its pins and properties: edit `component.lua` in a text editor (the fields: [Components](#components)), then
+   `lib:refresh()`.
+
+**With the project manager:**
+
+1. Click **New component** (or right click a library > New component).
 2. Give it a name and a description. Its empty symbol opens in the main window.
 3. Draw the symbol with the shapes of the left bar.
 4. Put the pins: press P, type the first pin's name (`1`, or `A1`: a number at the end counts up), then click where
@@ -265,30 +340,54 @@ screen's colors.
    where annotators may show information (simulation results ...): Draw > Annotation slot, then click on a pin for
    the pin's slots (usually two per pin) or elsewhere for the part's.
 7. Save (Ctrl+S).
-8. In the project manager, right click the component > **Component settings...**:
+8. Right click the component > **Component settings...** (it writes the component's `component.lua`):
    1. Type its description and its reference prefix (`R` gives `R?`, then `R1` ...).
    2. Add its properties: type a name (`VALUE`), a default value and a description, tick "Shown on the schematic"
       if it should show, then click **Add**. Click a property to change it (then **Update**), or Remove, Up, Down.
    3. Pins: by default they are the symbol's pins, numbered in the order you put them. To give them other numbers
       or types, untick that box, click a pin, type its number and type, then **Update pin**.
-   4. Click **OK**. It is written to the component's `component.lua`.
-9. Parts placed before take the changes with right click > Update from library.
+   4. Click **OK**.
 
-For the netlist, add a `netlist.ngspice.lua` (see the netlister plugin).
+Steps 3 to 7 are the core's drawing tools, the same either way. Parts placed before take the changes with right
+click > Update from library (a core item of the part's menu). For the netlist, add a `netlist.ngspice.lua` (see the
+netlister plugin).
 
 ## Make a block (a component with a schematic and a symbol)
+
+A block is a component whose folder has a schematic: placed in another schematic, it is a part with an inside. The
+core makes no other difference: placing it, its properties and its reference are as for any part. What its folder
+holds decides the rest (the table in [Components](#components)).
+
+**With the core alone:**
+
+1. Make the schematic and draw the inside as in [Make the schematic](#make-the-schematic): `prj:newSchematic("inverter")`,
+   `rigeda.openSchematic("inverter")`.
+2. Put a port where each signal leaves the block: press P, type the port's name (it is the pin's name outside), then
+   click on the wire's end. Save.
+3. A symbol (optional: without one the schematic itself is placed, its ports as its pins):
+   ```lua
+   c = prj:component("inverter")
+   c:addRepresentation{name = "symbol", file = "symbol.dia"}
+   c:setFields{default = "symbol", prefix = "U"}        -- the symbol is what is placed, as U?
+   rigeda.openSchematic(c:representation("symbol"))
+   ```
+   Draw it with a pin for each port, named as the port, and save.
+4. Place it like any part: `require("rigeda.editor").place(prj.name, "inverter")`.
+5. To go into it: right click it > **Descend** (or `rigeda.descend(rigeda.schematic():instance("U1"))`). `rigeda.ascend()` comes back up, with the
+   block selected. If the schematic has unsaved changes, you are asked first: save them, drop them, or stay.
+
+**With the project manager:**
 
 1. Click **New schematic** and draw the inside.
 2. Put a port where each signal leaves the block: press P, type the port's name (it is the pin's name outside), then
    click on the wire's end.
 3. Save.
-4. In the project manager, right click the schematic > **Make a symbol for the schematic**. You get a box with a pin
-   for each port. Change it as you like and save.
+4. Right click the schematic > **Make a symbol for the schematic**. You get a box with a pin for each port, placed by
+   default, and the reference prefix U. Change it as you like and save.
 5. Place the block like any part. To go into it: select it and click the down arrow on the right bar (Alt+Down), or
    right click it > Descend. The title shows where you are, as `inverter / schematic (in ringosc > U3)`. The up
    arrow (Alt+Up) goes back to the schematic above, with the block selected. Both arrows are also on the project
-   manager's bar and in Tools > Project manager. If the schematic has unsaved changes, you are asked first: save
-   them, drop them, or stay.
+   manager's bar and in Tools > Project manager.
 6. The project manager's Hierarchy tab shows the whole design: each schematic of the project with its parts, and a
    block's parts below it. The schematic open now is selected and bold there (ringosc > U3). Double click a block to
    open its inside as that copy (back annotation shows that copy's values), or a part to open the schematic it is in
@@ -298,10 +397,14 @@ A port `D[7:0]` is one pin on the symbol and the signals D7 ... D0 inside.
 
 ## Keep files with a component
 
-1. In the project manager, open the component in the tree: every file of its folder is listed, the placed one
-   marked "(placed)".
-2. To add files (a datasheet, a model, a spreadsheet): right click the component > **Add a file...** and choose them.
-   They are copied into its folder.
+A component's folder can hold any files (a datasheet, a model, a spreadsheet). **With the core alone**, copy them
+into the folder with the system's file manager (`c.folder` is where it is). To place a representation other than
+the default: `require("rigeda.editor").place(lib, comp, "schematic")`.
+
+**With the project manager:**
+
+1. Open the component in the tree: every file of its folder is listed, the placed one marked "(placed)".
+2. To add files: right click the component > **Add a file...** and choose them. They are copied into its folder.
 3. Double click a drawing or schematic to open it in rigeda; double click any other file to open it in the system's
    program. Right click a file > **Open in the system's program** works for every file.
 4. To place a file other than the default (a second symbol, or the schematic itself): right click it > **Place this
@@ -310,7 +413,12 @@ A port `D[7:0]` is one pin on the symbol and the signals D7 ... D0 inside.
 
 ## Edit a library
 
-1. In the project manager, right click the library > **Edit the library as a project**.
+A library is edited by opening it as the project. **With the core alone:** `rigeda.openLibrary("C:/rigeda/libs/basic")`,
+then open a component's drawing (`rigeda.openSchematic(lib:component("R"):representation("symbol"))`), change it and save.
+
+**With the project manager:**
+
+1. Right click the library > **Edit the library as a project**.
 2. Its components open as the project's: open a symbol, change it, save.
 3. Open your project again when done.
 
@@ -462,7 +570,8 @@ netlister there are no netlists.
   the component's `component.lua`.
 
 The documentation follows that split. [Run rigeda](#run-rigeda) to [Keys and mouse](#keys-and-mouse) are for
-using rigeda (where a step needs the project manager, it says so). This section, [Libraries and
+using rigeda: where a step is a plugin's, they first show how the core alone does it (the Lua terminal), then the
+way the bundled plugin (the project manager, the Properties page) does it. This section, [Libraries and
 components](#libraries-and-components), the [tutorials](https://rigeda.org/docs/Tutorials.html), [Plugins](#plugins) and [Use the
 API](#use-the-api-lua-terminal-or-plugins) are for building on it: how the core works, libraries, plugins and the API.
 [Simulate](#simulate) and [Control rigeda from Claude Code](#control-rigeda-from-claude-code-mcp) are features of

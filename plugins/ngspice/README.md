@@ -1,7 +1,7 @@
 # ngspice
 
 Simulates the open schematic with [ngspice](https://ngspice.sourceforge.io) and reads its results. Comes with rigeda.
-Needs the netlister plugin.
+Needs the [netlister plugin](../netlister/README.md): it makes the netlist that ngspice simulates.
 
 ## Use it
 
