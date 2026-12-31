@@ -77,7 +77,7 @@ if [ ! -f "$PREFIX/lib/wx.so" ]; then
 	git clone -q https://github.com/pkulchenko/wxlua.git "$CACHE/wxlua"
 	(cd "$CACHE/wxlua" && git checkout -q "$WXLUA_COMMIT" && echo "wxLua commit $(git rev-parse HEAD)")
 	mkdir -p "$CACHE/wxlua/build" && cd "$CACHE/wxlua/build"
-	cmake ../wxLua -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -DBUILD_SHARED_LIBS=FALSE \
+	cmake ../wxLua -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -DBUILD_SHARED_LIBS=FALSE -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
 		-DCMAKE_OSX_ARCHITECTURES="$(echo $MAC_ARCHS | tr ' ' ';')" -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_MIN" \
 		-DwxWidgets_CONFIG_EXECUTABLE="$PREFIX/bin/wx-config" \
 		-DwxWidgets_COMPONENTS="stc;html;aui;adv;core;net;base" -DwxLuaBind_COMPONENTS="stc;html;aui;adv;core;net;base" \
