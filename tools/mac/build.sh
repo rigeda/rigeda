@@ -129,8 +129,9 @@ fi
 # say no to readline (as the Linux package, which has none) and that leave a shared library's undefined symbols to be
 # found when it loads, as Linux does. -no_fixup_chains: with chained fixups (the default from macOS 12) dyld binds
 # every symbol when the library loads, and the undefined ones (gnuplot's terminals, readline) are never there; with
-# the older binding it looks one up only when it is called. GNUPLOT_RECIPE: a new number rebuilds luagnuplot
-GNUPLOT_RECIPE=2
+# the older binding it looks one up only when it is called. Xcode's clang makes errors of what older C allows
+# (gcc only warns): gnuplot builds with them as warnings. GNUPLOT_RECIPE: a new number rebuilds luagnuplot
+GNUPLOT_RECIPE=3
 if [ ! -f "$PREFIX/lib/gnuplot.so" ] || [ "$(cat "$PREFIX/lib/gnuplot.recipe" 2>/dev/null)" != "$GNUPLOT_RECIPE" ]; then
 	log "luagnuplot"
 	TOOLS=$CACHE/tools && rm -rf "$TOOLS" && mkdir -p "$TOOLS"
@@ -144,7 +145,9 @@ for a in "\$@"; do
 		-shared) extra=(-Wl,-undefined,dynamic_lookup -Wl,-no_fixup_chains) ;;
 	esac
 done
-exec ${c##*:} $ARCHFLAGS -mmacosx-version-min=$MACOS_MIN "\$@" "\${extra[@]}"
+exec ${c##*:} $ARCHFLAGS -mmacosx-version-min=$MACOS_MIN -Wno-error=implicit-function-declaration \\
+	-Wno-error=implicit-int -Wno-error=int-conversion -Wno-error=incompatible-function-pointer-types \\
+	-Wno-error=incompatible-pointer-types "\$@" "\${extra[@]}"
 WRAP
 		chmod +x "$TOOLS/${c%%:*}"
 	done
@@ -155,6 +158,10 @@ WRAP
 	mkdir -p build/inc && cp "$LUAINC"/*.h build/inc/
 	PATH="$TOOLS:$GNUSED:$PATH" bash build.sh > "$CACHE/luagnuplot.log" 2>&1 || { tail -40 "$CACHE/luagnuplot.log"; exit 1; }
 	[ -f libgnuplot.so ] || { tail -40 "$CACHE/luagnuplot.log"; exit 1; }
+	# its build goes on past a file that does not compile: here that is an error (the file's symbols are missing)
+	if grep -q "(error)" "$CACHE/luagnuplot.log"; then
+		echo "luagnuplot: files that did not compile:"; grep -A3 "(error)" "$CACHE/luagnuplot.log"; exit 1
+	fi
 	cp libgnuplot.so "$PREFIX/lib/libgnuplot.so"
 	install_name_tool -id @rpath/libgnuplot.so "$PREFIX/lib/libgnuplot.so"
 	$CC -shared -fPIC -O2 -o "$PREFIX/lib/gnuplot.so" src/lua_gnuplot.c -I"$LUAINC" \
