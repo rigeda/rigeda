@@ -127,8 +127,11 @@ fi
 # luagnuplot: libgnuplot.so (gnuplot as a library) and gnuplot.so (the Lua module), without readline and gd. Its
 # build.sh is made for Linux: it runs with GNU sed and with gcc and g++ that are clang for both architectures, that
 # say no to readline (as the Linux package, which has none) and that leave a shared library's undefined symbols to be
-# found when it loads, as Linux does
-if [ ! -f "$PREFIX/lib/gnuplot.so" ]; then
+# found when it loads, as Linux does. -no_fixup_chains: with chained fixups (the default from macOS 12) dyld binds
+# every symbol when the library loads, and the undefined ones (gnuplot's terminals, readline) are never there; with
+# the older binding it looks one up only when it is called. GNUPLOT_RECIPE: a new number rebuilds luagnuplot
+GNUPLOT_RECIPE=2
+if [ ! -f "$PREFIX/lib/gnuplot.so" ] || [ "$(cat "$PREFIX/lib/gnuplot.recipe" 2>/dev/null)" != "$GNUPLOT_RECIPE" ]; then
 	log "luagnuplot"
 	TOOLS=$CACHE/tools && rm -rf "$TOOLS" && mkdir -p "$TOOLS"
 	for c in gcc:clang g++:clang++; do
@@ -138,7 +141,7 @@ extra=()
 for a in "\$@"; do
 	case "\$a" in
 		-lreadline) exit 1 ;;
-		-shared) extra=(-Wl,-undefined,dynamic_lookup) ;;
+		-shared) extra=(-Wl,-undefined,dynamic_lookup -Wl,-no_fixup_chains) ;;
 	esac
 done
 exec ${c##*:} $ARCHFLAGS -mmacosx-version-min=$MACOS_MIN "\$@" "\${extra[@]}"
@@ -155,7 +158,9 @@ WRAP
 	cp libgnuplot.so "$PREFIX/lib/libgnuplot.so"
 	install_name_tool -id @rpath/libgnuplot.so "$PREFIX/lib/libgnuplot.so"
 	$CC -shared -fPIC -O2 -o "$PREFIX/lib/gnuplot.so" src/lua_gnuplot.c -I"$LUAINC" \
-		-Isrc -Ibuild/gnuplot-source/src "$PREFIX/lib/libgnuplot.so" -L"$PREFIX/lib" -llua53 -lm
+		-Isrc -Ibuild/gnuplot-source/src "$PREFIX/lib/libgnuplot.so" -L"$PREFIX/lib" -llua53 -lm -Wl,-no_fixup_chains
+	echo "libgnuplot.so leaves $(nm -u "$PREFIX/lib/libgnuplot.so" | wc -l | tr -d ' ') symbols to be found when they are called"
+	echo "$GNUPLOT_RECIPE" > "$PREFIX/lib/gnuplot.recipe"
 fi
 
 # The app: rigeda.app/Contents/MacOS/rigeda (tools/rigeda.c) runs the package in Contents/Resources
@@ -261,7 +266,7 @@ local bad = {}
 for _,m in ipairs{"submodsearcher","lfs","lanes","gnuplot","socket","mime","dkjson","LuaTerminal","logging",
 		"logging.file","tableUtils","bit","rigeda","switchcap"} do
 	local ok,err = pcall(require,m)
-	if not ok then bad[#bad + 1] = m..": "..tostring(err):match("[^\n]*") end
+	if not ok then bad[#bad + 1] = m..": "..tostring(err) end
 end
 -- wx: here it only has to load its library
 local f,err = package.loadlib("$APP/wx.so","luaopen_wx")
