@@ -71,6 +71,9 @@
 --                                    On the plugin bar (up and down arrows), in Tools > Project manager (Alt+Up,
 --                                    Alt+Down) and on the project manager's own bar
 --   show()                           the window (wx)
+--   treeState(tree), restoreTree(tree, state[, opts])   what a wx tree has open, selected and in view, and opening
+--                                    it again after a rebuild: the window's trees keep it when they are made again
+--                                    (a save, a library change ...)
 local name = ...
 
 local P = {
@@ -639,6 +642,80 @@ function P.openInstance(e)
 	return sch,sch:instance(id)
 end
 
+-- An item of a wx tree as the labels from the top down to it, one per line (the hidden root left out)
+local function labelPath(tr,item)
+	local parts = {}
+	local root = tr:GetRootItem()
+	while item:IsOk() and root:IsOk() and item:GetValue() ~= root:GetValue() do
+		table.insert(parts,1,tr:GetItemText(item))
+		item = tr:GetItemParent(item)
+	end
+	return table.concat(parts,"\n")
+end
+
+-- What a wx tree shows: {open = {[label path] = true}, closed = {...} (items with children, by whether they are
+-- open), selected = <label path>, first = <label path of the first item in view>}. The window keeps it over a
+-- rebuild of its trees (after a save, a library change ...) with restoreTree
+function P.treeState(tr)
+	local st = {open = {},closed = {}}
+	local root = tr:GetRootItem()
+	if not root:IsOk() then return st end
+	local function walk(item)
+		local c,cookie = tr:GetFirstChild(item)
+		while c:IsOk() do
+			if tr:ItemHasChildren(c) then
+				local k = labelPath(tr,c)
+				if tr:IsExpanded(c) then
+					st.open[k] = true
+					walk(c)
+				else
+					st.closed[k] = true
+				end
+			end
+			c,cookie = tr:GetNextChild(item,cookie)
+		end
+	end
+	walk(root)
+	local sel = tr:GetSelection()
+	if sel:IsOk() then st.selected = labelPath(tr,sel) end
+	local first = tr:GetFirstVisibleItem()
+	if first:IsOk() then st.first = labelPath(tr,first) end
+	return st
+end
+
+-- Open again the items of a rebuilt wx tree that were open in st (P.treeState); opts = {close = true: also close
+-- those that were closed, select = true: select the item selected before}. Then it shows the part of the tree that
+-- was in view. Items not there any more are left out; new ones keep how they were made
+function P.restoreTree(tr,st,opts)
+	opts = opts or {}
+	local root = tr:GetRootItem()
+	if not (st and root:IsOk()) then return end
+	local found = {}
+	local function walk(item)
+		local c,cookie = tr:GetFirstChild(item)
+		while c:IsOk() do
+			local k = labelPath(tr,c)
+			found[k] = c
+			if tr:ItemHasChildren(c) then
+				if st.open[k] and not tr:IsExpanded(c) then
+					tr:Expand(c)		-- a hierarchy item reads its parts here (the expanding event)
+				elseif opts.close and st.closed[k] and tr:IsExpanded(c) then
+					tr:Collapse(c)
+				end
+				if tr:IsExpanded(c) then walk(c) end
+			end
+			c,cookie = tr:GetNextChild(item,cookie)
+		end
+	end
+	walk(root)
+	if opts.select and st.selected and found[st.selected] then
+		tr:SelectItem(found[st.selected])
+	end
+	if st.first and found[st.first] then
+		tr:ScrollTo(found[st.first])
+	end
+end
+
 -- The lua-gl drawing (save string) of a block symbol: a box with a pin for every port, {name=, x=} (x: where the port
 -- is in the schematic: ports left of the middle go on the left side, the others on the right), the pin names inside,
 -- $(ref) above and title below. Lines and ports are on the 10 grid
@@ -1178,43 +1255,60 @@ local function buildWindow()
 		if not ok then R.report("error",err) end
 	end)
 
+	-- the search of the last fill: a rebuild with the same search keeps what was open, closed and selected; a new
+	-- search opens what it finds
+	local lastFilter
 	fill = function()
-		tree:DeleteAllItems()
-		itemData = {[tree] = {},[htree] = {}}
-		local prj = R.library()
 		local filter = search:GetValue():lower()
-		local root = tree:AddRoot("root")
-		-- the project, open
-		if not prj then
-			tree:AppendItem(root,"No project: open or make one (Project menu, or the buttons above)")
-		end
-		for _,l in ipairs(P.libraries()) do
-			if l.library and (l.library == R.library()) then
-				local li = libraryItems(tree,root,l,"Project "..l.name,filter)
-				tree:Expand(li)
+		local same = filter == lastFilter
+		lastFilter = filter
+		local keep = same and P.treeState(tree) or nil
+		local hkeep = P.treeState(htree)
+		tree:Freeze()
+		htree:Freeze()
+		local ok,err = pcall(function()
+			tree:DeleteAllItems()
+			itemData = {[tree] = {},[htree] = {}}
+			local prj = R.library()
+			local root = tree:AddRoot("root")
+			-- the project, open
+			if not prj then
+				tree:AppendItem(root,"No project: open or make one (Project menu, or the buttons above)")
 			end
-		end
-		-- the libraries, closed (a search opens what it finds): the project's linked ones, then the others offered
-		local libs = tree:AppendItem(root,"Libraries")
-		local found = false
-		for _,l in ipairs(P.libraries()) do
-			if not (l.library and (l.library == R.library())) then
-				local label
-				if l.library then
-					label = l.name.."  ("..l.library.componentMode..", "..l.library.pathMode..")"
-				else
-					label = l.name.."  (not in the project: placing from it adds it)"
-				end
-				local li,any = libraryItems(tree,libs,l,label,filter)
-				if any and filter ~= "" then
+			for _,l in ipairs(P.libraries()) do
+				if l.library and (l.library == R.library()) then
+					local li = libraryItems(tree,root,l,"Project "..l.name,filter)
 					tree:Expand(li)
-					found = true
 				end
 			end
-		end
-		if found then tree:Expand(libs) end
-		hierFill(prj)
-		pcall(markCurrent)
+			-- the libraries, closed (a search opens what it finds): the project's linked ones, then the others offered
+			local libs = tree:AppendItem(root,"Libraries")
+			local found = false
+			for _,l in ipairs(P.libraries()) do
+				if not (l.library and (l.library == R.library())) then
+					local label
+					if l.library then
+						label = l.name.."  ("..l.library.componentMode..", "..l.library.pathMode..")"
+					else
+						label = l.name.."  (not in the project: placing from it adds it)"
+					end
+					local li,any = libraryItems(tree,libs,l,label,filter)
+					if any and filter ~= "" then
+						tree:Expand(li)
+						found = true
+					end
+				end
+			end
+			if found then tree:Expand(libs) end
+			hierFill(prj)
+			pcall(markCurrent)
+			-- what was open stays open (a save or a library change rebuilds the trees)
+			P.restoreTree(tree,keep,{close = true,select = true})
+			P.restoreTree(htree,hkeep)
+		end)
+		tree:Thaw()
+		htree:Thaw()
+		if not ok then error(err,0) end
 	end
 
 	show = function(d)
@@ -1675,7 +1769,9 @@ local function buildWindow()
 	for _,ev in ipairs{"libraryOpened","libraryClosed","libraryAdded","libraryChanged","saved"} do
 		R.events.subscribe(ev,function()
 			fill()
-			show(nil)
+			-- the preview: the item still selected, else nothing
+			local sel = tree:GetSelection()
+			show(sel:IsOk() and itemData[tree][sel:GetValue()] or nil)
 		end,name)
 	end
 	frame:Connect(wx.wxEVT_CLOSE_WINDOW,function(event)

@@ -88,9 +88,11 @@ local projectmanager = rigeda.plugins.get("projectmanager")
 * `projectmanager.place(libName, compName[, rep[, opts]])`: place interactively (adds an offered library first: opts as addToProject)
 * `projectmanager.removeAppLibrary(lname)`: Take a library out of the application's libraries (the settings, saved); its folder stays. true, or nil and why
 * `projectmanager.repeatedReferences(sch)`: {[ref] = {inst, ...}} of the references more than one instance has
+* `projectmanager.restoreTree(tr, st, opts)`: Open again the items of a rebuilt wx tree that were open in st (P.treeState); opts = {close = true: also close those that were closed, select = true: select the item selected before}. Then it shows the part of the tree that was in view. Items not there any more are left out; new ones keep how they were made
 * `projectmanager.sameReference(inst)`: the other instances of the schematic with inst's reference
 * `projectmanager.setComponentFields(comp, fields)`: write them to its component.lua (Component:setFields)
 * `projectmanager.settingsDialog(comp[, parent])`: the Component settings dialog (wx, not shown): {dlg=, controls=, buttons=, ok = function() -> true or nil,msg (checks and writes)}; right click a component > Component settings
 * `projectmanager.show()`: the window (wx)
 * `projectmanager.symbolDrawing(ports, title)`: The lua-gl drawing (save string) of a block symbol: a box with a pin for every port, {name=, x=} (x: where the port is in the schematic: ports left of the middle go on the left side, the others on the right), the pin names inside, $(ref) above and title below. Lines and ports are on the 10 grid
+* `projectmanager.treeState(tr)`: What a wx tree shows: {open = {[label path] = true}, closed = {...} (items with children, by whether they are open), selected = <label path>, first = <label path of the first item in view>}. The window keeps it over a rebuild of its trees (after a save, a library change ...) with restoreTree
 * `projectmanager.usedLibraries()`: The libraries the project links its components from: those of the project (not the project itself) that are linked. A library whose components are embedded is not listed: its components are copied into the project
