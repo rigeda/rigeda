@@ -43,10 +43,10 @@ if [ ! -f "$PREFIX/include/lua/lua.h" ] || [ ! -x "$PREFIX/bin/lua" ]; then
 	CORE="lapi.c lcode.c lctype.c ldebug.c ldo.c ldump.c lfunc.c lgc.c llex.c lmem.c lobject.c lopcodes.c lparser.c
 		lstate.c lstring.c ltable.c ltm.c lundump.c lvm.c lzio.c lauxlib.c lbaselib.c lbitlib.c lcorolib.c ldblib.c
 		liolib.c lmathlib.c loslib.c lstrlib.c ltablib.c lutf8lib.c loadlib.c linit.c"
-	$CC -O2 -fPIC -dynamiclib -DLUA_COMPAT_5_2 -DLUA_USE_MACOSX $CORE -o "$PREFIX/lib/liblua53.dylib" \
+	$CC -O2 -fPIC -dynamiclib -DLUA_COMPAT_5_2 -DLUA_USE_POSIX -DLUA_USE_DLOPEN $CORE -o "$PREFIX/lib/liblua53.dylib" \
 		-install_name @rpath/liblua53.dylib
 	mkdir -p "$PREFIX/bin"
-	$CC -O2 -DLUA_COMPAT_5_2 -DLUA_USE_MACOSX lua.c -o "$PREFIX/bin/lua" -L"$PREFIX/lib" -llua53 \
+	$CC -O2 -DLUA_COMPAT_5_2 -DLUA_USE_POSIX -DLUA_USE_DLOPEN lua.c -o "$PREFIX/bin/lua" -L"$PREFIX/lib" -llua53 \
 		-Wl,-rpath,@executable_path/../lib -Wl,-rpath,@executable_path
 	mkdir -p "$PREFIX/include/lua"
 	cp lua.h luaconf.h lualib.h lauxlib.h lua.hpp "$PREFIX/include/lua/"
