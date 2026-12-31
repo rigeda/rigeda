@@ -1,0 +1,92 @@
+# The macOS package of rigeda (tools/mac/build.sh): rigeda.app for Apple silicon and Intel, in a dmg and a zip.
+# It runs when a release is published, and adds the dmg and the zip (and their lines in SHA256SUMS.txt) to it; or by
+# hand (Actions, macOS package, Run workflow): the package is then the run's artifact, and is added to a release too
+# when its tag is given. rigeda is this repository's commit; the modules beside it are their repositories' latest.
+name: macOS package
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Add the package to this release (its tag, such as v1.2026.12.30.02); empty: only the artifact"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 150
+    env:
+      RIGEDA_SRC: ${{ github.workspace }}/Lua
+      RIGEDA_LUAGNUPLOT: ${{ github.workspace }}/C_C++/luagnuplot
+      RIGEDA_OUT: ${{ github.workspace }}/out
+      RIGEDA_CACHE: ${{ github.workspace }}/cache
+      RELEASE: ${{ github.event.release.tag_name || inputs.release }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: Lua/rigeda
+
+      - name: The repositories beside rigeda
+        run: |
+          clone() { git clone -q --depth 1 "https://github.com/$1.git" "$2"; echo "$2 $(git -C "$2" rev-parse --short HEAD)"; }
+          for r in rigeda/lua-gl rigeda/switchcap aryajur/LuaTerminal aryajur/bit aryajur/dkjson aryajur/subModSearcher \
+            aryajur/tableUtils; do clone "$r" "Lua/${r#*/}"; done
+          clone aryajur/lualogging Lua/logging
+          clone aryajur/luagnuplot C_C++/luagnuplot
+
+      - name: Tools
+        run: brew install gnu-sed cmake || brew install gnu-sed
+
+      # what is built once (Lua, wxWidgets, wxLua, the C modules): kept after every run, also one that failed later, so
+      # a run builds only what is not there yet
+      - name: The cache of what is built once
+        uses: actions/cache/restore@v4
+        with:
+          path: cache
+          key: mac-${{ hashFiles('Lua/rigeda/tools/mac/versions.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mac-${{ hashFiles('Lua/rigeda/tools/mac/versions.sh') }}-
+
+      - name: Build
+        run: bash Lua/rigeda/tools/mac/build.sh
+
+      - name: Keep the cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: cache
+          key: mac-${{ hashFiles('Lua/rigeda/tools/mac/versions.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Start the app (it should run until it is stopped)
+        run: |
+          ./out/rigeda.app/Contents/MacOS/rigeda > out/start.log 2>&1 &
+          PID=$!
+          sleep 30
+          if kill -0 $PID 2>/dev/null; then echo "rigeda is running"; kill $PID; else echo "rigeda stopped:"; cat out/start.log; fi
+          echo "--- the log"; tail -40 ~/.rigeda/rigeda.log || true
+          grep -i "error" ~/.rigeda/rigeda.log && echo "(the log has errors)" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rigeda-macos
+          path: |
+            out/*.dmg
+            out/*.zip
+
+      - name: Add to the release
+        if: env.RELEASE != ''
+        run: |
+          cd out
+          gh release upload "$RELEASE" -R "$GITHUB_REPOSITORY" *.dmg *.zip --clobber
+          # the release's SHA256SUMS.txt gets the lines of the dmg and the zip
+          gh release download "$RELEASE" -R "$GITHUB_REPOSITORY" -p SHA256SUMS.txt -O sums.txt 2>/dev/null || touch sums.txt
+          grep -v -- "-macos\." sums.txt > SHA256SUMS.txt || true
+          for f in *.dmg *.zip; do echo "$(shasum -a 256 "$f" | cut -d' ' -f1) *$f" >> SHA256SUMS.txt; done
+          gh release upload "$RELEASE" -R "$GITHUB_REPOSITORY" SHA256SUMS.txt --clobber
+          cat SHA256SUMS.txt

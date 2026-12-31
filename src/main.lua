@@ -1,7 +1,8 @@
 -- rigeda application: lua <rigeda>/src/main.lua [-c <config file>] [library folder]
 -- The configuration: the startup file userconfig.lua, Lua code that returns it (the shipped one loads config.lua, the
 -- file rigeda writes, from its own folder). It is the file given with -c, else userconfig.lua of the application (next
--- to src/); when the application's folder cannot be written (an AppImage, Program Files), userconfig.lua of
+-- to src/); when the application's folder cannot be written (an AppImage, Program Files) or is in a macOS app
+-- (rigeda.app/Contents/Resources: writing there would break the app's signature), userconfig.lua of
 -- <home>/.rigeda/config, which the shipped userconfig.lua and config.lua are copied to the first time. rigeda writes
 -- config.lua beside the startup file. Paths in them (plugins, libraries) are relative to their folder, else to the
 -- application's folder.
@@ -78,7 +79,9 @@ if configArg then
 else
 	local dir = appDir
 	local home = os.getenv("USERPROFILE") or os.getenv("HOME")
-	if not writable(appDir) and home then
+	-- a macOS app is sealed by its signature: nothing is written in it
+	local inMacApp = appDir:find("%.app/Contents/Resources$") ~= nil
+	if (inMacApp or not writable(appDir)) and home then
 		dir = files.join(home,".rigeda/config")
 		files.mkdirs(dir)
 		for _,name in ipairs({"userconfig.lua","config.lua"}) do
