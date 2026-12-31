@@ -62,7 +62,7 @@ if [ ! -x "$PREFIX/bin/wx-config" ]; then
 	cd "$CACHE/wx"
 	./configure --prefix="$PREFIX" --disable-shared --enable-unicode --with-osx_cocoa \
 		--enable-universal_binary="$(echo $MAC_ARCHS | tr ' ' ',')" --with-macosx-version-min="$MACOS_MIN" \
-		--with-libjpeg=builtin --with-libpng=builtin --with-zlib=builtin --with-expat=builtin --with-regex=builtin \
+		--with-libjpeg=builtin --with-libpng=builtin --with-zlib=sys --with-expat=builtin --with-regex=builtin \
 		--without-libtiff --without-liblzma --disable-webview --disable-mediactrl --disable-richtext --without-opengl \
 		--disable-sound --disable-xrc > "$CACHE/wx-configure.log" || { tail -40 "$CACHE/wx-configure.log"; exit 1; }
 	make -j"$JOBS" > "$CACHE/wx-make.log" 2>&1 || { tail -60 "$CACHE/wx-make.log"; exit 1; }
