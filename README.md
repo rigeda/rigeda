@@ -67,6 +67,7 @@ Tests, packages and the source:
   * [Add a test](#add-a-test)
 * [Windows package](#windows-package)
 * [Linux package](#linux-package)
+* [macOS package](#macos-package)
 * [Layout](#layout)
 * [License](#license)
 
@@ -82,6 +83,13 @@ its folder. They come with the switchcap plugin, and need GTK 3 (any desktop has
 `sudo dnf install ngspice` ...). Without FUSE (some containers and WSL), run the AppImage with
 `--appimage-extract-and-run`. (How they are made: [Linux package](#linux-package).)
 
+**On macOS** (13.3 or newer, Apple silicon or Intel), open `rigeda-<version>-macos.dmg` and drag rigeda to
+Applications, or unzip `rigeda-<version>-macos.zip`. It comes with the switchcap plugin; for simulation install ngspice
+(`brew install ngspice`). The app is signed ad hoc, not by an Apple developer, so macOS refuses to open it the first
+time: open it once, then System Settings, Privacy & Security, Open Anyway (or `xattr -dr com.apple.quarantine
+/Applications/rigeda.app`). **Not yet tried on a Mac:** it is built and its modules load on GitHub's macOS machines, but
+nobody has used it on a Mac yet; please report what does not work. (How it is made: [macOS package](#macos-package).)
+
 **From the source:**
 
 1. Install Lua 5.3 and the modules in [Dependencies](#dependencies) on the package path (the module repositories
@@ -93,7 +101,7 @@ its folder. They come with the switchcap plugin, and need GTK 3 (any desktop has
 3. A splash screen shows the version and what is loading. It closes when the main window is up (or on a click).
 
 The version is `major.year.month.day.build` (`1.2026.12.16.01`). The log, `rigeda.log`, is written in the folder
-rigeda is started from; the installed rigeda (`rigeda.exe`) writes it in `<home>/.rigeda`, and so does rigeda when it
+rigeda is started from; the installed rigeda (`rigeda.exe`) and the macOS app write it in `<home>/.rigeda`, and so does rigeda when it
 cannot write in that folder. `rigeda.log.file` is its name, and the log panel under the drawing shows it (see
 [The log](#the-log)).
 
@@ -118,7 +126,7 @@ In a clone of the repository, `git update-index --skip-worktree userconfig.lua` 
 of commits; the Windows package takes the committed one (the Linux one is made from `git archive`).
 
 With `-c <file>` rigeda loads that file instead of `userconfig.lua`, and writes `config.lua` beside it. When the rigeda
-folder cannot be written (the AppImage, rigeda installed for all users in Program Files), both files are in
+folder cannot be written (the AppImage, rigeda installed for all users in Program Files) and in the macOS app, both files are in
 `<home>/.rigeda/config`: rigeda copies the shipped ones there the first time.
 
 ## Dependencies
@@ -151,6 +159,8 @@ The tests also use `tools/symbols.lua` (in this repository).
   7-Zip and ngspice for Windows. The details, and every DLL that goes in: [Windows package](#windows-package).
 * **Linux:** Docker. It downloads and builds Lua, wxWidgets, wxLua, lfs, Lanes and LuaSocket; the module
   repositories and luagnuplot come from the folders beside rigeda. The versions: [Linux package](#linux-package).
+* **macOS:** GitHub Actions (`.github/workflows/mac.yml`), or a Mac with Xcode's command line tools and Homebrew's
+  `gnu-sed` and `cmake`. The details: [macOS package](#macos-package).
 
 ## Make a project
 
@@ -1253,6 +1263,33 @@ subModSearcher as `lua/submodsearcher/src/submodsearcher.lua`, the name `require
 entry and the icon. **From the system** it needs GTK 3 and the libraries GTK uses, readline 8 and the C and C++
 libraries: what every desktop Linux has.
 
+## macOS package
+
+`tools/mac/build.sh` makes `rigeda.app` for Apple silicon and Intel (each program and module has both, built with
+`-arch arm64 -arch x86_64`), in `rigeda-<version>-macos.dmg` and `rigeda-<version>-macos.zip`. It runs on GitHub's
+macOS machines: the workflow `.github/workflows/mac.yml` (macOS package) runs when a release is published and adds the
+dmg, the zip and their lines in `SHA256SUMS.txt` to it. Run it by hand (Actions, macOS package, Run workflow) for the
+package as the run's artifact, and with a release's tag to add it to that release. The workflow takes this
+repository's commit and the latest of the module repositories and luagnuplot. What is built once (Lua, wxWidgets,
+wxLua ...) is kept in the Actions cache, keyed by `tools/mac/versions.sh`: the first build takes much longer
+(wxWidgets most of it), the next ones a few minutes.
+
+On a Mac (Xcode's command line tools, `brew install gnu-sed cmake`), with the folders as on Linux:
+```
+RIGEDA_SRC=~/src/Lua RIGEDA_LUAGNUPLOT=~/src/luagnuplot RIGEDA_OUT=~/rigeda-build bash ~/src/Lua/rigeda/tools/mac/build.sh
+```
+
+The versions are in `tools/mac/versions.sh`: those of the Linux package, except wxWidgets 3.2.10 (Cocoa; Xcode needs
+its newer libpng) and macOS 13.3 as the oldest (Lanes 4 needs its C++ library). Lua is built without readline, and
+luagnuplot's libraries look up gnuplot's missing symbols when they are called (as on Linux).
+
+**The app:** `Contents/MacOS/rigeda` is `tools/rigeda.c`; it runs `src/main.lua` from `Contents/Resources`, which holds
+what the Linux package's folder holds. Every library finds `liblua53.dylib` through `@rpath`. The configuration is in
+`~/.rigeda/config`, as for the AppImage, and rigeda adds Homebrew's folders to `PATH`, so it finds ngspice when started
+from the Finder. Like the other packages, the build checks that every module loads from the app alone (on each
+architecture the machine can run), lists what it needs from the system (only macOS's own libraries), and starts the
+app. The app is signed ad hoc (`codesign --sign -`): it is not notarized, which needs an Apple developer account.
+
 ## Layout
 
 ```
@@ -1275,6 +1312,7 @@ tools/rigeda.c           the program of the packages (rigeda.exe, rigeda)
 tools/shipconfig.lua     the packages' config.lua, made from config.lua (adds switchcap)
 tools/windows/           the Windows package: package.lua, rigeda.rc, rigeda.iss
 tools/linux/             the Linux package: package.sh, Dockerfile, build.sh, THIRD-PARTY.txt
+tools/mac/               the macOS package: build.sh, versions.sh (run by .github/workflows/mac.yml)
 build/                   what the packages are made in (not in git)
 ```
 
