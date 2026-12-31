@@ -130,8 +130,9 @@ fi
 # found when it loads, as Linux does. -no_fixup_chains: with chained fixups (the default from macOS 12) dyld binds
 # every symbol when the library loads, and the undefined ones (gnuplot's terminals, readline) are never there; with
 # the older binding it looks one up only when it is called. Xcode's clang makes errors of what older C allows
-# (gcc only warns): gnuplot builds with them as warnings. GNUPLOT_RECIPE: a new number rebuilds luagnuplot
-GNUPLOT_RECIPE=3
+# (gcc only warns): gnuplot builds with them as warnings. HAVE_STPCPY: macOS has stpcpy (a macro that mouse.c's own
+# stpcpy cannot be declared over). GNUPLOT_RECIPE: a new number rebuilds luagnuplot
+GNUPLOT_RECIPE=4
 if [ ! -f "$PREFIX/lib/gnuplot.so" ] || [ "$(cat "$PREFIX/lib/gnuplot.recipe" 2>/dev/null)" != "$GNUPLOT_RECIPE" ]; then
 	log "luagnuplot"
 	TOOLS=$CACHE/tools && rm -rf "$TOOLS" && mkdir -p "$TOOLS"
@@ -145,7 +146,7 @@ for a in "\$@"; do
 		-shared) extra=(-Wl,-undefined,dynamic_lookup -Wl,-no_fixup_chains) ;;
 	esac
 done
-exec ${c##*:} $ARCHFLAGS -mmacosx-version-min=$MACOS_MIN -Wno-error=implicit-function-declaration \\
+exec ${c##*:} $ARCHFLAGS -mmacosx-version-min=$MACOS_MIN -DHAVE_STPCPY -Wno-error=implicit-function-declaration \\
 	-Wno-error=implicit-int -Wno-error=int-conversion -Wno-error=incompatible-function-pointer-types \\
 	-Wno-error=incompatible-pointer-types "\$@" "\${extra[@]}"
 WRAP
